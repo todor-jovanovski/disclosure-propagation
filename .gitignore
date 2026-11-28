@@ -1,0 +1,12 @@
+# OS and editors
+.DS_Store
+.idea/
+.vscode/
+
+# Secrets
+.env
+.env.*
+
+# Downloaded and derived data never goes into git.
+# Sharadar's personal-use license forbids redistributing its data.
+data/
