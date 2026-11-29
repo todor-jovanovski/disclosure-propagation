@@ -11,3 +11,6 @@ The research direction is being stress-tested before the full spec is written.
 ## Documents
 
 - [Scope research](docs/research/scope.md): literature map, how the three ideas combine, what is cut, draft research questions, end-to-end flow and open decisions.
+- [Glossary](CONTEXT.md): canonical domain terms.
+- [Decisions](docs/adr): architecture decision records.
+- [Feasibility and scope review](docs/research/feasibility-review.md): cost-dependent choices and trimmable scope additions to revisit once the spec is complete.

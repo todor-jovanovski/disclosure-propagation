@@ -2,6 +2,7 @@
 
 Status: research input for the spec grilling sessions, not a decision record.
 Literature search date: November 2026.
+Canonical terms live in [CONTEXT.md](../../CONTEXT.md) and decisions in [docs/adr](../adr); both supersede this document where they differ.
 
 ## 1. Question
 
@@ -185,7 +186,7 @@ RQ1 is its instrument, RQ2 its input and RQ4 its deliverable form.
 | Day-0 misalignment | The EDGAR acceptance timestamp decides pre-open, intraday or post-close |
 | Analyst co-coverage subsuming link effects | No I/B/E/S access; co-search and 13F co-ownership networks serve as proxies, and the limitation is stated |
 | LLM lookahead | Filings-only extraction; verbatim quote verification; entity masking for shock typing; post-cutoff holdout; optional robustness check with chronologically consistent models |
-| Latent counterparties such as "Customer A, 17% of revenue" | Resolving them from model knowledge is lookahead; the policy is an open decision |
+| Latent counterparties such as "Customer A, 17% of revenue" | Resolving them from model knowledge is lookahead before the Training cutoff; see [ADR-0010](../adr/0010-unnamed-counterparties.md) |
 | Survivorship | Sharadar includes delisted firms |
 | Multiple testing across many cells | Hypotheses fixed in the spec before testing; Harvey, Liu and Zhu (2016) thresholds or false discovery rate control |
 | Graph credit inflated by a flexible model | Validate the graph directly (RQ1) before modeling; rewired-graph placebo |
@@ -264,22 +265,22 @@ The license is personal use only: no redistribution and no published evaluation 
 Anthropic's terms describe subscription (OAuth) usage limits as assuming "ordinary, individual usage of Claude Code and the Agent SDK".
 Development and tests on a subscription fit that description.
 The full-corpus research run covers tens of thousands of filings, which is not ordinary individual usage.
-It also needs pinned model versions for reproducibility, so it belongs on an API key, using the Batch API where latency does not matter.
+Superseded: research outputs come from open-weights Research models with documented early cutoffs, and Claude is limited to development and the quality reference (see [ADR-0011](../adr/0011-research-models.md)).
 
 Design consequence: a provider-agnostic LLM interface plus a content-addressed cache of every extraction, keyed by model id, prompt version and input hash.
 Switching authentication then never changes results.
 
 ## 11. Open decisions for the grilling sessions
 
-1. Event scope: earnings only, or earnings plus selected unscheduled 8-K items (material agreements, bankruptcy, cybersecurity incidents) as a generalization test.
-2. Shock taxonomy granularity.
-3. Link types and the dependency-strength measure.
-4. Latent counterparty policy.
-5. Universe for the graph versus the evaluation universe (liquidity filters).
-6. Sample period and Sharadar tier.
-7. Whether post-event drift is tested, or only announcement-day transfer and risk.
-8. Whether multi-hop propagation is in scope.
-9. Use of chronologically consistent models as a robustness check.
+1. ~~Event scope: earnings only, or earnings plus selected unscheduled 8-K items (material agreements, bankruptcy, cybersecurity incidents) as a generalization test.~~ Resolved in [ADR-0002](../adr/0002-event-scope.md).
+2. ~~Shock taxonomy granularity.~~ Resolved in [ADR-0006](../adr/0006-shock-taxonomy.md).
+3. ~~Link types and the dependency-strength measure.~~ Resolved in [ADR-0005](../adr/0005-link-types.md).
+4. ~~Latent counterparty policy.~~ Resolved in [ADR-0010](../adr/0010-unnamed-counterparties.md).
+5. ~~Universe for the graph versus the evaluation universe (liquidity filters).~~ Resolved during grilling; see Universe, Listed firm and External entity in [CONTEXT.md](../../CONTEXT.md).
+6. ~~Sample period and Sharadar tier.~~ Resolved in [ADR-0007](../adr/0007-evaluation-splits.md) and [ADR-0003](../adr/0003-data-sources.md).
+7. ~~Whether post-event drift is tested, or only announcement-day transfer and risk.~~ Resolved in [ADR-0001](../adr/0001-transfer-and-risk-not-alpha.md).
+8. ~~Whether multi-hop propagation is in scope.~~ Resolved in [ADR-0008](../adr/0008-propagation-depth.md).
+9. ~~Use of chronologically consistent models as a robustness check.~~ Resolved in [ADR-0009](../adr/0009-lookahead-controls.md).
 10. Whether the app stays a personal demo or targets public release, given data licensing.
 11. Application stack and deployment.
 
