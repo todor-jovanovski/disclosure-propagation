@@ -7,12 +7,13 @@ The second-pass verifier comes from a different model family with a cutoff no la
 ## Considered Options
 
 - Claude as the main Research model: higher raw quality, but its June 2026 cutoff leaves a two-month clean holdout, its snapshots retire, and with temperature control removed its runs cannot be made deterministic.
-- Qwen, DeepSeek and Mistral open models: rejected because their training cutoffs are not disclosed, so no holdout can be defined.
+- Qwen, DeepSeek and Mistral open models: rejected as the main Research model because their training cutoffs are not disclosed; only their release dates bound the cutoff, which would push the Final holdout start later than a documented early cutoff does.
 
 ## Consequences
 
 Measurement noise from a weaker model attenuates effects rather than reversing them: misclassification shrinks effects by sensitivity plus specificity minus one (Aigner 1973), so the decision rule caps the loss at roughly 10-15%.
-Claude is used for development, for pre-labeling gold-set candidates that humans verify, and as the quality reference, never for outputs research results depend on; fine-tuning never uses its labels.
+Claude is used for development and as the quality reference, never for outputs research results depend on, and it is excluded from the Labeling panel so that it is not graded against its own labels (see [ADR-0012](0012-gold-set.md)); fine-tuning never uses its labels.
 All Research model outputs are produced with deterministic decoding and cached with model hash, prompt version and input hash.
+The cutoff rule covers every model that reads research text, including the embedding model for the content-representation comparison and the sentiment baseline; where a model's cutoff is undocumented, its release date is used as the bound.
 Live Inferred links can only cover relationships the main Research model knew before its own cutoff (June 2024 for gpt-oss-120b); relationships formed later stay Unnamed dependencies until filings name them.
 A live side-by-side comparison with a frontier model, which has no Lookahead on prospective Events, is an optional extension.

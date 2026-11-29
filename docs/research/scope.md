@@ -281,8 +281,8 @@ Switching authentication then never changes results.
 7. ~~Whether post-event drift is tested, or only announcement-day transfer and risk.~~ Resolved in [ADR-0001](../adr/0001-transfer-and-risk-not-alpha.md).
 8. ~~Whether multi-hop propagation is in scope.~~ Resolved in [ADR-0008](../adr/0008-propagation-depth.md).
 9. ~~Use of chronologically consistent models as a robustness check.~~ Resolved in [ADR-0009](../adr/0009-lookahead-controls.md).
-10. Whether the app stays a personal demo or targets public release, given data licensing.
-11. Application stack and deployment.
+10. ~~Whether the app stays a personal demo or targets public release, given data licensing.~~ Resolved in [ADR-0018](../adr/0018-personal-deployment.md).
+11. ~~Application stack and deployment.~~ Resolved in [ADR-0020](../adr/0020-application-stack.md) and [ADR-0021](../adr/0021-deployment.md).
 
 ## References
 

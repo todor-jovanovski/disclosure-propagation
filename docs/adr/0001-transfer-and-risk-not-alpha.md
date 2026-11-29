@@ -7,4 +7,4 @@ An alpha headline was rejected because it cannot be defended against the shared-
 ## Consequences
 
 Primary metrics are proper scoring rules, interval coverage and interpretable effect estimates, not Sharpe ratios.
-The product reports risk ranges, never buy or sell signals.
+The product reports two-sided Expected impacts with Impact ranges, favorable or unfavorable, never buy or sell signals; "risk" in this decision means framing results as calibrated uncertainty rather than tradable profit.

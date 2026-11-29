@@ -36,6 +36,10 @@ _Avoid_: Event day, announcement day
 The structured representation of one Event's content: its event-level fields, reported figures and Shock statements.
 _Avoid_: Event summary, digest
 
+**Reported figures**:
+The numbers an Event discloses, such as earnings per share, revenue and guidance ranges, each confirmed to appear verbatim in the disclosure.
+_Avoid_: Financials, metrics
+
 **Shock statement**:
 One economic claim in a disclosure, typed by Channel, direction, Scope, timing, Novelty and magnitude, and backed by a verbatim quote.
 _Avoid_: Signal, sentiment, finding
@@ -86,7 +90,7 @@ A Link from a firm to a Market node that the firm buys from or sells into.
 A Link from a firm to a listed firm in which it holds an equity stake.
 
 **Market node**:
-A market for an input or an end product, identified by an input-output commodity code.
+A market for an input or an end product, identified by a 6-digit Harmonized System code for goods or a BEA detail commodity code for services, each rolling up to a BEA parent.
 _Avoid_: Category, sector node, industry node
 
 **Supplier**:
@@ -149,6 +153,14 @@ _Avoid_: Momentum, delayed reaction, post-event drift
 A typed two-hop route by which an Event can reach a Target, such as an upstream chain or a horizontal route through a shared Customer.
 _Avoid_: Indirect link, second-order edge
 
+**Control pair**:
+A Source Event paired with an unlinked, size-matched firm from the Target's industry, used to separate Link-specific Propagation from industry-wide movement.
+_Avoid_: Placebo target, matched peer
+
+**Pseudo-Event**:
+A randomly chosen non-Event day for a Source, used to confirm that measured Transfer depends on an actual disclosure.
+_Avoid_: Fake event, placebo date
+
 **Rewired placebo**:
 A copy of the network with Links randomly reassigned while every firm keeps its number of Links, used to show that results come from real Links rather than network shape.
 
@@ -190,19 +202,79 @@ The Source's first half hour of trading after the disclosure, which forms the in
 The number of trading days after Day 0 over which Drift is accumulated.
 _Avoid_: Holding period
 
+### Impact
+
+**Expected impact**:
+The signed median forecast of an outcome, positive or negative.
+_Avoid_: Prediction, signal, target price, opportunity
+
+**Impact range**:
+A calibrated two-sided interval for an outcome at a stated coverage level, 80% by default and 95% as the stress range.
+_Avoid_: Risk range, confidence interval, expected move, band
+
+**Calibration group**:
+A subset of forecasts calibrated separately so that coverage holds within it: market regime, Event class, size tercile and Target role.
+_Avoid_: Bucket, segment
+
+**Hidden exposure**:
+The part of a portfolio's Expected impact that arrives through firms the portfolio does not hold, favorable or unfavorable.
+_Avoid_: Indirect risk, second-order exposure
+
+**Network event calendar**:
+The aggregation of Pre-event forecasts over the scheduled Earnings Events of linked Sources in the coming trading week.
+_Avoid_: Earnings calendar, risk calendar
+
+**Scenario**:
+A hypothetical Shock card fed to the predictive models to explore how a disclosure that has not happened would propagate; its outputs are outside the evaluated distribution and are labeled as such.
+_Avoid_: Simulation, what-if prediction
+
+**Track record**:
+The realized coverage of past forecasts from the same Calibration group, shown alongside each forecast.
+_Avoid_: Accuracy, hit rate
+
+### Data
+
+**Valid time**:
+When a fact is true in the world, such as a Link's Validity period or the fiscal quarter of Reported figures.
+_Avoid_: Effective date, period
+
+**Knowledge time**:
+When a fact became knowable, such as a filing's acceptance timestamp; every as-of query filters on it.
+_Avoid_: Load time, ingestion time, publication date
+
+**Run manifest**:
+The record behind a result: code commit, DuckLake snapshot, configuration, Research model weight hashes and prompt versions.
+_Avoid_: Run log, metadata
+
+**Prospective forecast log**:
+The append-only record of every live forecast, written with its timestamp before its outcome exists and hashed daily into git.
+_Avoid_: Prediction history, forecast cache
+
 ### Evaluation
+
+**Explanatory track**:
+The regression models that test the Sign matrix and the nested content comparisons with interpretable coefficients.
+_Avoid_: Inference model, econometric model
+
+**Predictive track**:
+The quantile models that produce forecasts at each Prediction moment and are compared against baselines on out-of-sample loss.
+_Avoid_: ML model, forecasting model
 
 **Training cutoff**:
 The latest training-data date among all language models that read text used in the research.
 _Avoid_: Knowledge cutoff, model date
 
 **Research model**:
-A language model whose outputs feed research results; it must have a documented Training cutoff and fixed weights.
+A language model whose outputs feed research results; it must have fixed weights and a training cutoff that is documented or bounded by its release date.
 _Avoid_: Production model, the LLM
 
 **Walk-forward evaluation**:
 Out-of-sample prediction of each year by models trained only on Events from earlier years.
 _Avoid_: Backtest, cross-validation
+
+**Pre-registration**:
+The record of hypotheses, the Sign matrix, metrics and decision rules, frozen by a tagged commit before outcomes are joined to Events.
+_Avoid_: Analysis plan, protocol
 
 **Final holdout**:
 The Events after the Training cutoff plus a safety margin, evaluated exactly once with frozen models.
@@ -219,3 +291,14 @@ _Avoid_: Citation, evidence snippet
 **Masking**:
 Replacing the Source's name, ticker and brand names with placeholders before its disclosure is typed.
 _Avoid_: Anonymization, redaction
+
+**Gold set**:
+The reference labels against which every extraction and typing accuracy is measured, built from Labeling panel output with human adjudication and a random audit.
+_Avoid_: Ground truth, test data
+
+**Labeling panel**:
+Two models from different families, excluding the quality reference, that label Gold set items independently.
+_Avoid_: Annotators, judges
+
+**Consensus audit**:
+A random sample of items the Labeling panel agreed on, checked by a human to estimate how often the panel is jointly wrong.
