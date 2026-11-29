@@ -14,6 +14,7 @@ The second-pass verifier comes from a different model family with a cutoff no la
 Measurement noise from a weaker model attenuates effects rather than reversing them: misclassification shrinks effects by sensitivity plus specificity minus one (Aigner 1973), so the decision rule caps the loss at roughly 10-15%.
 Claude is used for development and as the quality reference, never for outputs research results depend on, and it is excluded from the Labeling panel so that it is not graded against its own labels (see [ADR-0012](0012-gold-set.md)); fine-tuning never uses its labels.
 All Research model outputs are produced with deterministic decoding and cached with model hash, prompt version and input hash.
-The cutoff rule covers every model that reads research text, including the embedding model for the content-representation comparison and the sentiment baseline; where a model's cutoff is undocumented, its release date is used as the bound.
+The cutoff rule covers every model whose outputs feed features or results, including the passage-filter and content-comparison embedding models and the sentiment baseline; where a model's cutoff is undocumented, its release date is used as the bound.
+The Labeling panel and the quality reference are exempt because their outputs only measure accuracy and never become features or fine-tuning labels.
 Live Inferred links can only cover relationships the main Research model knew before its own cutoff (June 2024 for gpt-oss-120b); relationships formed later stay Unnamed dependencies until filings name them.
 A live side-by-side comparison with a frontier model, which has no Lookahead on prospective Events, is an optional extension.

@@ -16,4 +16,4 @@ Market nodes use 6-digit Harmonized System codes for goods (about 5,600 products
 ## Consequences
 
 H3e is tested at both the HS and the BEA level.
-Baseline networks are industry codes, BEA industry-level input-output links (Menzly and Ozbas 2010), TNIC product similarity, return correlation, EDGAR co-search and 13F co-ownership.
+Baseline networks are industry codes, BEA industry-level input-output links (Menzly and Ozbas 2010), product similarity replicated with the TNIC method (see [ADR-0003](0003-data-sources.md)), return correlation, EDGAR co-search and 13F co-ownership.

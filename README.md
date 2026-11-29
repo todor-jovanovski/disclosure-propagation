@@ -10,6 +10,7 @@ The research direction is being stress-tested before the full spec is written.
 
 ## Documents
 
+- [Spec](docs/spec.md): the complete thesis and system specification.
 - [Scope research](docs/research/scope.md): literature map, how the three ideas combine, what is cut, draft research questions, end-to-end flow and open decisions.
 - [Glossary](CONTEXT.md): canonical domain terms.
 - [Decisions](docs/adr): architecture decision records.

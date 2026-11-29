@@ -1,6 +1,6 @@
 # Disclosure Propagation
 
-How the content of a company's disclosure reaches other companies through economic links, and what that means as risk for a stock or portfolio.
+How the content of a company's disclosure reaches other companies through economic links, and what that means as favorable or unfavorable impact for a stock or portfolio.
 
 ## Language
 
@@ -41,12 +41,20 @@ The numbers an Event discloses, such as earnings per share, revenue and guidance
 _Avoid_: Financials, metrics
 
 **Shock statement**:
-One economic claim in a disclosure, typed by Channel, direction, Scope, timing, Novelty and magnitude, and backed by a verbatim quote.
+One economic claim in a disclosure, typed by Channel, Quantity direction, Tone, Scope, timing, Novelty and magnitude, and backed by a verbatim quote.
 _Avoid_: Signal, sentiment, finding
 
 **Channel**:
 The economic quantity a Shock statement is about: Demand, Supply, Input cost, Pricing, Inventory, Investment, Financial condition, Corporate control, Reporting integrity, Regulation or Idiosyncratic.
 _Avoid_: Category, topic, shock type
+
+**Quantity direction**:
+Whether the economic quantity of a Shock statement's Channel moves up or down, regardless of whether that is good for the Source.
+_Avoid_: Direction, sign
+
+**Tone**:
+Whether a Shock statement bears positively or negatively on the Source's value.
+_Avoid_: Sentiment, polarity
 
 **Scope**:
 Whether a Shock statement concerns only the Source, a whole market, or the whole economy.
@@ -55,7 +63,7 @@ Whether a Shock statement concerns only the Source, a whole market, or the whole
 Whether a Shock statement is new, changed or merely reiterated relative to the Source's previous disclosure.
 
 **Sign matrix**:
-The pre-registered predicted sign of Transfer for each combination of Channel, Scope and Target role.
+The pre-registered predicted sign of Transfer for each combination of Channel, Quantity direction, Scope and Target role.
 _Avoid_: Hypothesis table
 
 ### Network
@@ -261,7 +269,7 @@ The quantile models that produce forecasts at each Prediction moment and are com
 _Avoid_: ML model, forecasting model
 
 **Training cutoff**:
-The latest training-data date among all language models that read text used in the research.
+The latest training-data date among all language models whose outputs feed features or results.
 _Avoid_: Knowledge cutoff, model date
 
 **Research model**:

@@ -249,6 +249,7 @@ Customer Y, which X's 10-K names as 22% of its revenue, reports on Thursday afte
 
 - EDGAR provides filings, XBRL financial data, acceptance timestamps and co-search logs.
 - Fama-French factors, FRED and TNIC are free.
+  TNIC is keyed by Compustat gvkey and not lagged to filing dates, so the method is replicated instead (see [ADR-0003](../adr/0003-data-sources.md)).
 - XBRL customer-concentration facts (ConcentrationRiskPercentage1 on the major-customers axis) are a free, structured source for checking customer edges.
   Many of their members are anonymized ("Customer A"), so they only partly name counterparties.
 - REFinD (SIGIR 2023) contains no supplier, customer or competitor relations.
