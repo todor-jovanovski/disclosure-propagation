@@ -58,11 +58,11 @@ This thesis joins measurement, content typing, propagation tests and calibrated 
 
 | Source | Content used | Coverage | Purpose |
 |---|---|---|---|
-| SEC EDGAR | 10-K, 10-Q, 20-F, 40-F, 8-K, 6-K and exhibits; acceptance timestamps; company names with former names; Exhibit 21 subsidiaries | 2003 onward | Events, Links, Shock cards, entity master |
+| SEC EDGAR | 10-K, 10-Q, 20-F, 40-F, 8-K, 6-K and exhibits; acceptance timestamps; filer SIC codes from filing headers; company names with former names; Exhibit 21 subsidiaries | 2003 onward | Events, Links, Shock cards, entity master, industry history |
 | SEC XBRL financial data | Concentration facts, shares outstanding, revenue and EPS cross-checks | 2009 onward | Dependency checks, market capitalization, figure checks |
 | SEC Form 13F data sets; 13D and 13G filings | Holdings | 13F from Q2 2013 | Ownership links, co-ownership baseline |
 | SEC EDGAR log files | Co-search sessions | 2003-2017 and 2020-2025 | Co-search baseline |
-| Sharadar Bundle, full history | Daily prices including delisted stocks, SPY, tickers and permatickers, corporate actions, SIC history, historical S&P 500 membership, as-reported fundamentals, daily market capitalization | 1998 onward | Returns, Universe, figures, controls |
+| Sharadar Bundle, full history | Daily prices including delisted stocks, SPY, tickers and permatickers, corporate actions, historical S&P 500 membership, as-reported fundamentals, daily market capitalization | 1998 onward | Returns, Universe, figures, controls |
 | Intraday vendor (Massive Advanced as reference) | Quotes, trades and minute bars including extended hours and delisted stocks | September 2003 onward | Narrow windows, Early reaction, onset detection |
 | Kenneth French data library | Daily Fama-French five factors and momentum | Full period | Drift abnormal returns |
 | FRED | VIX and rates | Full period | Regime conditioning |
@@ -219,7 +219,7 @@ Risk factors became a required item (1A) only for 10-Ks filed after 1 December 2
 
 | Baseline | Construction, as of each date |
 |---|---|
-| Industry | Same SIC three-digit code from Sharadar's SIC history; four-digit as robustness |
+| Industry | Same SIC three-digit code as of each date, from EDGAR filing headers; four-digit as robustness |
 | Input-output | Firm pairs whose BEA industries exchange at least a fixed share of inputs, following Menzly and Ozbas (2010) |
 | Product similarity | Replication of Hoberg and Phillips TNIC: cosine similarity of product vocabulary in 10-K business descriptions, calibrated to SIC three-digit granularity and lagged to filing dates |
 | Return correlation | Each firm's top 10 and top 20 partners by trailing 252-day return correlation as of Day −21 |

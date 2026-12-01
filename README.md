@@ -5,8 +5,8 @@ Master's thesis in Data Science, delivered as a research pipeline with a mobile 
 
 ## Status
 
-Scoping.
-The research direction is being stress-tested before the full spec is written.
+Spec drafted.
+The feasibility and trim review is in progress; no code exists yet.
 
 ## Documents
 
