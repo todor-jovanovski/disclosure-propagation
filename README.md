@@ -15,4 +15,4 @@ The feasibility and trim review is in progress; no code exists yet.
 - [Glossary](CONTEXT.md): canonical domain terms.
 - [Decisions](docs/adr): architecture decision records.
 - [Pre-registration](docs/preregistration.md): hypotheses and tests, frozen before outcomes are joined to Events.
-- [Feasibility and scope review](docs/research/feasibility-review.md): cost-dependent choices and trimmable scope additions to revisit once the spec is complete.
+- [Feasibility and scope review](docs/research/feasibility-review.md): the budget, the decisions that fit the scope to it, and the items still open.

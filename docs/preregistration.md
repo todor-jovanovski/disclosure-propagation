@@ -19,7 +19,7 @@ The Sign matrix, metrics, filters, model sets and decision rules are in [the spe
 | H3f | RQ3 | Two-hop Path patterns carry their predicted signs | One-sided, false-discovery-rate corrected |
 | H3g | RQ3 | Two-hop Transfer arrives later than one-hop Transfer | Intraday timing comparison |
 | H3h | RQ3, secondary | Content-conditioned Drift exists | Explanatory track; calendar-time portfolios after spread-based costs as the economic-significance check |
-| H4a | RQ4 | Impact ranges reach nominal coverage in every Calibration group, including 2008, 2020, 2022 and the Final holdout | Kupiec and Christoffersen tests |
+| H4a | RQ4 | Impact ranges reach nominal coverage in every Calibration group, including 2022 and the Final holdout | Kupiec and Christoffersen tests |
 | H4b | RQ4 | The network and taxonomy beat baselines on interval score and pinball loss | Diebold-Mariano tests and the Model Confidence Set |
 | H4c | RQ4 | Portfolio Impact ranges reach coverage on synthetic portfolio families | Coverage tests per family |
 | HL | Lookahead | Effects in the Final holdout are not significantly smaller than before the Training cutoff, and core effects replicate with ChronoBERT labels | Equality tests and replication |

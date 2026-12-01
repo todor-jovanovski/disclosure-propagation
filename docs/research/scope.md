@@ -260,6 +260,7 @@ Customer Y, which X's 10-K names as 22% of its revenue, reports on Thursday afte
 Full history (from 1998) lets the sample start when 8-K Item 2.02 began (August 2004) and include 2008 and 2020.
 The regime claims in RQ4 need those periods, which favors the full-history tier over the 10-year tier.
 The license is personal use only: no redistribution and no published evaluation of the data's quality.
+Superseded: the budget allows only the 10-year Prices tier, so the sample starts in 2016 (see [ADR-0003](../adr/0003-data-sources.md) and [ADR-0007](../adr/0007-evaluation-splits.md)).
 
 ### LLM access
 

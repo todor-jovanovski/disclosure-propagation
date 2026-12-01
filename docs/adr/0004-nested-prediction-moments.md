@@ -6,4 +6,4 @@ The nesting is the identification strategy for the core claim: comparing models 
 ## Consequences
 
 Timestamps are first-class in the data model, because every input must be provably available at its Prediction moment.
-Early reaction is the only moment that depends on intraday data; if the feasibility review drops intraday prices, it is removed and the other three remain.
+Early reaction is the only moment that depends on intraday data, which Alpaca's free consolidated feed supplies for the whole sample (see [ADR-0003](0003-data-sources.md)); without intraday data it would be removed and the other three would remain.

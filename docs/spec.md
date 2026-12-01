@@ -58,12 +58,12 @@ This thesis joins measurement, content typing, propagation tests and calibrated 
 
 | Source | Content used | Coverage | Purpose |
 |---|---|---|---|
-| SEC EDGAR | 10-K, 10-Q, 20-F, 40-F, 8-K, 6-K and exhibits; acceptance timestamps; filer SIC codes from filing headers; company names with former names; Exhibit 21 subsidiaries | 2003 onward | Events, Links, Shock cards, entity master, industry history |
-| SEC XBRL financial data | Concentration facts, shares outstanding, revenue and EPS cross-checks | 2009 onward | Dependency checks, market capitalization, figure checks |
-| SEC Form 13F data sets; 13D and 13G filings | Holdings | 13F from Q2 2013 | Ownership links, co-ownership baseline |
-| SEC EDGAR log files | Co-search sessions | 2003-2017 and 2020-2025 | Co-search baseline |
-| Sharadar Bundle, full history | Daily prices including delisted stocks, SPY, tickers and permatickers, corporate actions, historical S&P 500 membership, as-reported fundamentals, daily market capitalization | 1998 onward | Returns, Universe, figures, controls |
-| Intraday vendor (Massive Advanced as reference) | Quotes, trades and minute bars including extended hours and delisted stocks | September 2003 onward | Narrow windows, Early reaction, onset detection |
+| SEC EDGAR | 10-K, 10-Q, 20-F, 40-F, 8-K, 6-K and exhibits; acceptance timestamps; filer SIC codes from filing headers; company names with former names; Exhibit 21 subsidiaries | 2016 onward | Events, Links, Shock cards, entity master, industry history |
+| SEC XBRL financial data | Concentration facts, cover-page shares outstanding, quarterly revenue and EPS | 2014 onward | Dependency checks, market capitalization, surprise measures, H1 fundamentals, figure checks |
+| SEC Form 13F data sets; 13D and 13G filings | Holdings | 2016 onward | Ownership links, co-ownership baseline |
+| SEC EDGAR log files | Co-search sessions | 2016-2017 and 2020-2025 | Co-search baseline |
+| Sharadar Prices, 10 years | Daily prices including delisted stocks, SPY, corporate actions, historical S&P 500 membership; a securities master mapping tickers and permatickers to CIKs for every security ever listed | December 2016 onward | Returns, Universe, identifiers, market capitalization with XBRL shares |
+| Alpaca Basic (free) | Consolidated (SIP) quotes, trades and minute bars including extended hours, without the latest 15 minutes | 2016 onward | Narrow windows, Early reaction, onset detection, spreads |
 | Kenneth French data library | Daily Fama-French five factors and momentum | Full period | Drift abnormal returns |
 | FRED | VIX and rates | Full period | Regime conditioning |
 | BEA input-output tables; Harmonized System nomenclature; Pierce and Schott (2012) concordance | Commodity codes, industry flows, code mappings | Benchmark years | Market nodes, input-output baseline |
@@ -74,7 +74,7 @@ Hoberg and Phillips distribute TNIC keyed by Compustat gvkey and without filing-
 
 ### 3.2 Sample and Universe
 
-- Events run from 2005-01-01 to the present, and Links are warmed up from 2003 filings ([ADR-0007](adr/0007-evaluation-splits.md)).
+- Events run from 2018-01-01 to the present, and Links are warmed up from 2016 filings ([ADR-0007](adr/0007-evaluation-splits.md)).
 - Listed firms are operating companies with SEC filings whose shares trade on NYSE, Nasdaq or NYSE American, including ADRs.
 - Blank-check companies (SIC 6770), funds, ETFs, closed-end funds and over-the-counter stocks are excluded.
 - Subsidiaries are merged into their listed parent.
@@ -175,7 +175,6 @@ These rules seed the annotation guide.
 | XBRL concentration facts | Structured | Revenue shares, sometimes named |
 | 13F, 13D, 13G; equity-method notes | Structured or short text | Ownership links |
 
-Risk factors became a required item (1A) only for 10-Ks filed after 1 December 2005, so earlier filings are searched wherever the filer placed that content.
 
 ### 5.3 Extraction pipeline
 
@@ -224,7 +223,7 @@ Risk factors became a required item (1A) only for 10-Ks filed after 1 December 2
 | Product similarity | Replication of Hoberg and Phillips TNIC: cosine similarity of product vocabulary in 10-K business descriptions, calibrated to SIC three-digit granularity and lagged to filing dates |
 | Return correlation | Each firm's top 10 and top 20 partners by trailing 252-day return correlation as of Day −21 |
 | Co-search | Each firm's top 10 co-searched firms per year from EDGAR logs, lagged one year (Lee, Ma and Wang 2015), where logs exist |
-| Co-ownership | Each firm's top 10 partners by common institutional ownership from 13F (Anton and Polk 2014), from 2013 |
+| Co-ownership | Each firm's top 10 partners by common institutional ownership from 13F (Anton and Polk 2014) |
 
 ### 5.9 Path patterns
 
@@ -244,7 +243,7 @@ Risk factors became a required item (1A) only for 10-Ks filed after 1 December 2
 ### 6.2 Pipeline
 
 1. Parse the disclosure into narrative and tables.
-2. Extract Reported figures from tables, each confirmed to appear verbatim and cross-checked against Sharadar's as-reported fundamentals.
+2. Extract Reported figures from tables, each confirmed to appear verbatim and cross-checked against the filer's XBRL facts.
 3. Split the narrative into Shock statements, each with a Verified quote.
 4. Type each statement, with the previous disclosure in context for Novelty.
 5. Let the verifier independently re-type Channel and quantity direction; agreement becomes confidence.
@@ -288,6 +287,7 @@ Destocking by the Source's customers is typed as Demand down from the Source's p
 
 - SUE is the change in EPS from the same quarter a year earlier, divided by the standard deviation of that change over the prior eight quarters, requiring at least six of them (Bernard and Thomas 1990; Livnat and Mendenhall 2006).
 - Revenue surprise uses the same construction on revenue (Jegadeesh and Livnat 2006).
+- Quarterly EPS and revenue histories come from the XBRL facts of earlier filings, as of each Knowledge time.
 - Guidance change is the new guidance midpoint minus the prior midpoint, divided by the absolute prior midpoint, per item and horizon, with flags for initiated and withdrawn guidance (Hand, Laurion, Lawrence and Martin 2022).
 
 ### 6.5 Event-level features
@@ -366,7 +366,7 @@ Exposure columns apply only to market-wide statements that name a Market node.
 | Shock cards | Events, fully annotated | 300 |
 | Materiality | Candidate Material Event filings | 500 |
 
-- Sampling is stratified by era (2003-2008, 2009-2016, 2017-2024, holdout period), sector, size tercile and filer type, and the audit sample also by confidence, identification and Link type ([ADR-0012](adr/0012-gold-set.md)).
+- Sampling is stratified by era (2016-2019, 2020-2022, 2023 to the Training cutoff, holdout period), sector, size tercile and filer type, and the audit sample also by confidence, identification and Link type ([ADR-0012](adr/0012-gold-set.md)).
 - The split is 30% development for prompts and fine-tuning and 70% frozen test.
 - Labels come from a Labeling panel of two non-Anthropic frontier models under the annotation guide's rules.
 - The author adjudicates every disagreement and checks a Consensus audit of about 200 agreed items.
@@ -439,7 +439,7 @@ Quantiles at 5, 10, 25, 50, 75, 90 and 95% of the outcome predicted at each Pred
 
 ## 13. Evaluation protocol
 
-- Walk-forward evaluation predicts each year from 2008 with expanding training windows of at least three years and a 20-trading-day embargo.
+- Walk-forward evaluation predicts each year from 2021 with expanding training windows of at least three years and a 20-trading-day embargo.
 - The Final holdout covers Events from November 2024 onward and is opened exactly once with frozen models.
 - Forecast comparisons use Diebold-Mariano tests and the Model Confidence Set (Hansen, Lunde and Nason 2011).
 - Coverage uses Kupiec (1995) and Christoffersen (1998) tests per Calibration group.
@@ -454,15 +454,15 @@ Quantiles at 5, 10, 25, 50, 75, 90 and 95% of the outcome predicted at each Pred
 - Asset checks cover schema, value ranges, coverage (quote coverage per window, price sanity, Link record fields) and leakage, and failures block downstream assets.
 - Leakage tests assert that no feature row has a Knowledge time later than its Prediction moment.
 - Every result carries a Run manifest.
-- Intraday quotes are fetched per Narrow window and cached in Raw; minute bars may be bulk-loaded.
+- Intraday quotes are fetched per Narrow window and cached in Raw; minute bars may be fetched for the whole Universe.
 - Development uses a sampled dataset (about 50 firms over three years) with the same code and configuration.
 
 ## 15. Live system
 
 - New filings are detected by polling EDGAR's Latest Filings feed every 30 to 60 seconds within SEC fair-access limits ([ADR-0019](adr/0019-live-pipeline.md)).
 - The same Dagster assets process them, with Research models in the same vLLM image on serverless H100 GPUs.
-- Release-moment outputs target 15 minutes from acceptance, and Early reaction outputs 15 minutes from the end of the window, at the 95th percentile.
-- Intraday prices come from the intraday vendor and end-of-day prices from Sharadar.
+- Release-moment outputs target 15 minutes from acceptance, and Early reaction outputs 30 minutes from the end of the window, at the 95th percentile.
+- Intraday prices come from Alpaca's consolidated feed, delayed by 15 minutes on the free plan, and end-of-day prices from Sharadar.
 - Upcoming earnings dates come from an earnings-calendar API with a history-based fallback labeled as estimated.
 - New annual, quarterly and agreement filings update Links in a nightly batch.
 - Deployed models stay frozen with online recalibration; retraining creates a logged model version shown in the app.
@@ -514,7 +514,7 @@ Quantiles at 5, 10, 25, 50, 75, 90 and 95% of the outcome predicted at each Pred
 Phases are ordered by dependency only.
 
 1. Repository scaffolding: Python and TypeScript workspaces, tooling, asset-check and leakage-test harness.
-2. Point-in-time foundation: EDGAR and Sharadar ingestion, entity master, Universe, Events with Day 0, daily abnormal returns, development sample.
+2. Point-in-time foundation: EDGAR, XBRL and Sharadar ingestion, entity master, Universe, Events with Day 0, daily abnormal returns, development sample.
 3. Gold set tooling: annotation guide, Labeling panel runs, the Adjudication page.
 4. Research model comparison, model selection, vLLM serving and the output cache.
 5. Company network over the full corpus: extraction, entity resolution, unnamed counterparties, Market nodes, Ownership links, baseline networks, intrinsic RQ1 evaluation.
@@ -545,13 +545,15 @@ Appendices hold the annotation guide, the Sign matrix, the pre-registration, the
 ## 20. Limitations
 
 - No human inter-annotator reliability, so no human accuracy ceiling.
-- No analyst co-coverage network; co-search has a gap from mid-2017 to mid-2020, and co-ownership starts in 2013.
+- No analyst co-coverage network; co-search has a gap from mid-2017 to mid-2020.
 - No comparison with commercial supply-chain databases.
 - News outside SEC filings and earnings call content are unmodeled.
 - The main Research model is weaker than the frontier, with the gap measured and capped.
 - Inferred links exist only after the Training cutoff and go stale in live use.
 - Results before the Training cutoff may carry lookahead, which is mitigated and measured but not eliminated.
-- Narrow windows cover mainly liquid stocks; small caps fall back to daily windows.
+- The sample starts with 2016 filings and 2018 Events, so the 2008 crisis is not covered and 2020 appears only in training.
+- Narrow windows cover mainly liquid stocks; small caps, and delisted stocks without intraday history at Alpaca, fall back to daily windows.
+- Live Early reaction forecasts use consolidated prices delayed by 15 minutes.
 - Market node mapping adds classification noise.
 - Portfolio coverage is shown on synthetic portfolio families, not guaranteed for arbitrary portfolios.
 - External entities are never Sources, so shocks originating at private or unlisted foreign firms are not studied.
