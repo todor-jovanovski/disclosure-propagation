@@ -5,7 +5,7 @@ import pytest
 
 from disprop import checks
 from disprop.config import Settings
-from disprop.pipeline import CheckFailedError, Context, Registry, Runner, Step
+from disprop.pipeline import CheckFailedError, Context, Registry, RunFailedError, Runner, Step
 from disprop.raw import RawStore
 from disprop.tables import Tables
 
@@ -99,18 +99,28 @@ def test_volatile_steps_are_recomputed_only_when_missing_or_forced(tmp_path: Pat
     assert calls == ["2026-12-05", "2026-12-05", "2026-12-06"]
 
 
-def test_failed_checks_block_the_partition(tmp_path: Path) -> None:
+def test_failed_partitions_are_not_written_and_do_not_stop_the_others(tmp_path: Path) -> None:
     context = make_context(tmp_path)
+
+    def compute(_: Context, partition: str) -> pl.DataFrame:
+        if partition == "broken":
+            raise ValueError("source unavailable")
+        value = None if partition == "invalid" else 1
+        return pl.DataFrame({"x": [value]}, schema={"x": pl.Int64()})
+
     step = Step(
         "s",
         "1",
-        lambda *_: pl.DataFrame({"x": [None]}, schema={"x": pl.Int64()}),
-        lambda _: ["p"],
+        compute,
+        lambda _: ["broken", "invalid", "good"],
         checks=(checks.not_null("x"),),
     )
-    with pytest.raises(CheckFailedError, match="x: 1 nulls"):
+    with pytest.raises(RunFailedError) as failed:
         Runner(Registry([step]), context).run("s")
-    assert context.tables.partitions("s") == []
+    assert set(failed.value.errors) == {"broken", "invalid"}
+    assert isinstance(failed.value.errors["invalid"], CheckFailedError)
+    assert "x: 1 nulls" in str(failed.value)
+    assert context.tables.partitions("s") == ["good"]
 
 
 def test_fetch_keeps_documents_and_remembers_missing_ones(tmp_path: Path) -> None:

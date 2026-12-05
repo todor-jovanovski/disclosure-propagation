@@ -139,6 +139,15 @@ class CheckFailedError(RuntimeError):
         self.failures = failures
 
 
+class RunFailedError(RuntimeError):
+    """Some partitions of a run failed; the others were written."""
+
+    def __init__(self, step: str, errors: Mapping[str, Exception]) -> None:
+        details = "; ".join(f"{partition}: {error}" for partition, error in errors.items())
+        super().__init__(f"{step}: {len(errors)} partitions failed: {details}")
+        self.errors = dict(errors)
+
+
 @dataclass(frozen=True)
 class RunReport:
     step: str
@@ -178,22 +187,33 @@ class Runner:
         selected = list(partitions)
         computed: list[str] = []
         skipped: list[str] = []
+        errors: dict[str, Exception] = {}
         for partition in selected:
             fingerprint = self.fingerprint(step, partition)
             if not force and self.context.tables.fingerprint(name, partition) == fingerprint:
                 skipped.append(partition)
                 continue
-            started = time.monotonic()
-            log.info("computing %s/%s", name, partition)
-            frame = step.compute(self.context, partition)
-            failures = [failure for check in step.checks for failure in check(frame)]
-            if failures:
-                raise CheckFailedError(name, partition, failures)
-            self.context.tables.write(name, partition, frame, fingerprint)
+            try:
+                self._compute(step, partition, fingerprint)
+            except Exception as error:
+                log.exception("%s/%s failed", name, partition)
+                errors[partition] = error
+                continue
             computed.append(partition)
-            elapsed = time.monotonic() - started
-            log.info("wrote %s/%s: %d rows in %.1fs", name, partition, frame.height, elapsed)
+        if errors:
+            raise RunFailedError(name, errors)
         return RunReport(name, computed, skipped)
+
+    def _compute(self, step: Step, partition: str, fingerprint: str) -> None:
+        started = time.monotonic()
+        log.info("computing %s/%s", step.name, partition)
+        frame = step.compute(self.context, partition)
+        failures = [failure for check in step.checks for failure in check(frame)]
+        if failures:
+            raise CheckFailedError(step.name, partition, failures)
+        self.context.tables.write(step.name, partition, frame, fingerprint)
+        elapsed = time.monotonic() - started
+        log.info("wrote %s/%s: %d rows in %.1fs", step.name, partition, frame.height, elapsed)
 
     def run_upstream(self, name: str, *, force: bool = False) -> list[RunReport]:
         """Bring a step and its inputs up to date; `force` applies to the step itself only."""
