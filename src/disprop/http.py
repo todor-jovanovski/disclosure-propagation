@@ -85,11 +85,14 @@ class HttpClient:
         *,
         params: Mapping[str, str] | None = None,
         headers: Mapping[str, str] | None = None,
+        retries: int | None = None,
     ) -> httpx.Response:
+        """GET with retries; `retries` overrides the client's budget for this request."""
+
         def send() -> httpx.Response:
             return self._client.get(url, params=params, headers=headers)
 
-        response = self._with_retries(url, send)
+        response = self._with_retries(url, send, retries)
         response.read()
         return response
 
@@ -124,22 +127,25 @@ class HttpClient:
             response.close()
         return digest.hexdigest(), size
 
-    def _with_retries(self, url: str, send: Callable[[], httpx.Response]) -> httpx.Response:
+    def _with_retries(
+        self, url: str, send: Callable[[], httpx.Response], retries: int | None = None
+    ) -> httpx.Response:
         """Send within the host's rate limit, retrying transport errors, 429 and 5xx answers."""
         bucket = self._buckets.get(httpx.URL(url).host)
-        for attempt in range(self._max_retries + 1):
+        max_retries = self._max_retries if retries is None else retries
+        for attempt in range(max_retries + 1):
             if bucket is not None:
                 bucket.acquire()
             try:
                 response = send()
             except httpx.TransportError as error:
-                if attempt == self._max_retries:
+                if attempt == max_retries:
                     raise HttpError(f"GET {url} failed: {error}") from error
                 delay = _backoff(attempt)
                 log.warning("%s failed (%s); retry %d in %.0fs", url, error, attempt + 1, delay)
                 self._sleep(delay)
                 continue
-            if response.status_code in RETRYABLE_STATUS and attempt < self._max_retries:
+            if response.status_code in RETRYABLE_STATUS and attempt < max_retries:
                 delay = _retry_after(response) or _backoff(attempt)
                 status = response.status_code
                 response.close()

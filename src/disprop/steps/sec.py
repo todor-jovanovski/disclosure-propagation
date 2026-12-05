@@ -174,6 +174,30 @@ def _companies(context: Context, _: str) -> pl.DataFrame:
     return rows_to_frame(rows, COMPANIES_SCHEMA).sort("cik")
 
 
+def fetch_cover_page(context: Context, cik: int, accession: str) -> bytes | None:
+    """A filing's rendered cover page, or None if EDGAR never rendered one.
+
+    EDGAR answers requests for rendered pages that do not exist with 502 rather than 404, so a
+    502 that persists through a short retry is settled by the filing's folder listing: a missing
+    page is recorded as missing, while a listed one is a transient failure for the next run.
+    """
+    key, url = f"{accession}/R1.htm", edgar.cover_page_url(cik, accession)
+    try:
+        return context.fetch(source="sec", key=key, url=url, retries=2)
+    except HttpError as error:
+        if error.status not in (502, 504):
+            raise
+        listing = context.fetch(
+            source="sec",
+            key=f"{accession}/index.json",
+            url=edgar.filing_index_url(cik, accession),
+        )
+        if listing is not None and "R1.htm" in edgar.filing_index_names(listing):
+            raise
+        context.raw.record_missing(source="sec", key=key, url=url, status=error.status)
+        return None
+
+
 def _cover_pages(context: Context, partition: str) -> pl.DataFrame:
     reports = (
         context.tables.read("filings")
@@ -191,9 +215,8 @@ def _cover_pages(context: Context, partition: str) -> pl.DataFrame:
     failures: list[str] = []
 
     def securities(report: dict[str, Any]) -> list[dict[str, Any]]:
-        url = edgar.cover_page_url(report["cik"], report["accession"])
         try:
-            html = context.fetch(source="sec", key=f"{report['accession']}/R1.htm", url=url)
+            html = fetch_cover_page(context, report["cik"], report["accession"])
         except HttpError as error:
             log.warning("cover page unavailable: %s", error)
             failures.append(report["accession"])

@@ -42,10 +42,11 @@ class Context:
             )
         return self._http
 
-    def fetch(self, *, source: str, key: str, url: str) -> bytes | None:
+    def fetch(self, *, source: str, key: str, url: str, retries: int | None = None) -> bytes | None:
         """Fetch an immutable document once, keeping it in the raw store; None if it does not exist.
 
         Only use this for documents that never change at their URL, such as filed documents.
+        `retries` overrides the HTTP client's retry budget for this request.
         """
         stored = self.raw.latest(source, key)
         if stored is not None:
@@ -53,7 +54,7 @@ class Context:
         if self.raw.is_missing(source, key):
             return None
         try:
-            content = self.http.get(url).content
+            content = self.http.get(url, retries=retries).content
         except HttpError as error:
             if error.status == 404:
                 self.raw.record_missing(source=source, key=key, url=url, status=404)

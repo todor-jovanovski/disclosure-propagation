@@ -89,7 +89,7 @@ class RawStore:
         return self.path(sha256).read_bytes()
 
     def record_missing(self, *, source: str, key: str, url: str, status: int) -> None:
-        """Remember that a source answered that a document does not exist."""
+        """Remember that a document does not exist, so no run asks for it again."""
         with self._connect() as db:
             db.execute(
                 "INSERT OR REPLACE INTO missing VALUES (?, ?, ?, ?, ?)",
