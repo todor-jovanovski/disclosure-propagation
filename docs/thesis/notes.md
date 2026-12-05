@@ -16,7 +16,16 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
 
 - 2026-12-05: All data is free. Alpaca's free plan has consolidated daily bars from 2016 including stocks later delisted, but no list of historical symbols (Alpaca community forum, December 2025), so tickers come from XBRL cover pages, archived SEC ticker files and Form 25 notices.
 - 2026-12-05: Cover-page trading symbols and their Inline XBRL tags became mandatory for fiscal periods ending on or after 15 June 2019 (large accelerated filers), 2020 (accelerated filers) and 2021 (all others), under SEC Release 33-10618. Before that, symbols are tagged only voluntarily, which is the source of the survivorship gap to measure.
-- 2026-12-05: Alpaca's bars take an `adjustment` parameter (`raw`, `split`, `dividend`, `all`); returns use `all`.
+- 2026-12-05: Alpaca's bars take an `adjustment` parameter (`raw`, `split`, `dividend`, `spin-off`, `all`); returns use `all`. The `feed` must be set to `sip` explicitly, because Alpaca's FAQ says the default falls back to IEX without a paid plan.
+- 2026-12-05: Alpaca's `asof` resolves a symbol to its company as of a date and returns that company's whole history under the queried symbol, so FB with an early `asof` also returns the META-era bars. One query per company and share class therefore covers renames, and a delisted company needs only one ticker and a date at which it was valid.
+- 2026-12-05: `acceptanceDateTime` in SEC's submissions JSON is true UTC despite folklore that it is Eastern time with a wrong `Z`: Apple's earnings 8-Ks accepted at 16:30 Eastern show 20:30Z in summer and 21:30Z in winter, matching the filing index pages. Day 0 depends on this.
+- 2026-12-05: SEC's nightly bulk files were 1.58 GB (submissions) and 1.43 GB (company facts) on 5 December 2026. The submissions file holds 1,538,616 filings of the project's forms since 2015, across all filers; parsing it takes about 3 minutes and 1.1 GB of memory on the M3.
+- 2026-12-05: Three filings appear twice in the bulk file, identical, once among a filer's recent filings and once on its older-filings page; identical copies are dropped and conflicting ones would fail the uniqueness check.
+- 2026-12-05: Before mandatory tagging, many filers already tagged their trading symbol on the XBRL cover page (EDGAR's rendered `R1.htm`): Sears Holdings shows `SHLD` in its 2015-2018 10-Ks before its 2018 delisting, and Facebook `FB` in 2015 and `META` by 2026. TSMC's 2015 20-F has no XBRL, because foreign IFRS filers began XBRL later. This is the free source of ticker history, at one small request per annual report.
+- 2026-12-05: The NYSE calendar comes from the open-source `exchange_calendars` package (XNYS), including early closes and unscheduled closures such as 9 January 2025; 2025 has 250 sessions.
+- 2026-12-05: Of 215,962 earnings 8-Ks since 2015 (all filers), 87.5% are accepted on their Event date in Eastern time, 10.7% one to four trading days later, and 0.8% later still. Samples of the last group show fiscal period ends entered as the report date, a filer error. Timing earnings purely from acceptance, as first specified, would have put Day 0 after the reaction for the 10.7% released before filing, so those are timed from the Event date like Material Events, with the window running through the first session after acceptance (spec 4.2).
+- 2026-12-05: EDGAR's filing date moves filings accepted after 17:30 Eastern to the next business day, which inflated lags by a day when computed from it; timing uses the Eastern acceptance date instead.
+- 2026-12-05: Material Events since 2015: Filing lag median 2 trading days, 90th percentile 4, 99th percentile 19; 3.3% exceed the four-day deadline and fall back to acceptance timing. Item 5.02 dominates the candidates (140,003 8-Ks whose only material item is 5.02 await CEO or CFO classification), against 2,404 non-reliance, 2,373 exit-cost, 1,334 bankruptcy, 782 impairment and 59 cybersecurity 8-Ks.
 
 ## 4. Measuring the company network (RQ1)
 
@@ -26,6 +35,8 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
 ## 5. Typing disclosure content (RQ2)
 
 - 2026-12-05: Reported figures at Release come from the press release itself, because 8-K earnings exhibits carry no XBRL financial statements; the 10-Q or 10-K filed weeks later supplies the XBRL facts that check them automatically.
+- 2026-12-05: Open question for the Shock card step: a firm can file several Item 2.02 8-Ks for one fiscal period (a preliminary release, then the full one, or a re-furnished presentation). The `events` table keeps every one; the fiscal period from the Reported figures will decide which is the first disclosure of the period, as the glossary defines an Earnings Event.
+- 2026-12-05: The Event date of an 8-K is its cover-page "date of earliest event reported" (`reportDate` in SEC's JSON). A report date after the filing date is a filer error and falls back to the acceptance date.
 
 ## 6. Propagation (RQ3)
 

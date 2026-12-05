@@ -8,6 +8,7 @@ import re
 import zipfile
 from collections.abc import Iterator, Mapping, Set
 from datetime import UTC, date, datetime
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +22,34 @@ SEC_RATE_LIMITS = {
     "data.sec.gov": RateLimit(requests=8, per_seconds=1.0),
 }
 BULK_SUBMISSIONS_URL = "https://www.sec.gov/Archives/edgar/daily-index/bulkdata/submissions.zip"
+BULK_COMPANYFACTS_URL = "https://www.sec.gov/Archives/edgar/daily-index/xbrl/companyfacts.zip"
+
+# XBRL concepts used for surprise measures, market capitalization and fundamentals, by taxonomy.
+XBRL_CONCEPTS = {
+    "us-gaap": (
+        "EarningsPerShareBasic",
+        "EarningsPerShareDiluted",
+        "EarningsPerShareBasicAndDiluted",
+        "Revenues",
+        "RevenueFromContractWithCustomerExcludingAssessedTax",
+        "RevenueFromContractWithCustomerIncludingAssessedTax",
+        "SalesRevenueNet",
+        "SalesRevenueGoodsNet",
+        "SalesRevenueServicesNet",
+        "RevenuesNetOfInterestExpense",
+        "CommonStockSharesOutstanding",
+        "WeightedAverageNumberOfSharesOutstandingBasic",
+        "WeightedAverageNumberOfDilutedSharesOutstanding",
+    ),
+    "ifrs-full": (
+        "BasicEarningsLossPerShare",
+        "DilutedEarningsLossPerShare",
+        "Revenue",
+        "RevenueFromContractsWithCustomers",
+    ),
+    "dei": ("EntityCommonStockSharesOutstanding",),
+}
+FIRST_FACT_FILED = date(2012, 1, 1)
 
 # Annual and quarterly reports, current reports, and the delisting and deregistration notices
 # that end a listing.
@@ -32,6 +61,15 @@ FORMS = frozenset(
     }
 )  # fmt: skip
 FIRST_FILING_DATE = date(2015, 1, 1)
+ANNUAL_REPORT_FORMS = ("10-K", "10-KT", "20-F", "40-F")
+
+# Cover-page facts that identify a listed security, by their XBRL concept in rendered reports.
+_COVER_FIELDS = {
+    "dei_Security12bTitle": "security_title",
+    "dei_TradingSymbol": "trading_symbol",
+    "dei_SecurityExchangeName": "exchange",
+}
+_CONCEPT = re.compile(r"defref_([^']+)'")
 
 _FILE_NAME = re.compile(r"CIK(\d{10})(-submissions-\d+)?\.json")
 
@@ -54,6 +92,51 @@ def iter_submission_documents(
             if (main_only and not is_main) or (ciks is not None and cik not in ciks):
                 continue
             yield cik, is_main, orjson.loads(archive.read(info))
+
+
+def iter_companyfacts(
+    archive_path: Path, ciks: Set[int] | None = None
+) -> Iterator[tuple[int, dict[str, Any]]]:
+    """Yield (CIK, parsed company facts) for each filer in the bulk company-facts archive."""
+    with zipfile.ZipFile(archive_path) as archive:
+        for info in archive.infolist():
+            match = _FILE_NAME.fullmatch(info.filename)
+            if match is None or match.group(2) is not None:
+                continue
+            cik = int(match.group(1))
+            if ciks is None or cik in ciks:
+                yield cik, orjson.loads(archive.read(info))
+
+
+def fact_rows(cik: int, document: Mapping[str, Any]) -> Iterator[dict[str, Any]]:
+    """Every reported value of the concepts in `XBRL_CONCEPTS`, from filings since 2012.
+
+    A value reported again in later filings, for example as a comparative, appears once per filing,
+    so as-of queries can choose between the original and later reports.
+    """
+    facts = document.get("facts", {})
+    for taxonomy, concepts in XBRL_CONCEPTS.items():
+        for concept in concepts:
+            for unit, values in facts.get(taxonomy, {}).get(concept, {}).get("units", {}).items():
+                for value in values:
+                    filed = date.fromisoformat(value["filed"])
+                    if filed < FIRST_FACT_FILED:
+                        continue
+                    yield {
+                        "cik": cik,
+                        "taxonomy": taxonomy,
+                        "concept": concept,
+                        "unit": unit,
+                        "period_start": _optional_date(value.get("start", "")),
+                        "period_end": date.fromisoformat(value["end"]),
+                        "value": float(value["val"]),
+                        "accession": value["accn"],
+                        "fiscal_year": value.get("fy"),
+                        "fiscal_period": value.get("fp"),
+                        "form": value.get("form"),
+                        "filed": filed,
+                        "frame": value.get("frame"),
+                    }
 
 
 def filing_columns(document: Mapping[str, Any], is_main: bool) -> Mapping[str, list[Any]]:
@@ -116,6 +199,73 @@ def company_row(cik: int, document: Mapping[str, Any]) -> dict[str, Any]:
             for former in document.get("formerNames", [])
         ],
     }
+
+
+def cover_page_url(cik: int, accession: str) -> str:
+    """EDGAR's rendering of an XBRL filing's first report, which is its cover page."""
+    return f"https://www.sec.gov/Archives/edgar/data/{cik}/{accession.replace('-', '')}/R1.htm"
+
+
+def parse_cover_page(html: str) -> list[dict[str, str | None]]:
+    """The listed securities on a rendered cover page: title, trading symbol and exchange.
+
+    Filers with several classes of securities report each class in its own section, introduced by
+    a row for the class's member of an axis such as StatementClassOfStockAxis; filers with one
+    class, and most filings before mandatory cover-page tagging in 2019, report one section.
+    """
+    parser = _ReportRows()
+    parser.feed(html)
+    sections: dict[str | None, dict[str, str | None]] = {}
+    current: str | None = None
+    for concept, cells in parser.rows:
+        if "Axis=" in concept:
+            current = concept
+            continue
+        field = _COVER_FIELDS.get(concept)
+        value = next((cell for cell in cells[1:] if cell), None)
+        if field is None or value is None:
+            continue
+        section = sections.setdefault(
+            current,
+            {"section": current, "security_title": None, "trading_symbol": None, "exchange": None},
+        )
+        if section[field] is None:
+            section[field] = value.upper() if field == "trading_symbol" else value
+    return [section for section in sections.values() if section["trading_symbol"]]
+
+
+class _ReportRows(HTMLParser):
+    """Collects each table row of a rendered report as its concept and the texts of its cells."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.rows: list[tuple[str, list[str]]] = []
+        self._concept: str | None = None
+        self._cells: list[str] | None = None
+        self._cell: list[str] | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "tr":
+            self._concept, self._cells = None, []
+        elif tag == "td" and self._cells is not None:
+            self._cell = []
+        elif tag == "a" and self._cells is not None and self._concept is None:
+            match = _CONCEPT.search(dict(attrs).get("onclick") or "")
+            if match:
+                self._concept = match.group(1)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "td" and self._cell is not None and self._cells is not None:
+            self._cells.append(" ".join("".join(self._cell).split()))
+            self._cell = None
+        elif tag == "tr" and self._cells is not None:
+            if self._concept is not None:
+                self.rows.append((self._concept, self._cells))
+            self._cells = None
+
+    def handle_data(self, data: str) -> None:
+        if self._cell is not None:
+            self._cell.append(data)
 
 
 def _timestamp(value: str) -> datetime:

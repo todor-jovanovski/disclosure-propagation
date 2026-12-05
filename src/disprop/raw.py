@@ -37,6 +37,11 @@ class RawStore:
             db.execute(
                 "CREATE INDEX IF NOT EXISTS fetches_by_key ON fetches (source, key, fetched_at)"
             )
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS missing ("
+                " source TEXT NOT NULL, key TEXT NOT NULL, url TEXT NOT NULL,"
+                " status INTEGER NOT NULL, checked_at TEXT NOT NULL, PRIMARY KEY (source, key))"
+            )
 
     def path(self, sha256: str) -> Path:
         return self._objects / sha256[:2] / sha256
@@ -82,6 +87,21 @@ class RawStore:
 
     def read_bytes(self, sha256: str) -> bytes:
         return self.path(sha256).read_bytes()
+
+    def record_missing(self, *, source: str, key: str, url: str, status: int) -> None:
+        """Remember that a source answered that a document does not exist."""
+        with self._connect() as db:
+            db.execute(
+                "INSERT OR REPLACE INTO missing VALUES (?, ?, ?, ?, ?)",
+                (source, key, url, status, datetime.now(UTC).isoformat()),
+            )
+
+    def is_missing(self, source: str, key: str) -> bool:
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT 1 FROM missing WHERE source = ? AND key = ?", (source, key)
+            ).fetchone()
+        return row is not None
 
     def _record(self, source: str, key: str, url: str, sha256: str, size: int) -> RawObject:
         fetched_at = datetime.now(UTC)

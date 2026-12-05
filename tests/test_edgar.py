@@ -119,3 +119,109 @@ def test_company_row_keeps_dated_former_names() -> None:
     ]
     assert row["exchanges"] == [None]
     assert row["entity_type"] is None
+
+
+def report_row(concept: str, *values: str, row_class: str = "ro") -> str:
+    label = (
+        f'<td class="pl"><a class="a" onclick="Show.showAR( this, \'defref_{concept}\', window );">'
+        f"label</a></td>"
+    )
+    cells = "".join(f'<td class="text">{value}<span></span></td>' for value in values)
+    return f'<tr class="{row_class}">{label}{cells}</tr>'
+
+
+def test_cover_page_sections_pair_each_symbol_with_its_exchange_and_title() -> None:
+    html = (
+        "<table class='report'><tr><th>Cover</th></tr>"
+        + report_row("dei_EntityRegistrantName", "Alphabet Inc.", "&#160;")
+        + report_row(
+            "us-gaap_StatementClassOfStockAxis=us-gaap_CommonClassAMember", "&#160;", row_class="rh"
+        )
+        + report_row("dei_Security12bTitle", "Class&#160;A Common Stock", "&#160;")
+        + report_row("dei_TradingSymbol", "GOOGL", "&#160;")
+        + report_row("dei_SecurityExchangeName", "NASDAQ", "&#160;")
+        + report_row(
+            "us-gaap_StatementClassOfStockAxis=goog_CapitalClassCMember", "&#160;", row_class="rh"
+        )
+        + report_row("dei_Security12bTitle", "Class C Capital Stock", "&#160;")
+        + report_row("dei_TradingSymbol", "&#160;", "goog")
+        + report_row("dei_SecurityExchangeName", "NASDAQ", "&#160;")
+        + "</table>"
+    )
+    assert edgar.parse_cover_page(html) == [
+        {
+            "section": "us-gaap_StatementClassOfStockAxis=us-gaap_CommonClassAMember",
+            "security_title": "Class A Common Stock",
+            "trading_symbol": "GOOGL",
+            "exchange": "NASDAQ",
+        },
+        {
+            "section": "us-gaap_StatementClassOfStockAxis=goog_CapitalClassCMember",
+            "security_title": "Class C Capital Stock",
+            "trading_symbol": "GOOG",
+            "exchange": "NASDAQ",
+        },
+    ]
+
+
+def test_cover_page_before_mandatory_tagging_has_one_section_without_exchange() -> None:
+    html = "<table>" + report_row("dei_TradingSymbol", "shld") + "</table>"
+    assert edgar.parse_cover_page(html) == [
+        {"section": None, "security_title": None, "trading_symbol": "SHLD", "exchange": None}
+    ]
+    assert edgar.parse_cover_page("<table>" + report_row("dei_DocumentType", "10-K")) == []
+
+
+def test_fact_rows_keep_selected_concepts_from_2012_with_their_filing() -> None:
+    document = {
+        "facts": {
+            "us-gaap": {
+                "EarningsPerShareDiluted": {
+                    "units": {
+                        "USD/shares": [
+                            {
+                                "start": "2016-06-26",
+                                "end": "2016-09-24",
+                                "val": 1.67,
+                                "accn": "0001628280-16-020309",
+                                "fy": 2016,
+                                "fp": "FY",
+                                "form": "10-K",
+                                "filed": "2016-10-26",
+                                "frame": "CY2016Q3",
+                            },
+                            {
+                                "end": "2010-09-25",
+                                "val": 2.16,
+                                "accn": "0001193125-10-238044",
+                                "filed": "2010-10-27",
+                            },
+                        ]
+                    }
+                },
+                "AccountsPayableCurrent": {"units": {"USD": [{"end": "2016-09-24", "val": 1}]}},
+            },
+            "dei": {
+                "EntityCommonStockSharesOutstanding": {
+                    "units": {
+                        "shares": [
+                            {
+                                "end": "2016-10-14",
+                                "val": 5332313000,
+                                "accn": "0001628280-16-020309",
+                                "filed": "2016-10-26",
+                            }
+                        ]
+                    }
+                }
+            },
+        }
+    }
+    rows = list(edgar.fact_rows(320193, document))
+    assert [(row["concept"], row["value"]) for row in rows] == [
+        ("EarningsPerShareDiluted", 1.67),
+        ("EntityCommonStockSharesOutstanding", 5332313000.0),
+    ]
+    assert rows[0]["period_start"] == date(2016, 6, 26)
+    assert rows[1]["period_start"] is None
+    assert rows[1]["fiscal_year"] is None

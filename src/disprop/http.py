@@ -44,7 +44,9 @@ class _TokenBucket:
 
 
 class HttpError(RuntimeError):
-    pass
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
 
 
 class HttpClient:
@@ -56,7 +58,7 @@ class HttpClient:
         user_agent: str,
         limits: Mapping[str, RateLimit],
         transport: httpx.BaseTransport | None = None,
-        max_retries: int = 5,
+        max_retries: int = 8,
         timeout: float = 60.0,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
@@ -129,7 +131,8 @@ class HttpClient:
             if response.is_error:
                 response.read()
                 response.close()
-                raise HttpError(f"GET {url} returned {response.status_code}")
+                status = response.status_code
+                raise HttpError(f"GET {url} returned {status}", status)
             return response
         raise HttpError(f"GET {url} exhausted retries")
 

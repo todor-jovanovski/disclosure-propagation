@@ -135,9 +135,13 @@ Context feeds never feed a model; headlines only remove Targets with their own n
 
 ### 4.2 Day 0 and disclosure time
 
-- The disclosure time of an Earnings Event is its EDGAR acceptance timestamp in US Eastern time.
-- Disclosure before 09:30 on a trading day, or during regular trading hours, makes that day Day 0; disclosure at or after 16:00, or on a non-trading day, makes the next trading day Day 0.
-- A Material Event's Day 0 is its Event date, or the next trading day if the Event date is not one, and its Announcement window runs through the filing day (one day later if accepted at or after 16:00); its Filing lag is recorded.
+- The disclosure time of an Event is its EDGAR acceptance timestamp in US Eastern time; EDGAR's filing date is not used, because it moves filings accepted after 17:30 to the next business day.
+- The first session that could react to a disclosure is the session it lands in before the close (an early close counts), or else the next session.
+- An Earnings Event's Day 0, and its whole Announcement window, is the first session that could react after acceptance.
+- A Material Event's Day 0 is its Event date, or the next trading day if the Event date is not one, and its Announcement window runs through the first session that could react after acceptance.
+- An Earnings Event whose Event date is one to four trading days before acceptance was released before it was filed, so it is timed like a Material Event; this applies to about 11% of Earnings Events.
+- An Event date more than four trading days before acceptance, beyond the Form 8-K deadline, is unreliable (filers sometimes enter the fiscal period's end), so Day 0 falls back to the first session that could react after acceptance.
+- The Filing lag counts trading days from the Event date to the acceptance date.
 - A foreign private issuer's Day 0 is the first US trading session after the earlier of its home-market release time, when the 6-K states it, and its EDGAR acceptance.
 
 ### 4.3 Abnormal returns and windows
@@ -158,7 +162,7 @@ Context feeds never feed a model; headlines only remove Targets with their own n
 | Prediction moment | Added information | Predicted outcomes | Applies to |
 |---|---|---|---|
 | Pre-event | Price history, volatility, network, Event calendar, past reactions | Source reaction; Transfer | Scheduled Earnings Events |
-| Release | Shock card, surprise measures | Source reaction; Transfer | Earnings Events; Material Events with Filing lag zero |
+| Release | Shock card, surprise measures | Source reaction; Transfer | Events with Filing lag zero |
 | Post-reaction | The Source's full reaction; Targets' Day 0 moves | Drift | All Events |
 
 Every input must have a Knowledge time before its Prediction moment ([ADR-0004](adr/0004-nested-prediction-moments.md)).

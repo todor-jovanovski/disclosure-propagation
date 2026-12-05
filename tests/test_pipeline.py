@@ -111,3 +111,23 @@ def test_failed_checks_block_the_partition(tmp_path: Path) -> None:
     with pytest.raises(CheckFailedError, match="x: 1 nulls"):
         Runner(Registry([step]), context).run("s")
     assert context.tables.partitions("s") == []
+
+
+def test_fetch_keeps_documents_and_remembers_missing_ones(tmp_path: Path) -> None:
+    import httpx
+
+    from disprop.http import HttpClient
+
+    requests: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request.url.path)
+        return httpx.Response(404 if request.url.path == "/gone" else 200, content=b"doc")
+
+    context = make_context(tmp_path)
+    context._http = HttpClient(user_agent="t", limits={}, transport=httpx.MockTransport(handler))
+    assert context.fetch(source="sec", key="a", url="https://x/a") == b"doc"
+    assert context.fetch(source="sec", key="a", url="https://x/a") == b"doc"
+    assert context.fetch(source="sec", key="g", url="https://x/gone") is None
+    assert context.fetch(source="sec", key="g", url="https://x/gone") is None
+    assert requests == ["/a", "/gone"]

@@ -1,17 +1,25 @@
-"""Steps that turn SEC EDGAR's bulk submissions file into the filings and companies tables."""
+"""Steps that turn SEC EDGAR into the filings, companies, cover-page and XBRL facts tables."""
 
+import logging
 from collections.abc import Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime
+from functools import partial
 from pathlib import Path
+from typing import Any
 
 import polars as pl
 
 from disprop import checks
+from disprop.http import HttpError
 from disprop.pipeline import Context, Step
 from disprop.sources import edgar
 from disprop.tables import rows_to_frame
 
-SUBMISSIONS_SCHEMA: dict[str, pl.DataType] = {
+log = logging.getLogger(__name__)
+
+# One row per download of a bulk archive; the archive itself is in the raw store.
+SNAPSHOT_SCHEMA: dict[str, pl.DataType] = {
     "snapshot": pl.Date(),
     "sha256": pl.String(),
     "size": pl.Int64(),
@@ -51,6 +59,36 @@ COMPANIES_SCHEMA: dict[str, pl.DataType] = {
     ),
 }
 
+# The securities each annual report lists on its cover page; `accepted_at` is the Knowledge time.
+COVER_PAGES_SCHEMA: dict[str, pl.DataType] = {
+    "cik": pl.Int64(),
+    "accession": pl.String(),
+    "form": pl.String(),
+    "accepted_at": pl.Datetime("us", "UTC"),
+    "section": pl.String(),
+    "security_title": pl.String(),
+    "trading_symbol": pl.String(),
+    "exchange": pl.String(),
+}
+
+# Every reported value of the concepts in `edgar.XBRL_CONCEPTS`; join `accession` to `filings`
+# for the Knowledge time, which is `filed` for filings before 2015.
+XBRL_FACTS_SCHEMA: dict[str, pl.DataType] = {
+    "cik": pl.Int64(),
+    "taxonomy": pl.String(),
+    "concept": pl.String(),
+    "unit": pl.String(),
+    "period_start": pl.Date(),
+    "period_end": pl.Date(),
+    "value": pl.Float64(),
+    "accession": pl.String(),
+    "fiscal_year": pl.Int32(),
+    "fiscal_period": pl.String(),
+    "form": pl.String(),
+    "filed": pl.Date(),
+    "frame": pl.String(),
+}
+
 
 def _today(_: Context) -> list[str]:
     return [datetime.now(UTC).date().isoformat()]
@@ -60,16 +98,15 @@ def _single(_: Context) -> list[str]:
     return ["all"]
 
 
-def _download_submissions(context: Context, partition: str) -> pl.DataFrame:
-    staging = context.raw.staging_path(f"submissions-{partition}.zip")
-    sha256, size = context.http.download(edgar.BULK_SUBMISSIONS_URL, staging)
+def _years(_: Context) -> list[str]:
+    return [str(year) for year in range(edgar.FIRST_FILING_DATE.year, datetime.now(UTC).year + 1)]
+
+
+def _download(url: str, key: str, context: Context, partition: str) -> pl.DataFrame:
+    staging = context.raw.staging_path(f"{partition}-{key.replace('/', '-')}")
+    sha256, size = context.http.download(url, staging)
     stored = context.raw.put_file(
-        source="sec",
-        key="bulkdata/submissions.zip",
-        url=edgar.BULK_SUBMISSIONS_URL,
-        file=staging,
-        sha256=sha256,
-        size=size,
+        source="sec", key=key, url=url, file=staging, sha256=sha256, size=size
     )
     row = {
         "snapshot": date.fromisoformat(partition),
@@ -77,47 +114,120 @@ def _download_submissions(context: Context, partition: str) -> pl.DataFrame:
         "size": stored.size,
         "fetched_at": stored.fetched_at,
     }
-    return pl.DataFrame([row], schema=SUBMISSIONS_SCHEMA)
+    return pl.DataFrame([row], schema=SNAPSHOT_SCHEMA)
 
 
-def _latest_snapshot(context: Context, _: str) -> Mapping[str, Sequence[str] | None]:
-    snapshots = context.tables.partitions("sec_submissions")
-    if not snapshots:
-        raise RuntimeError("no submissions snapshot yet: run the sec_submissions step first")
-    return {"sec_submissions": [snapshots[-1]]}
+def _bulk_download(name: str, url: str, key: str) -> Step:
+    """A daily snapshot of one of EDGAR's nightly bulk archives."""
+    return Step(
+        name=name,
+        version="1",
+        compute=partial(_download, url, key),
+        partitions=_today,
+        volatile=True,
+        checks=(checks.schema(SNAPSHOT_SCHEMA),),
+    )
 
 
-def _snapshot_archive(context: Context) -> Path:
-    latest = _latest_snapshot(context, "")["sec_submissions"]
-    row = context.tables.read("sec_submissions", latest).row(0, named=True)
+def _latest(snapshot_step: str):
+    def reads(context: Context, _: str) -> Mapping[str, Sequence[str] | None]:
+        snapshots = context.tables.partitions(snapshot_step)
+        if not snapshots:
+            raise RuntimeError(f"no snapshot yet: run the {snapshot_step} step first")
+        return {snapshot_step: [snapshots[-1]]}
+
+    return reads
+
+
+def _archive(context: Context, snapshot_step: str) -> Path:
+    latest = _latest(snapshot_step)(context, "")[snapshot_step]
+    row = context.tables.read(snapshot_step, latest).row(0, named=True)
     return context.raw.path(row["sha256"])
+
+
+def _filers(context: Context) -> set[int]:
+    return set(context.tables.read("filings").get_column("cik").unique().to_list())
 
 
 def _filings(context: Context, _: str) -> pl.DataFrame:
     rows = (
         row
-        for cik, is_main, document in edgar.iter_submission_documents(_snapshot_archive(context))
+        for cik, is_main, document in edgar.iter_submission_documents(
+            _archive(context, "sec_submissions")
+        )
         for row in edgar.filing_rows(cik, edgar.filing_columns(document, is_main))
     )
-    return rows_to_frame(rows, FILINGS_SCHEMA).sort("accepted_at", "cik", "accession")
+    # A filing can be listed both among a filer's recent filings and on its older-filings page;
+    # identical copies are dropped, while conflicting ones still fail the uniqueness check.
+    return (
+        rows_to_frame(rows, FILINGS_SCHEMA)
+        .unique(maintain_order=True)
+        .sort("accepted_at", "cik", "accession")
+    )
 
 
 def _companies(context: Context, _: str) -> pl.DataFrame:
-    filers = set(context.tables.read("filings").get_column("cik").unique().to_list())
     documents = edgar.iter_submission_documents(
-        _snapshot_archive(context), main_only=True, ciks=filers
+        _archive(context, "sec_submissions"), main_only=True, ciks=_filers(context)
     )
     rows = (edgar.company_row(cik, document) for cik, _, document in documents)
     return rows_to_frame(rows, COMPANIES_SCHEMA).sort("cik")
 
 
-SEC_SUBMISSIONS = Step(
-    name="sec_submissions",
-    version="1",
-    compute=_download_submissions,
-    partitions=_today,
-    volatile=True,
-    checks=(checks.schema(SUBMISSIONS_SCHEMA),),
+def _cover_pages(context: Context, partition: str) -> pl.DataFrame:
+    reports = (
+        context.tables.read("filings")
+        .filter(
+            pl.col("form").is_in(edgar.ANNUAL_REPORT_FORMS),
+            pl.col("is_xbrl"),
+            pl.col("accepted_at").dt.year() == int(partition),
+        )
+        .select("cik", "accession", "form", "accepted_at")
+        .unique("accession", keep="first")
+        .sort("accession")
+    )
+    context.http  # noqa: B018 - create the shared client before the worker threads use it
+
+    failures: list[str] = []
+
+    def securities(report: dict[str, Any]) -> list[dict[str, Any]]:
+        url = edgar.cover_page_url(report["cik"], report["accession"])
+        try:
+            html = context.fetch(source="sec", key=f"{report['accession']}/R1.htm", url=url)
+        except HttpError as error:
+            log.warning("cover page unavailable: %s", error)
+            failures.append(report["accession"])
+            return []
+        if html is None:
+            return []
+        return [
+            {**report, **security}
+            for security in edgar.parse_cover_page(html.decode("utf-8", "replace"))
+        ]
+
+    rows: list[dict[str, Any]] = []
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        for done, found in enumerate(pool.map(securities, reports.iter_rows(named=True)), 1):
+            rows.extend(found)
+            if done % 1000 == 0:
+                log.info("cover pages %s: %d of %d reports", partition, done, reports.height)
+    if failures:
+        # Fetched pages stay in the raw store, so a rerun retries only these.
+        raise RuntimeError(f"{len(failures)} cover pages of {partition} unavailable; rerun later")
+    return pl.DataFrame(rows, schema=COVER_PAGES_SCHEMA).sort("accepted_at", "accession")
+
+
+def _xbrl_facts(context: Context, _: str) -> pl.DataFrame:
+    documents = edgar.iter_companyfacts(_archive(context, "sec_companyfacts"), _filers(context))
+    rows = (row for cik, document in documents for row in edgar.fact_rows(cik, document))
+    return rows_to_frame(rows, XBRL_FACTS_SCHEMA).sort("cik", "concept", "period_end", "filed")
+
+
+SEC_SUBMISSIONS = _bulk_download(
+    "sec_submissions", edgar.BULK_SUBMISSIONS_URL, "bulkdata/submissions.zip"
+)
+SEC_COMPANYFACTS = _bulk_download(
+    "sec_companyfacts", edgar.BULK_COMPANYFACTS_URL, "xbrl/companyfacts.zip"
 )
 
 FILINGS = Step(
@@ -126,7 +236,7 @@ FILINGS = Step(
     compute=_filings,
     partitions=_single,
     inputs=("sec_submissions",),
-    reads=_latest_snapshot,
+    reads=_latest("sec_submissions"),
     checks=(
         checks.schema(FILINGS_SCHEMA),
         checks.not_null("cik", "accession", "form", "filed", "accepted_at"),
@@ -140,7 +250,7 @@ COMPANIES = Step(
     compute=_companies,
     partitions=_single,
     inputs=("sec_submissions", "filings"),
-    reads=_latest_snapshot,
+    reads=_latest("sec_submissions"),
     checks=(
         checks.schema(COMPANIES_SCHEMA),
         checks.not_null("cik", "name"),
@@ -148,4 +258,29 @@ COMPANIES = Step(
     ),
 )
 
-STEPS = (SEC_SUBMISSIONS, FILINGS, COMPANIES)
+COVER_PAGES = Step(
+    name="cover_pages",
+    version="1",
+    compute=_cover_pages,
+    partitions=_years,
+    inputs=("filings",),
+    checks=(
+        checks.schema(COVER_PAGES_SCHEMA),
+        checks.not_null("cik", "accession", "accepted_at", "trading_symbol"),
+    ),
+)
+
+XBRL_FACTS = Step(
+    name="xbrl_facts",
+    version="1",
+    compute=_xbrl_facts,
+    partitions=_single,
+    inputs=("sec_companyfacts", "filings"),
+    reads=_latest("sec_companyfacts"),
+    checks=(
+        checks.schema(XBRL_FACTS_SCHEMA),
+        checks.not_null("cik", "concept", "unit", "period_end", "value", "accession", "filed"),
+    ),
+)
+
+STEPS = (SEC_SUBMISSIONS, SEC_COMPANYFACTS, FILINGS, COMPANIES, COVER_PAGES, XBRL_FACTS)

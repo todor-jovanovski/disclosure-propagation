@@ -8,6 +8,8 @@ missing, when their version changes, or when forced.
 
 import hashlib
 import json
+import logging
+import time
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 
@@ -15,9 +17,11 @@ import polars as pl
 
 from disprop.checks import Check
 from disprop.config import Settings
-from disprop.http import HttpClient, RateLimit
+from disprop.http import HttpClient, HttpError, RateLimit
 from disprop.raw import RawStore
 from disprop.tables import Tables
+
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -37,6 +41,26 @@ class Context:
                 user_agent=self.settings.sec_user_agent, limits=self.rate_limits
             )
         return self._http
+
+    def fetch(self, *, source: str, key: str, url: str) -> bytes | None:
+        """Fetch an immutable document once, keeping it in the raw store; None if it does not exist.
+
+        Only use this for documents that never change at their URL, such as filed documents.
+        """
+        stored = self.raw.latest(source, key)
+        if stored is not None:
+            return self.raw.read_bytes(stored.sha256)
+        if self.raw.is_missing(source, key):
+            return None
+        try:
+            content = self.http.get(url).content
+        except HttpError as error:
+            if error.status == 404:
+                self.raw.record_missing(source=source, key=key, url=url, status=404)
+                return None
+            raise
+        self.raw.put_bytes(source=source, key=key, url=url, content=content)
+        return content
 
 
 Reads = Callable[[Context, str], Mapping[str, Sequence[str] | None]]
@@ -159,12 +183,16 @@ class Runner:
             if not force and self.context.tables.fingerprint(name, partition) == fingerprint:
                 skipped.append(partition)
                 continue
+            started = time.monotonic()
+            log.info("computing %s/%s", name, partition)
             frame = step.compute(self.context, partition)
             failures = [failure for check in step.checks for failure in check(frame)]
             if failures:
                 raise CheckFailedError(name, partition, failures)
             self.context.tables.write(name, partition, frame, fingerprint)
             computed.append(partition)
+            elapsed = time.monotonic() - started
+            log.info("wrote %s/%s: %d rows in %.1fs", name, partition, frame.height, elapsed)
         return RunReport(name, computed, skipped)
 
     def run_upstream(self, name: str, *, force: bool = False) -> list[RunReport]:

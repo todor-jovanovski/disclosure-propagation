@@ -1,5 +1,6 @@
 """Command line: `uv run disprop --help`."""
 
+import logging
 from typing import Annotated
 
 import typer
@@ -48,6 +49,8 @@ def run(
     upstream: Annotated[bool, typer.Option(help="Bring its inputs up to date first.")] = False,
 ) -> None:
     """Compute a step's stale partitions."""
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     runner = _runner()
     if upstream:
         reports = runner.run_upstream(step, force=force)

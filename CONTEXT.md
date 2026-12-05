@@ -172,7 +172,7 @@ The Prediction moment after Day 0 has closed.
 ### Measurement
 
 **Announcement window**:
-The period over which an Event's immediate reaction is measured: Day 0, or for a Material Event, its Event date through the filing day.
+The period over which an Event's immediate reaction is measured: Day 0, or for an Event that reached the market before its filing, its Event date through the first session after the filing.
 _Avoid_: Event window
 
 **Drift horizon**:

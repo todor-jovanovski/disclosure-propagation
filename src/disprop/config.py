@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -11,6 +12,9 @@ class Settings(BaseSettings):
     data_dir: Path = Path("data")
     # SEC fair access requires a User-Agent naming the requester and a contact email.
     sec_user_agent: str = ""
+    # Alpaca's free market data plan.
+    alpaca_key_id: SecretStr | None = None
+    alpaca_secret_key: SecretStr | None = None
 
     @property
     def raw_dir(self) -> Path:
