@@ -1,6 +1,7 @@
 """HTTP access with per-host rate limits, retries and streamed downloads."""
 
 import hashlib
+import logging
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -10,6 +11,8 @@ from pathlib import Path
 import httpx
 
 RETRYABLE_STATUS = frozenset({429, 500, 502, 503, 504})
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -132,11 +135,15 @@ class HttpClient:
             except httpx.TransportError as error:
                 if attempt == self._max_retries:
                     raise HttpError(f"GET {url} failed: {error}") from error
-                self._sleep(_backoff(attempt))
+                delay = _backoff(attempt)
+                log.warning("%s failed (%s); retry %d in %.0fs", url, error, attempt + 1, delay)
+                self._sleep(delay)
                 continue
             if response.status_code in RETRYABLE_STATUS and attempt < self._max_retries:
                 delay = _retry_after(response) or _backoff(attempt)
+                status = response.status_code
                 response.close()
+                log.warning("%s answered %d; retry %d in %.0fs", url, status, attempt + 1, delay)
                 self._sleep(delay)
                 continue
             if response.is_error:
