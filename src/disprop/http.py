@@ -90,6 +90,16 @@ class HttpClient:
         response.read()
         return response
 
+    def post_json(
+        self, url: str, payload: object, *, headers: Mapping[str, str] | None = None
+    ) -> httpx.Response:
+        def send() -> httpx.Response:
+            return self._client.post(url, json=payload, headers=headers)
+
+        response = self._with_retries(url, send)
+        response.read()
+        return response
+
     def download(self, url: str, destination: Path) -> tuple[str, int]:
         """Stream a response body to `destination`, returning its SHA-256 and size."""
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -112,6 +122,7 @@ class HttpClient:
         return digest.hexdigest(), size
 
     def _with_retries(self, url: str, send: Callable[[], httpx.Response]) -> httpx.Response:
+        """Send within the host's rate limit, retrying transport errors, 429 and 5xx answers."""
         bucket = self._buckets.get(httpx.URL(url).host)
         for attempt in range(self._max_retries + 1):
             if bucket is not None:
