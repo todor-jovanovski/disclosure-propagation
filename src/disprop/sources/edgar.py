@@ -201,15 +201,6 @@ def company_row(cik: int, document: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def filing_index_url(cik: int, accession: str) -> str:
-    """The JSON listing of a filing's folder."""
-    return f"https://www.sec.gov/Archives/edgar/data/{cik}/{accession.replace('-', '')}/index.json"
-
-
-def filing_index_names(content: bytes) -> set[str]:
-    return {item["name"] for item in orjson.loads(content)["directory"]["item"]}
-
-
 def cover_page_url(cik: int, accession: str) -> str:
     """EDGAR's rendering of an XBRL filing's first report, which is its cover page."""
     return f"https://www.sec.gov/Archives/edgar/data/{cik}/{accession.replace('-', '')}/R1.htm"

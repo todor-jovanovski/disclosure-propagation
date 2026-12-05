@@ -7,7 +7,7 @@ The app also carries three course projects: Smart Mobile Applications, Ambient I
 ## Status
 
 The scope was locked on 5 December 2026: lean scope, free data only, one low-end GPU ([ADR-0022](docs/adr/0022-lean-scope.md)).
-Phase 1 (scaffolding) is done and phase 2 (the point-in-time foundation) is in progress: filings, companies, XBRL facts, the trading calendar, Events with Day 0 and the archived ticker files are built, and the cover pages that complete the ticker history are being fetched.
+Phase 1 (scaffolding) is done and phase 2 (the point-in-time foundation) is in progress: filings, companies, XBRL facts, the trading calendar, Events with Day 0 and the ticker history (from cover pages, archived SEC ticker files and current tickers) are built.
 Prices, the Universe and abnormal returns wait for Alpaca API keys.
 The cached language-model client is ready for extraction, which waits for access to the in-house GPU.
 

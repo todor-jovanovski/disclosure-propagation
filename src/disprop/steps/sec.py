@@ -175,27 +175,13 @@ def _companies(context: Context, _: str) -> pl.DataFrame:
 
 
 def fetch_cover_page(context: Context, cik: int, accession: str) -> bytes | None:
-    """A filing's rendered cover page, or None if EDGAR never rendered one.
+    """A filing's rendered cover page, or None if it has none.
 
-    EDGAR answers requests for rendered pages that do not exist with 502 rather than 404, so a
-    502 that persists through a short retry is settled by the filing's folder listing: a missing
-    page is recorded as missing, while a listed one is a transient failure for the next run.
+    EDGAR renders report pages on demand and answers 502 or 504 while it does, sometimes for
+    minutes; a short retry budget defers such pages to the next run instead of holding a worker.
     """
     key, url = f"{accession}/R1.htm", edgar.cover_page_url(cik, accession)
-    try:
-        return context.fetch(source="sec", key=key, url=url, retries=2)
-    except HttpError as error:
-        if error.status not in (502, 504):
-            raise
-        listing = context.fetch(
-            source="sec",
-            key=f"{accession}/index.json",
-            url=edgar.filing_index_url(cik, accession),
-        )
-        if listing is not None and "R1.htm" in edgar.filing_index_names(listing):
-            raise
-        context.raw.record_missing(source="sec", key=key, url=url, status=error.status)
-        return None
+    return context.fetch(source="sec", key=key, url=url, retries=2)
 
 
 def _cover_pages(context: Context, partition: str) -> pl.DataFrame:

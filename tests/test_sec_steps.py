@@ -59,7 +59,7 @@ def test_filings_listed_on_two_pages_appear_once(tmp_path: Path) -> None:
     assert companies.get_column("name").to_list() == ["Apple Inc."]
 
 
-def test_cover_pages_edgar_never_rendered_are_recorded_missing(tmp_path: Path) -> None:
+def test_cover_pages_still_rendering_are_deferred_and_absent_ones_recorded(tmp_path: Path) -> None:
     import httpx
 
     from disprop.http import HttpClient, HttpError
@@ -69,13 +69,7 @@ def test_cover_pages_edgar_never_rendered_are_recorded_missing(tmp_path: Path) -
 
     def handler(request: httpx.Request) -> httpx.Response:
         requests.append(request.url.path)
-        if request.url.path.endswith("index.json"):
-            rendered = "/0000000002" in request.url.path
-            names = ["FilingSummary.xml", *(["R1.htm"] if rendered else [])]
-            return httpx.Response(
-                200, json={"directory": {"item": [{"name": name} for name in names]}}
-            )
-        return httpx.Response(502)
+        return httpx.Response(404 if "/1/" in request.url.path else 502)
 
     context = Context(
         settings=Settings(data_dir=tmp_path, sec_user_agent=""),
@@ -86,13 +80,13 @@ def test_cover_pages_edgar_never_rendered_are_recorded_missing(tmp_path: Path) -
         user_agent="t", limits={}, transport=httpx.MockTransport(handler), sleep=lambda _: None
     )
 
-    assert fetch_cover_page(context, 1, "0000000001-16-000001") is None
-    assert fetch_cover_page(context, 1, "0000000001-16-000001") is None
-    assert context.raw.is_missing("sec", "0000000001-16-000001/R1.htm")
-    # A page the folder lists is a transient failure, retried on the next run.
+    # A page EDGAR is still rendering fails after a short retry and is not recorded as missing.
     with pytest.raises(HttpError):
         fetch_cover_page(context, 2, "0000000002-16-000001")
     assert not context.raw.is_missing("sec", "0000000002-16-000001/R1.htm")
-    # Three attempts at the page, one listing, then nothing more for the missing page.
-    first_filing = [path for path in requests if "/1/" in path]
-    assert len(first_filing) == 4
+    assert len(requests) == 3
+    # A page that does not exist is recorded and never requested again.
+    assert fetch_cover_page(context, 1, "0000000001-16-000001") is None
+    assert fetch_cover_page(context, 1, "0000000001-16-000001") is None
+    assert context.raw.is_missing("sec", "0000000001-16-000001/R1.htm")
+    assert len(requests) == 4
