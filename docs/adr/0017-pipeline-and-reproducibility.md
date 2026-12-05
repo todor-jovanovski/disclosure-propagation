@@ -1,16 +1,18 @@
-# One Dagster asset graph runs both the backfill and the live pipeline; cached model outputs are the record
+# One set of pipeline steps runs both the backfill and the live pipeline; cached model outputs are the record
 
-Every dataset is a Dagster asset partitioned by filing, Event or year, and the same definitions run the historical backfill and the live pipeline (sensors on new EDGAR filings), so the product cannot drift from the research.
-Research models are self-hosted with vLLM on H100-class GPUs in batch-invariant mode, because hosted providers may quantize or swap weights and ordinary GPU inference is not reproducible across batch sizes; the content-addressed output cache, keyed by model hash, prompt version and input hash, is the record results rest on, and reruns report their agreement with it.
-MLflow tracks model runs, and every result carries a Run manifest.
+Every dataset is produced by a pipeline step partitioned by filing, Event or year, registered in one registry and run by a small runner that recomputes only stale partitions; the live pipeline calls the same steps on new filings, so the product cannot drift from the research.
+Research models are self-hosted behind an OpenAI-compatible server: vLLM on the GPU machine, in batch-invariant mode where the GPU supports it, and llama.cpp on the author's Mac as a fallback for live filings.
+The content-addressed output cache, keyed by model hash, runtime, prompt version and input hash, is the record that results rest on, and reruns report their agreement with it.
+Every result carries a Run manifest.
 
 ## Considered Options
 
-- Airflow: schedules tasks rather than datasets and lacks asset partitions and lineage.
-- Prefect: weaker partitioning and lineage for a partitioned backfill.
+- Dagster: asset lineage, partitions and sensors, deferred by [ADR-0022](0022-lean-scope.md) because a single-machine pipeline needs only a step registry; the steps are plain functions, so they can become Dagster assets later.
+- Airflow and Prefect: schedule tasks rather than datasets, with weaker partitioning and lineage.
+- MLflow: deferred; Run manifests in JSON cover one author's experiments.
 - Hosted inference providers for the Research models: rejected because exact weights cannot be guaranteed.
 
 ## Consequences
 
-The repository is a monorepo with `pipeline/`, `api/`, `apps/mobile/`, `apps/web/`, `packages/shared/` (see [ADR-0020](0020-application-stack.md)) and `docs/`; Python uses uv, ruff, pyright and pytest.
-Dagster asset checks (schema, value ranges, coverage, leakage) block downstream assets when they fail.
+The repository is a monorepo: the Python package `disprop` in `src/` (pipeline, models and the API), `apps/mobile/`, `packages/shared/` and `docs/`; Python uses uv, ruff, pyright and pytest, and TypeScript uses pnpm workspaces.
+Checks on schema, value ranges, coverage and leakage block downstream steps when they fail.

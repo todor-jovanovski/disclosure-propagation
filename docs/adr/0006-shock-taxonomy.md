@@ -13,4 +13,5 @@ Novelty relative to the Source's previous disclosure substitutes for the unavail
 
 ## Consequences
 
-The Material Event item list follows the Channels: items 1.01, 1.02, 1.03, 1.05, 2.04, 2.05, 2.06, 3.01, 4.02, 5.01, 5.02 (CEO and CFO only), 7.01 and 8.01 when material, and classified 6-K filings; routine items are excluded.
+Material Events cover only the item-defined kinds of [ADR-0002](0002-event-scope.md), so Shock statements come mostly from Earnings Events; classifying materiality across all candidate items, which would populate Corporate control and Regulation from unscheduled filings, is deferred by [ADR-0022](0022-lean-scope.md).
+Fields that prove ambiguous on the Gold set are coarsened before the full corpus runs, as [ADR-0012](0012-gold-set.md) prescribes.

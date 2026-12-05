@@ -1,3 +1,7 @@
+---
+status: superseded by ADR-0022
+---
+
 # Propagation hypotheses stop at two hops; deeper reach is measured, not assumed
 
 Pre-registered hypotheses cover direct Links and explicit two-hop Path patterns (upstream chain, downstream chain, horizontal via a shared Customer, horizontal via a shared Supplier, and the messenger route through a Market node), with path weight equal to the product of Dependencies damped by the intermediate node's connectivity, and Ownership links never part of a path.

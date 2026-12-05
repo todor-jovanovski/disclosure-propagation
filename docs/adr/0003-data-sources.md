@@ -2,27 +2,27 @@
 status: accepted
 ---
 
-# Data sources: SEC EDGAR, Sharadar Prices with 10 years of history, and Alpaca's free consolidated feed
+# Data sources: free only - SEC EDGAR and XBRL, Alpaca's free plan, and free calendar tiers
 
-The data must fit a budget of about $30 per month, so every source is free except Sharadar Prices with 10 years of history at $19 per month (see [feasibility review](../research/feasibility-review.md)).
-SEC EDGAR supplies disclosures, acceptance timestamps, filer SIC codes from filing headers, XBRL financial data including cover-page share counts, Form 13F data sets and co-search logs; XBRL and 13F replace commercial fundamentals, market capitalization and holdings.
-Sharadar Prices supplies survivorship-free daily prices from December 2016, SPY, corporate actions, historical S&P 500 membership, and a securities master that maps tickers and permatickers to CIKs for every security ever listed.
-Alpaca's free Basic plan supplies consolidated (SIP) quotes, trades and minute bars including extended hours from 2016, withholding only the latest 15 minutes, so Narrow windows keep quote midpoints.
-Fama-French factors, FRED, BEA input-output tables and the Harmonized System complete the set.
+Every data source is free ([ADR-0022](0022-lean-scope.md)).
+SEC EDGAR supplies disclosures, acceptance timestamps, filer SIC codes from filing headers, company names with former names, Exhibit 21 subsidiaries and Form 25 delisting notices; SEC XBRL data supplies quarterly revenue and EPS, cover-page share counts, cover-page trading symbols and exchanges, and concentration facts.
+Alpaca's free Basic plan supplies consolidated daily bars adjusted for splits and dividends from 2016, including stocks that were later delisted.
+Alpaca has no list of historical symbols, so a point-in-time map from CIK to ticker is built from XBRL cover-page symbols, archived SEC ticker files and Form 25 notices.
+Fama-French factors and FRED complete the research data.
 The product-similarity baseline replicates the Hoberg and Phillips TNIC method on 10-K business descriptions, because their distributed data is keyed by Compustat gvkey, which cannot be mapped to CIK without paid data, and is not lagged to filing dates.
+Context feeds are shown in the app and never feed a model: Benzinga headlines through Alpaca (from 2015), Alpaca's indicative option quotes (from February 2024), and upcoming earnings dates with consensus estimates from the free tiers of Alpha Vantage and Finnhub; headlines also remove Targets with their own news on Day 0 in one robustness run.
 
 ## Considered Options
 
-- Sharadar Bundle with full history plus Massive Stocks Advanced, the original scope assumption at about $240 per month: over budget, and Massive's individual terms require deleting its data within 30 days after a plan ends and forbid using it to train machine-learning models without permission.
-- Sharadar Prices with full history ($39 per month or $299 per year): restores Events from 2005 and walk-forward evaluation from 2008, with intraday data still from 2016, but exceeds the budget; it is the upgrade path.
-- Sharadar Bundle with 5 years of history ($29 per month): adds fundamentals and holdings but starts in December 2021, leaving too little history before the Final holdout.
-- One-time intraday bar archives (MarketParquet at $79, FirstRate Data at about $500): perpetual licenses, but no quotes, no dividends and ticker-only identifiers.
-- Free daily prices only: survivorship bias and no historical mapping from tickers to CIKs.
+- Sharadar Prices ($19 per month for 10 years, $39 for full history): survivorship-complete prices and a securities master that maps tickers to CIKs, rejected by the free-data constraint; it is the upgrade path, restoring complete coverage of delisted stocks and, with full history, Events from 2005.
+- Sharadar Bundle with full history plus Massive Stocks Advanced (about $240 per month): over any budget; Massive's individual terms also require deleting its data within 30 days after a plan ends and forbid training machine-learning models on it without permission.
+- Free daily prices from Yahoo Finance or Stooq: no delisted stocks and no historical mapping to CIKs.
+- One-time intraday bar archives (MarketParquet at $79, FirstRate Data at about $500): paid, without quotes or dividends, and keyed by ticker only.
 
 ## Consequences
 
-Events start in 2018 and Links are warmed up from 2016 filings (see [ADR-0007](0007-evaluation-splits.md)), so intraday data covers the whole sample.
-Some delisted stocks have no intraday history at Alpaca, and their windows fall back to daily.
-Live intraday prices are delayed by 15 minutes, because real-time consolidated data costs $99 per month at Alpaca.
-Price data is read through a provider interface, so the upgrade to full history or a later swap to display-licensed feeds (see [ADR-0018](0018-personal-deployment.md)) stays away from research code.
-Both licenses cover personal, non-commercial use only: neither the data nor reproducible derivatives may be shared, Sharadar's terms forbid publishing evaluations of its data quality, and Sharadar data must be deleted within 30 days after the subscription ends.
+Events start in 2017 and Links are warmed up from 2015 filings (see [ADR-0007](0007-evaluation-splits.md)).
+Cover-page ticker tagging became mandatory between fiscal periods ending June 2019 and June 2021 (SEC Release 33-10618), so firms delisted earlier are found only through voluntary tagging and archived ticker files; the share recovered is measured and reported as a survivorship limitation.
+Live prices in the app are delayed by 15 minutes, and the indicative option quotes are derived from, not taken from, exchange quotes.
+Prices, headlines, option quotes and calendars are read through provider interfaces, so Sharadar or display-licensed feeds (see [ADR-0018](0018-personal-deployment.md)) replace them without touching research code.
+All licenses cover personal, non-commercial use: neither the data nor reproducible derivatives may be shared.

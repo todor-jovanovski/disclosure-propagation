@@ -1,6 +1,7 @@
 # Scope research: events, company networks and risk
 
 Status: research input for the spec grilling sessions, not a decision record.
+The lean scope ([ADR-0022](../adr/0022-lean-scope.md)) later deferred several parts of the design discussed here; see [future-work.md](../future-work.md).
 Literature search date: November 2026.
 Canonical terms live in [CONTEXT.md](../../CONTEXT.md) and decisions in [docs/adr](../adr); both supersede this document where they differ.
 
@@ -187,7 +188,7 @@ RQ1 is its instrument, RQ2 its input and RQ4 its deliverable form.
 | Analyst co-coverage subsuming link effects | No I/B/E/S access; co-search and 13F co-ownership networks serve as proxies, and the limitation is stated |
 | LLM lookahead | Filings-only extraction; verbatim quote verification; entity masking for shock typing; post-cutoff holdout; optional robustness check with chronologically consistent models |
 | Latent counterparties such as "Customer A, 17% of revenue" | Resolving them from model knowledge is lookahead before the Training cutoff; see [ADR-0010](../adr/0010-unnamed-counterparties.md) |
-| Survivorship | Sharadar includes delisted firms |
+| Survivorship | Sharadar includes delisted firms; superseded by free data, where delisted firms come from a ticker map whose coverage is measured (see [ADR-0003](../adr/0003-data-sources.md)) |
 | Multiple testing across many cells | Hypotheses fixed in the spec before testing; Harvey, Liu and Zhu (2016) thresholds or false discovery rate control |
 | Graph credit inflated by a flexible model | Validate the graph directly (RQ1) before modeling; rewired-graph placebo |
 
@@ -260,14 +261,14 @@ Customer Y, which X's 10-K names as 22% of its revenue, reports on Thursday afte
 Full history (from 1998) lets the sample start when 8-K Item 2.02 began (August 2004) and include 2008 and 2020.
 The regime claims in RQ4 need those periods, which favors the full-history tier over the 10-year tier.
 The license is personal use only: no redistribution and no published evaluation of the data's quality.
-Superseded: the budget allows only the 10-year Prices tier, so the sample starts in 2016 (see [ADR-0003](../adr/0003-data-sources.md) and [ADR-0007](../adr/0007-evaluation-splits.md)).
+Superseded: the project uses free data only, so Sharadar is the upgrade path rather than a source, and the sample starts with 2017 Events on Alpaca's free prices (see [ADR-0003](../adr/0003-data-sources.md) and [ADR-0007](../adr/0007-evaluation-splits.md)).
 
 ### LLM access
 
 Anthropic's terms describe subscription (OAuth) usage limits as assuming "ordinary, individual usage of Claude Code and the Agent SDK".
 Development and tests on a subscription fit that description.
 The full-corpus research run covers tens of thousands of filings, which is not ordinary individual usage.
-Superseded: research outputs come from open-weights Research models with documented early cutoffs, and Claude is limited to development and the quality reference (see [ADR-0011](../adr/0011-research-models.md)).
+Superseded: research outputs come from open-weights Research models with documented early cutoffs, and Claude is limited to development (see [ADR-0011](../adr/0011-research-models.md)).
 
 Design consequence: a provider-agnostic LLM interface plus a content-addressed cache of every extraction, keyed by model id, prompt version and input hash.
 Switching authentication then never changes results.

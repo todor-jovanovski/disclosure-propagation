@@ -1,7 +1,7 @@
 # The app is deployed for its author only, structured so a public release is a swap rather than a rebuild
 
 The app serves a single authenticated user until the author has evaluated its value; the thesis demo is presented by the author.
-The personal-use licenses of the research data (Sharadar, Alpaca) forbid making their data or reproducible derivatives available to others, and portfolio-specific analysis for other users may move toward personalized investment advice, so a public release requires commercial data licenses and a legal review, both decisions for the author.
+The personal-use licenses of the data (Alpaca, Alpha Vantage and Finnhub) forbid making their data or reproducible derivatives available to others, and portfolio-specific analysis for other users may move toward personalized investment advice, so a public release requires commercial data licenses and a legal review, both decisions for the author.
 Multi-user features (sign-up, tenant isolation, billing) are not built now; the data-provider abstraction from [ADR-0003](0003-data-sources.md) keeps the later swap to display-licensed feeds away from research code.
 
 ## Consequences

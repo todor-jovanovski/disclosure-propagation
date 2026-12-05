@@ -2,6 +2,7 @@
 
 Predictive-track quantiles are calibrated with conformalized quantile regression (Romano, Patterson and Candès 2019), separately per Calibration group (market regime, Event class, size tercile, Target role) in the Mondrian style (Vovk, Gammerman and Shafer 2005), and adapted online with adaptive conformal inference (Gibbs and Candès 2021, 2024) so that coverage survives regime shifts rather than only holding on average.
 Portfolio ranges use a joint bootstrap of whole-Event residual vectors across Targets, which preserves their correlation without a parametric model, and their coverage is shown empirically on random, sector-concentrated and index-like synthetic portfolios rather than claimed for arbitrary portfolios.
+Baseline ranges, which cover holdings and the portfolio between Events, come from an exponentially weighted volatility model conformally calibrated on days without Events, so the app shows a calibrated range at all times and Events widen or shift it.
 
 ## Consequences
 

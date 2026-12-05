@@ -8,5 +8,5 @@
 .env.*
 
 # Downloaded and derived data never goes into git.
-# Sharadar's personal-use license forbids redistributing its data.
+# Data licenses are personal-use and forbid redistribution.
 data/

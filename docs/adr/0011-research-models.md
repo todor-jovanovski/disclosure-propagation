@@ -1,20 +1,19 @@
-# Research models are open-weights models with documented early cutoffs
+# Research models are open-weights models with documented early cutoffs that run on one low-end GPU
 
-Every language model whose outputs feed research results must have a documented training cutoff and fixed weights, and the Final holdout starts three months after the latest cutoff among them.
-The main Research model is chosen by a pre-registered comparison on the gold set among documented-cutoff open models (gpt-oss-120b, cutoff June 2024, is the expected winner), with Claude Opus 5.5 as the quality reference; the open model is used unless it trails the reference by more than 5 F1 points on Link extraction or Channel classification, with gaps reported field by field and fine-tuning allowed only on human-verified labels.
-The second-pass verifier comes from a different model family with a cutoff no later than August 2024, so the Final holdout starts in November 2024 instead of September 2026, about two years of lookahead-free Events instead of two months.
+Every language model whose outputs feed research results must have fixed weights and a training cutoff, documented or bounded by its release date, no later than August 2024, and the Final holdout starts in November 2024, three months after the latest allowed cutoff.
+The main Research model is chosen by a pre-registered comparison on the Gold set development split among such models that run on the available GPU: gpt-oss-20b (cutoff June 2024) is expected, gpt-oss-120b (same cutoff) joins if an 80 GB GPU is available, and Gemma 3 (cutoff August 2024) is the candidate from another family.
+No second-pass verifier runs: quotes are verified by string matching, and accuracy is measured against the author's labels (see [ADR-0012](0012-gold-set.md)).
 
 ## Considered Options
 
-- Claude as the main Research model: higher raw quality, but its June 2026 cutoff leaves a two-month clean holdout, its snapshots retire, and with temperature control removed its runs cannot be made deterministic.
-- Qwen, DeepSeek and Mistral open models: rejected as the main Research model because their training cutoffs are not disclosed; only their release dates bound the cutoff, which would push the Final holdout start later than a documented early cutoff does.
+- Claude or another frontier model as the main Research model: higher raw quality, but its recent cutoff leaves a holdout of weeks, its snapshots retire, its runs cannot be made deterministic, and corpus-scale use is paid.
+- Free hosted tiers for corpus runs: far too small, at about 20 requests a day on Gemini's free tier and 200,000 tokens a day for gpt-oss-120b on Groq's (checked on 5 December 2026).
+- Qwen, DeepSeek and Mistral open models: not Research models because their training cutoffs are not disclosed, which would push the Final holdout start later; for that reason Qwen3 can serve as the Gold set pre-fill model.
+- A verifier from a second family and a frontier quality reference: deferred by [ADR-0022](0022-lean-scope.md); the first doubles the compute, the second needs a paid API.
 
 ## Consequences
 
-Measurement noise from a weaker model attenuates effects rather than reversing them: misclassification shrinks effects by sensitivity plus specificity minus one (Aigner 1973), so the decision rule caps the loss at roughly 10-15%.
-Claude is used for development and as the quality reference, never for outputs research results depend on, and it is excluded from the Labeling panel so that it is not graded against its own labels (see [ADR-0012](0012-gold-set.md)); fine-tuning never uses its labels.
-All Research model outputs are produced with deterministic decoding and cached with model hash, prompt version and input hash.
-The cutoff rule covers every model whose outputs feed features or results, including the passage-filter and content-comparison embedding models and the sentiment baseline; where a model's cutoff is undocumented, its release date is used as the bound.
-The Labeling panel and the quality reference are exempt because their outputs only measure accuracy and never become features or fine-tuning labels.
-Live Inferred links can only cover relationships the main Research model knew before its own cutoff (June 2024 for gpt-oss-120b); relationships formed later stay Unnamed dependencies until filings name them.
-A live side-by-side comparison with a frontier model, which has no Lookahead on prospective Events, is an optional extension.
+Measurement noise from a smaller model attenuates effects rather than reversing them (Aigner 1973); without a frontier reference the gap to the frontier is not measured, only accuracy against human labels.
+All Research model outputs are produced with deterministic decoding and cached with model hash, runtime, prompt version and input hash.
+The cutoff rule covers every model whose outputs feed features or results, including the FinBERT sentiment baseline; the Gold set pre-fill model is exempt because its outputs are only proposals the author decides on.
+Fine-tuning, if needed, uses only human-decided Gold set development labels.
