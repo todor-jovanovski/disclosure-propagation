@@ -206,7 +206,8 @@ def _cover_pages(context: Context, partition: str) -> pl.DataFrame:
         ]
 
     rows: list[dict[str, Any]] = []
-    with ThreadPoolExecutor(max_workers=8) as pool:
+    # Four workers reach the SEC rate limit; more only add load that SEC answers with 502s.
+    with ThreadPoolExecutor(max_workers=4) as pool:
         for done, found in enumerate(pool.map(securities, reports.iter_rows(named=True)), 1):
             rows.extend(found)
             if done % 1000 == 0:
