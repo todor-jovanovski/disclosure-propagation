@@ -103,7 +103,7 @@ Context feeds never feed a model; headlines only remove Targets with their own n
 - Events run from 2017-01-01 to the present, and Links are warmed up from annual reports accepted from 2015 ([ADR-0007](adr/0007-evaluation-splits.md)).
 - Listed firms are operating companies with SEC filings whose shares trade on NYSE, Nasdaq or NYSE American, including ADRs of foreign private issuers.
 - Blank-check companies (SIC 6770), funds, ETFs, closed-end funds and over-the-counter stocks are excluded.
-- Listing periods come from a point-in-time ticker map built from XBRL cover-page symbols, archived SEC ticker files and Form 25 notices, joined to Alpaca bars by symbol and date.
+- Listing periods come from a point-in-time ticker map built from XBRL cover-page symbols, archived SEC ticker files and SEC's current ticker list, with end dates from Form 25 notices, joined to Alpaca bars by symbol and date.
 - Subsidiaries are merged into their listed parent.
 - A Target qualifies for an Event if its price was at least $5 at the close before Day 0 and it traded on Day 0.
 - A Target with its own Event inside the window is excluded from Transfer estimation and kept with a flag.
@@ -516,10 +516,10 @@ This section is the Ambient Intelligence course component.
 
 Phases are ordered by dependency and by the course delivery order.
 
-1. Repository scaffolding: Python and TypeScript workspaces, tooling, the step runner, checks and the leakage-test harness.
+1. Repository scaffolding: the Python workspace, tooling, the step runner, checks and the leakage-test harness.
 2. Point-in-time foundation: EDGAR and XBRL ingestion, the ticker map, Alpaca prices, entity master, Universe, Events with Day 0, daily abnormal returns, the development sample.
 3. Network and Shock card pipelines on the development sample: sectioning, passage filter, extraction, entity resolution, Links, baseline networks, Reported figures, Shock statements and typing.
-4. API and mobile app on the network, Events, Shock cards and Baseline ranges, with live polling and notifications (Smart Mobile Applications).
+4. The TypeScript workspace, API and mobile app on the network, Events, Shock cards and Baseline ranges, with live polling and notifications (Smart Mobile Applications).
 5. Gold set tooling and labels; Research model comparison.
 6. Full-corpus network and Shock cards; surprise measures; intrinsic RQ1 and RQ2 evaluation.
 7. Pre-registration completed and frozen.
