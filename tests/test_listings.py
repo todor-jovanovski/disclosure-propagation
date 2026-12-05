@@ -1,0 +1,113 @@
+from datetime import UTC, datetime
+
+import polars as pl
+import pytest
+
+from disprop.steps.listings import (
+    ARCHIVED_TICKERS_SCHEMA,
+    build_listings,
+    is_common_equity,
+    normalize_symbol,
+)
+from disprop.steps.sec import COMPANIES_SCHEMA, COVER_PAGES_SCHEMA
+
+
+@pytest.mark.parametrize(
+    ("symbol", "title", "siblings", "expected"),
+    [
+        ("AAPL", "Common Stock, $0.00001 par value per share", set(), True),
+        ("AAPL25", "1.000% Notes due 2025", set(), False),
+        ("GOOGL", "Class A Common Stock", set(), True),
+        ("BRK.B", None, set(), True),
+        ("BAC.PL", None, set(), False),
+        (
+            "BAC",
+            "Depositary Shares, each representing a 1/1,000th interest in a share of "
+            "Series L Preferred Stock",
+            set(),
+            False,
+        ),
+        ("EPD", "Common Units representing limited partner interests", set(), True),
+        ("ABCDW", None, {"ABCD", "ABCDW"}, False),
+        ("ABCDW", None, {"ABCDW"}, True),
+        ("TSM", "American Depositary Shares, each representing five ordinary shares", set(), True),
+        ("XYZ.WS", None, set(), False),
+        ("SHLD", None, set(), True),
+    ],
+)
+def test_is_common_equity(
+    symbol: str, title: str | None, siblings: set[str], expected: bool
+) -> None:
+    assert is_common_equity(symbol, title, siblings) is expected
+
+
+def test_normalize_symbol_uses_dots_for_share_classes() -> None:
+    assert normalize_symbol(" brk-b ") == "BRK.B"
+    assert normalize_symbol("BF/A") == "BF.A"
+
+
+def test_listings_span_the_observations_of_each_common_equity_symbol() -> None:
+    def cover(symbol: str, year: int, title: str | None = None) -> dict:
+        return {
+            "cik": 1326801,
+            "accession": f"a-{year}-{symbol}",
+            "form": "10-K",
+            "accepted_at": datetime(year, 1, 30, tzinfo=UTC),
+            "section": None,
+            "security_title": title,
+            "trading_symbol": symbol,
+            "exchange": "NASDAQ" if year >= 2020 else None,
+        }
+
+    cover_pages = pl.DataFrame(
+        [cover("FB", 2015), cover("FB", 2021), cover("META", 2023), cover("METAN", 2023, "Notes")],
+        schema=COVER_PAGES_SCHEMA,
+    )
+    companies = pl.DataFrame(
+        [
+            {
+                "cik": 1326801,
+                "name": "Meta Platforms, Inc.",
+                "entity_type": "operating",
+                "sic": "7370",
+                "sic_description": None,
+                "filer_category": None,
+                "fiscal_year_end": "1231",
+                "state_of_incorporation": "DE",
+                "tickers": ["META"],
+                "exchanges": ["Nasdaq"],
+                "former_names": [],
+            }
+        ],
+        schema=COMPANIES_SCHEMA,
+    )
+    archived = pl.DataFrame(
+        [
+            {
+                "captured_at": datetime(2018, 3, 1, tzinfo=UTC),
+                "cik": 1326801,
+                "ticker": "FB",
+                "title": "Facebook Inc",
+            },
+            {
+                "captured_at": datetime(2018, 3, 1, tzinfo=UTC),
+                "cik": 1,
+                "ticker": "GONE",
+                "title": "Delisted Inc",
+            },
+        ],
+        schema=ARCHIVED_TICKERS_SCHEMA,
+    )
+    snapshot = datetime(2026, 12, 5, tzinfo=UTC)
+    built = build_listings(cover_pages, archived, companies, snapshot)
+    listings = {row["symbol"]: row for row in built.iter_rows(named=True)}
+    assert set(listings) == {"FB", "META", "GONE"}
+    assert listings["GONE"]["from_archive"] and not listings["GONE"]["from_current"]
+    assert listings["FB"]["observations"] == 3
+    assert listings["FB"]["first_seen"] == datetime(2015, 1, 30, tzinfo=UTC)
+    assert listings["FB"]["last_seen"] == datetime(2021, 1, 30, tzinfo=UTC)
+    assert listings["FB"]["exchange"] == "NASDAQ"
+    assert listings["META"]["last_seen"] == snapshot
+    assert listings["META"]["observations"] == 2
+    assert listings["META"]["from_cover_pages"] and listings["META"]["from_current"]
+    assert not listings["FB"]["from_current"]
