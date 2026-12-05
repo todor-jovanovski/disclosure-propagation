@@ -1,0 +1,103 @@
+"""Immutable, content-addressed storage for downloaded files, with an index of every fetch."""
+
+import hashlib
+import shutil
+import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+
+
+@dataclass(frozen=True)
+class RawObject:
+    source: str
+    key: str
+    url: str
+    sha256: str
+    size: int
+    fetched_at: datetime
+
+
+class RawStore:
+    """Files are stored once by their SHA-256; the index records which fetch produced which file."""
+
+    def __init__(self, root: Path) -> None:
+        self._root = root
+        self._objects = root / "objects"
+        self._objects.mkdir(parents=True, exist_ok=True)
+        self._index = root / "index.sqlite"
+        with self._connect() as db:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS fetches ("
+                " source TEXT NOT NULL, key TEXT NOT NULL, url TEXT NOT NULL,"
+                " sha256 TEXT NOT NULL, size INTEGER NOT NULL, fetched_at TEXT NOT NULL)"
+            )
+            db.execute(
+                "CREATE INDEX IF NOT EXISTS fetches_by_key ON fetches (source, key, fetched_at)"
+            )
+
+    def path(self, sha256: str) -> Path:
+        return self._objects / sha256[:2] / sha256
+
+    def staging_path(self, name: str) -> Path:
+        """A scratch path on the same file system, for downloads that are moved in afterwards."""
+        staging = self._root / "staging"
+        staging.mkdir(parents=True, exist_ok=True)
+        return staging / name
+
+    def put_bytes(self, *, source: str, key: str, url: str, content: bytes) -> RawObject:
+        sha256 = hashlib.sha256(content).hexdigest()
+        target = self.path(sha256)
+        if not target.exists():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            temporary = target.with_suffix(".tmp")
+            temporary.write_bytes(content)
+            temporary.replace(target)
+        return self._record(source, key, url, sha256, len(content))
+
+    def put_file(
+        self, *, source: str, key: str, url: str, file: Path, sha256: str, size: int
+    ) -> RawObject:
+        """Move an already hashed file into the store."""
+        target = self.path(sha256)
+        if target.exists():
+            file.unlink()
+        else:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(file, target)
+        return self._record(source, key, url, sha256, size)
+
+    def latest(self, source: str, key: str) -> RawObject | None:
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT source, key, url, sha256, size, fetched_at FROM fetches"
+                " WHERE source = ? AND key = ? ORDER BY fetched_at DESC LIMIT 1",
+                (source, key),
+            ).fetchone()
+        if row is None:
+            return None
+        return RawObject(row[0], row[1], row[2], row[3], row[4], datetime.fromisoformat(row[5]))
+
+    def read_bytes(self, sha256: str) -> bytes:
+        return self.path(sha256).read_bytes()
+
+    def _record(self, source: str, key: str, url: str, sha256: str, size: int) -> RawObject:
+        fetched_at = datetime.now(UTC)
+        with self._connect() as db:
+            db.execute(
+                "INSERT INTO fetches VALUES (?, ?, ?, ?, ?, ?)",
+                (source, key, url, sha256, size, fetched_at.isoformat()),
+            )
+        return RawObject(source, key, url, sha256, size, fetched_at)
+
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        connection = sqlite3.connect(self._index)
+        try:
+            connection.execute("PRAGMA journal_mode=WAL")
+            with connection:
+                yield connection
+        finally:
+            connection.close()

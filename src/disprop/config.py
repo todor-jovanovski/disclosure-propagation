@@ -1,0 +1,21 @@
+"""Settings read from the environment and the `.env` file."""
+
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="DISPROP_", env_file=".env", extra="ignore")
+
+    data_dir: Path = Path("data")
+    # SEC fair access requires a User-Agent naming the requester and a contact email.
+    sec_user_agent: str = ""
+
+    @property
+    def raw_dir(self) -> Path:
+        return self.data_dir / "raw"
+
+    @property
+    def tables_dir(self) -> Path:
+        return self.data_dir / "tables"

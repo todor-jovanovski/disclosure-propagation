@@ -10,3 +10,10 @@
 # Downloaded and derived data never goes into git.
 # Data licenses are personal-use and forbid redistribution.
 data/
+!.env.example
+
+# Python
+__pycache__/
+.venv/
+.pytest_cache/
+.ruff_cache/

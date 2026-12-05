@@ -1,0 +1,8 @@
+"""Every pipeline step, assembled into the registry the command line runs."""
+
+from disprop.pipeline import Registry
+from disprop.steps import sec
+
+
+def build_registry() -> Registry:
+    return Registry(sec.STEPS)

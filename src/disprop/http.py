@@ -1,0 +1,148 @@
+"""HTTP access with per-host rate limits, retries and streamed downloads."""
+
+import hashlib
+import threading
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+
+import httpx
+
+RETRYABLE_STATUS = frozenset({429, 500, 502, 503, 504})
+
+
+@dataclass(frozen=True)
+class RateLimit:
+    requests: int
+    per_seconds: float
+
+
+class _TokenBucket:
+    def __init__(
+        self, limit: RateLimit, clock: Callable[[], float], sleep: Callable[[float], None]
+    ) -> None:
+        self._capacity = float(limit.requests)
+        self._rate = limit.requests / limit.per_seconds
+        self._tokens = self._capacity
+        self._clock = clock
+        self._sleep = sleep
+        self._updated = clock()
+        self._lock = threading.Lock()
+
+    def acquire(self) -> None:
+        with self._lock:
+            now = self._clock()
+            self._tokens = min(self._capacity, self._tokens + (now - self._updated) * self._rate)
+            self._updated = now
+            if self._tokens < 1:
+                wait = (1 - self._tokens) / self._rate
+                self._sleep(wait)
+                self._updated = self._clock()
+                self._tokens = 1.0
+            self._tokens -= 1
+
+
+class HttpError(RuntimeError):
+    pass
+
+
+class HttpClient:
+    """GET requests that respect each host's rate limit and retry transient failures."""
+
+    def __init__(
+        self,
+        *,
+        user_agent: str,
+        limits: Mapping[str, RateLimit],
+        transport: httpx.BaseTransport | None = None,
+        max_retries: int = 5,
+        timeout: float = 60.0,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self._client = httpx.Client(
+            headers={"User-Agent": user_agent, "Accept-Encoding": "gzip, deflate"},
+            transport=transport,
+            timeout=timeout,
+            follow_redirects=True,
+        )
+        self._buckets = {host: _TokenBucket(limit, clock, sleep) for host, limit in limits.items()}
+        self._max_retries = max_retries
+        self._sleep = sleep
+
+    def close(self) -> None:
+        self._client.close()
+
+    def get(
+        self,
+        url: str,
+        *,
+        params: Mapping[str, str] | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> httpx.Response:
+        def send() -> httpx.Response:
+            return self._client.get(url, params=params, headers=headers)
+
+        response = self._with_retries(url, send)
+        response.read()
+        return response
+
+    def download(self, url: str, destination: Path) -> tuple[str, int]:
+        """Stream a response body to `destination`, returning its SHA-256 and size."""
+        destination.parent.mkdir(parents=True, exist_ok=True)
+
+        def send() -> httpx.Response:
+            request = self._client.build_request("GET", url)
+            return self._client.send(request, stream=True)
+
+        response = self._with_retries(url, send)
+        digest = hashlib.sha256()
+        size = 0
+        try:
+            with destination.open("wb") as file:
+                for chunk in response.iter_bytes(chunk_size=1 << 20):
+                    digest.update(chunk)
+                    size += len(chunk)
+                    file.write(chunk)
+        finally:
+            response.close()
+        return digest.hexdigest(), size
+
+    def _with_retries(self, url: str, send: Callable[[], httpx.Response]) -> httpx.Response:
+        bucket = self._buckets.get(httpx.URL(url).host)
+        for attempt in range(self._max_retries + 1):
+            if bucket is not None:
+                bucket.acquire()
+            try:
+                response = send()
+            except httpx.TransportError as error:
+                if attempt == self._max_retries:
+                    raise HttpError(f"GET {url} failed: {error}") from error
+                self._sleep(_backoff(attempt))
+                continue
+            if response.status_code in RETRYABLE_STATUS and attempt < self._max_retries:
+                delay = _retry_after(response) or _backoff(attempt)
+                response.close()
+                self._sleep(delay)
+                continue
+            if response.is_error:
+                response.read()
+                response.close()
+                raise HttpError(f"GET {url} returned {response.status_code}")
+            return response
+        raise HttpError(f"GET {url} exhausted retries")
+
+
+def _backoff(attempt: int) -> float:
+    return min(60.0, 2.0**attempt)
+
+
+def _retry_after(response: httpx.Response) -> float | None:
+    value = response.headers.get("Retry-After")
+    if value is None:
+        return None
+    try:
+        return float(value)
+    except ValueError:
+        return None

@@ -1,0 +1,57 @@
+"""Command line: `uv run disprop --help`."""
+
+from typing import Annotated
+
+import typer
+
+from disprop.config import Settings
+from disprop.pipeline import Context, Runner
+from disprop.raw import RawStore
+from disprop.sources import RATE_LIMITS
+from disprop.steps import build_registry
+from disprop.tables import Tables
+
+app = typer.Typer(no_args_is_help=True, add_completion=False)
+
+
+def _runner() -> Runner:
+    settings = Settings()
+    context = Context(
+        settings=settings,
+        tables=Tables(settings.tables_dir),
+        raw=RawStore(settings.raw_dir),
+        rate_limits=RATE_LIMITS,
+    )
+    return Runner(build_registry(), context)
+
+
+@app.command()
+def steps() -> None:
+    """List the pipeline steps in dependency order."""
+    runner = _runner()
+    for step in runner.registry:
+        stored = len(runner.context.tables.partitions(step.name))
+        kind = "volatile" if step.volatile else "derived"
+        inputs = ", ".join(step.inputs) or "-"
+        typer.echo(
+            f"{step.name:<20} v{step.version:<3} {kind:<9} {stored:>6} partitions <- {inputs}"
+        )
+
+
+@app.command()
+def run(
+    step: str,
+    partition: Annotated[
+        list[str] | None, typer.Option("--partition", "-p", help="Only these partitions.")
+    ] = None,
+    force: Annotated[bool, typer.Option(help="Recompute even if up to date.")] = False,
+    upstream: Annotated[bool, typer.Option(help="Bring its inputs up to date first.")] = False,
+) -> None:
+    """Compute a step's stale partitions."""
+    runner = _runner()
+    if upstream:
+        reports = runner.run_upstream(step, force=force)
+    else:
+        reports = [runner.run(step, partition, force=force)]
+    for report in reports:
+        typer.echo(f"{report.step}: {len(report.computed)} computed, {len(report.skipped)} current")

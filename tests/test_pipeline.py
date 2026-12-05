@@ -1,0 +1,113 @@
+from pathlib import Path
+
+import polars as pl
+import pytest
+
+from disprop import checks
+from disprop.config import Settings
+from disprop.pipeline import CheckFailedError, Context, Registry, Runner, Step
+from disprop.raw import RawStore
+from disprop.tables import Tables
+
+
+def make_context(tmp_path: Path) -> Context:
+    return Context(
+        settings=Settings(data_dir=tmp_path, sec_user_agent=""),
+        tables=Tables(tmp_path / "tables"),
+        raw=RawStore(tmp_path / "raw"),
+    )
+
+
+def counting(frame_for, calls: list[str]):
+    def compute(_: Context, partition: str) -> pl.DataFrame:
+        calls.append(partition)
+        return frame_for(partition)
+
+    return compute
+
+
+def test_registry_orders_dependencies_first_and_rejects_cycles_and_unknown_inputs() -> None:
+    def step(name: str, *inputs: str) -> Step:
+        return Step(name, "1", lambda *_: pl.DataFrame(), lambda _: ["p"], inputs=inputs)
+
+    registry = Registry([step("c", "b"), step("b", "a"), step("a"), step("other")])
+    assert [s.name for s in registry] == ["a", "b", "c", "other"]
+    assert [s.name for s in registry.upstream("c")] == ["a", "b", "c"]
+    with pytest.raises(ValueError, match="cycle"):
+        Registry([step("a", "b"), step("b", "a")])
+    with pytest.raises(ValueError, match="unknown"):
+        Registry([step("a", "missing")])
+
+
+def test_runner_skips_current_partitions_and_recomputes_on_input_change(tmp_path: Path) -> None:
+    context = make_context(tmp_path)
+    source_calls: list[str] = []
+    derived_calls: list[str] = []
+    value = {"x": 1}
+    source = Step(
+        "source",
+        "1",
+        counting(lambda _: pl.DataFrame({"x": [value["x"]]}), source_calls),
+        lambda _: ["all"],
+    )
+    derived = Step(
+        "derived",
+        "1",
+        counting(
+            lambda _: context.tables.read("source").with_columns(y=pl.col("x") * 2), derived_calls
+        ),
+        lambda _: ["all"],
+        inputs=("source",),
+    )
+    runner = Runner(Registry([source, derived]), context)
+
+    runner.run_upstream("derived")
+    runner.run_upstream("derived")
+    assert (source_calls, derived_calls) == (["all"], ["all"])
+
+    value["x"] = 5
+    runner.run("source", force=True)
+    assert runner.is_stale(derived, "all")
+    runner.run("derived")
+    assert context.tables.read("derived").get_column("y").to_list() == [10]
+
+
+def test_version_change_makes_partitions_stale(tmp_path: Path) -> None:
+    context = make_context(tmp_path)
+    v1 = Step("s", "1", lambda *_: pl.DataFrame({"x": [1]}), lambda _: ["p"])
+    v2 = Step("s", "2", lambda *_: pl.DataFrame({"x": [2]}), lambda _: ["p"])
+    Runner(Registry([v1]), context).run("s")
+    report = Runner(Registry([v2]), context).run("s")
+    assert report.computed == ["p"]
+
+
+def test_volatile_steps_are_recomputed_only_when_missing_or_forced(tmp_path: Path) -> None:
+    context = make_context(tmp_path)
+    calls: list[str] = []
+    step = Step(
+        "download",
+        "1",
+        counting(lambda p: pl.DataFrame({"p": [p]}), calls),
+        lambda _: ["2026-12-05"],
+        volatile=True,
+    )
+    runner = Runner(Registry([step]), context)
+    runner.run("download")
+    runner.run("download")
+    runner.run("download", force=True)
+    runner.run("download", ["2026-12-06"])
+    assert calls == ["2026-12-05", "2026-12-05", "2026-12-06"]
+
+
+def test_failed_checks_block_the_partition(tmp_path: Path) -> None:
+    context = make_context(tmp_path)
+    step = Step(
+        "s",
+        "1",
+        lambda *_: pl.DataFrame({"x": [None]}, schema={"x": pl.Int64()}),
+        lambda _: ["p"],
+        checks=(checks.not_null("x"),),
+    )
+    with pytest.raises(CheckFailedError, match="x: 1 nulls"):
+        Runner(Registry([step]), context).run("s")
+    assert context.tables.partitions("s") == []
