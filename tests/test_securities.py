@@ -23,18 +23,45 @@ def bars(key: str, traded: range, idle: range = range(0)) -> pl.DataFrame:
     return pl.DataFrame(rows, schema={"key": pl.String, "session": pl.Date, "volume": pl.Int64})
 
 
-def test_identical_histories_share_a_key() -> None:
-    frame = pl.DataFrame(
+def history(symbol: str, asof: int, closes: list[float]) -> pl.DataFrame:
+    return pl.DataFrame(
         {
-            "symbol": ["FB", "FB", "META", "META", "OTHER"],
-            "asof": [day(0), day(0), day(5), day(5), day(0)],
-            "session": [day(1), day(2), day(1), day(2), day(1)],
-            "close": [10.0, 11.0, 10.0, 11.0, 10.0],
-            "volume": [5, 6, 5, 6, 5],
+            "symbol": symbol,
+            "asof": day(asof),
+            "session": [day(i + 1) for i in range(len(closes))],
+            "close": closes,
+            "volume": [100 + i for i in range(len(closes))],
         }
     )
-    keys = {row["symbol"]: row["key"] for row in series_keys(frame.lazy()).iter_rows(named=True)}
-    assert keys["FB"] == keys["META"] != keys["OTHER"]
+
+
+def test_histories_with_the_same_start_share_a_key() -> None:
+    closes = [10.0, 11.0, 12.0, 11.5, 12.5, 13.0]
+    frame = pl.concat(
+        [
+            history("FB", 0, closes),
+            history("META", 5, closes),
+            # The old ticker's history cut at a rename, and a longer history fetched a day later.
+            history("OLD", 0, closes[:5]),
+            history("META", 9, [*closes, 13.5]),
+            history("OTHER", 0, [10.0, 11.0, 12.0, 11.5, 12.6, 13.0]),
+        ]
+    )
+    keys = series_keys(frame.lazy())
+    by_query = {(row["symbol"], row["asof"]): row["key"] for row in keys.iter_rows(named=True)}
+    assert (
+        len(
+            {
+                by_query[("FB", day(0))],
+                by_query[("META", day(5))],
+                by_query[("OLD", day(0))],
+                by_query[("META", day(9))],
+            }
+        )
+        == 1
+    )
+    assert by_query[("OTHER", day(0))] != by_query[("FB", day(0))]
+    assert keys.filter(pl.col("symbol") == "OLD").get_column("bars").item() == 5
 
 
 def test_a_long_run_without_trades_splits_a_history() -> None:
@@ -124,16 +151,25 @@ def test_symbol_intervals_follow_renames_between_and_around_anchors() -> None:
             name_change("XYZ", "COR", day(0)),
             name_change("FB", "META", day(60)),
             name_change("META", "META", day(90)),
+            name_change("PRAN", "ATHE", day(20)),
         ]
     )
+    # Beta's rename from OLD to NEW is missing from the records.
     segments = pl.DataFrame(
-        [segment("cencora", day(1), day(199)), segment("meta", day(1), day(199))]
+        [
+            segment("cencora", day(1), day(199)),
+            segment("meta", day(1), day(199)),
+            segment("alterity", day(1), day(800)),
+            segment("beta", day(1), day(800)),
+        ]
     )
     anchors = pl.DataFrame(
         {
-            "security": ["cencora", "cencora", "meta"],
-            "symbol": ["ABC", "COR", "META"],
-            "asof": [day(50), day(150), day(100)],
+            "security": ["cencora", "cencora", "meta", "alterity", "alterity", "beta", "beta"],
+            "symbol": ["ABC", "COR", "META", "ATHE", "PRAN", "NEW", "OLD"],
+            # SEC's file still listed PRAN for Alterity long after its rename to ATHE.
+            "asof": [day(i) for i in (50, 150, 100, 180, 560, 300, 400)],
+            "first_seen": [day(i) for i in (1, 140, 70, 170, 1, 250, 1)],
         }
     )
     intervals = symbol_intervals(anchors, segments, changes)
@@ -143,3 +179,6 @@ def test_symbol_intervals_follow_renames_between_and_around_anchors() -> None:
     }
     assert rows["cencora"] == [("ABC", day(1), day(120)), ("COR", day(120), None)]
     assert rows["meta"] == [("FB", day(1), day(60)), ("META", day(60), None)]
+    assert rows["alterity"] == [("PRAN", day(1), day(20)), ("ATHE", day(20), None)]
+    # Without a rename on record, symbols follow the order in which they were first seen.
+    assert rows["beta"] == [("OLD", day(1), day(250)), ("NEW", day(250), None)]
