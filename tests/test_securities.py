@@ -52,25 +52,35 @@ def test_a_short_pause_keeps_one_segment() -> None:
     assert trading_segments(frame, SESSIONS).height == 1
 
 
-def test_queries_keep_the_segment_around_their_date_and_need_filings() -> None:
+def test_queries_keep_the_nearest_segment_during_which_their_company_filed() -> None:
+    # One ticker, two holders: an old company until day 19, a new one listed from day 100.
     segments = trading_segments(
-        pl.concat([bars("k", range(20)), bars("k", range(100, 120))]), SESSIONS
+        pl.concat(
+            [
+                bars("k", range(20)),
+                bars("k", range(100, 120)),
+                bars("idle", range(0), idle=range(5)),
+            ]
+        ),
+        SESSIONS,
     )
     keys = pl.DataFrame(
         {
-            "symbol": ["OLD", "OLD", "OLD", "NEW", "NOFILE"],
-            "asof": [day(10), day(80), day(60), day(110), day(10)],
-            "key": ["k"] * 5,
+            "symbol": ["T", "T", "T", "T", "IDLE"],
+            "asof": [day(i) for i in (10, 80, 60, 70, 10)],
+            "key": ["k"] * 4 + ["idle"],
         }
     )
     queries = pl.DataFrame(
         {
             "cik": [1, 2, 3, 4, 5, 6],
-            "symbol": ["OLD", "OLD", "OLD", "NEW", "NOFILE", "NONE"],
-            "asof": [day(10), day(80), day(60), day(110), day(10), day(10)],
+            "symbol": ["T", "T", "T", "T", "IDLE", "NONE"],
+            "asof": [day(i) for i in (10, 80, 60, 70, 10, 10)],
             "valid_on_basis": [
                 "cover_page",
+                # A stale capture listing the old company's ticker long after its last trade.
                 "stale_ticker_file",
+                # The new company's ticker listed in SEC's file before its listing.
                 "ticker_file",
                 "ticker_file",
                 "cover_page",
@@ -78,20 +88,23 @@ def test_queries_keep_the_segment_around_their_date_and_need_filings() -> None:
             ],
         }
     )
-    filed = [(cik, datetime.combine(day(15), datetime.min.time(), UTC)) for cik in (1, 2, 3, 6)]
+
+    def filed(cik: int, when: int) -> tuple[int, datetime]:
+        return cik, datetime.combine(day(when), datetime.min.time(), UTC)
+
     filings = pl.DataFrame(
-        [*filed, (4, datetime.combine(day(105), datetime.min.time(), UTC))],
+        [filed(1, 5), filed(2, 5), filed(3, 110), filed(4, 400), filed(5, 3), filed(6, 5)],
         schema={"cik": pl.Int64, "accepted_at": pl.Datetime("us", "UTC")},
         orient="row",
     )
     owners = match_queries(queries, keys, segments, SESSIONS, filings)
     status = {row["cik"]: (row["status"], row["security"]) for row in owners.iter_rows(named=True)}
     assert status[1] == ("matched", "k.0")
-    # A stale capture can list a symbol long after its security stopped trading.
     assert status[2] == ("matched", "k.0")
-    assert status[3] == ("not_trading_near_date", None)
-    assert status[4] == ("matched", "k.1")
-    assert status[5] == ("no_filings_while_trading", None)
+    assert status[3] == ("matched", "k.1")
+    # A company that filed during neither segment holds neither.
+    assert status[4] == ("no_filings_while_trading", None)
+    assert status[5] == ("no_trades", None)
     assert status[6] == ("no_bars", None)
 
 

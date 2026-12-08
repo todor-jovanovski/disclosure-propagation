@@ -103,6 +103,7 @@ def test_universe_sizes_dual_class_and_depositary_shares_and_excludes_blank_chec
     cover_pages = pl.DataFrame(
         {
             "cik": [2],
+            "form": ["20-F"],
             "trading_symbol": ["TSM"],
             "accepted_at": [at(-30)],
             "security_title": ["American Depositary Shares, each representing five Common Shares"],
@@ -151,3 +152,18 @@ def test_universe_sizes_dual_class_and_depositary_shares_and_excludes_blank_chec
     assert last[2]["market_cap"] == pytest.approx(25_930_000_000 * 200.0 / 5)
     assert (last[3]["in_universe"], last[3]["exclusion"]) == (False, "blank_check")
     assert last[1]["in_universe"] and last[2]["in_universe"]
+
+
+def test_a_20f_title_without_a_ratio_leaves_the_ratio_unknown() -> None:
+    cover_pages = pl.DataFrame(
+        {
+            "cik": [1, 2],
+            "form": ["20-F", "10-K"],
+            "trading_symbol": ["TSM", "AAPL"],
+            "accepted_at": [at(0), at(0)],
+            "security_title": ["Common Shares", "Common Stock"],
+        }
+    )
+    ratios = dict(ads_ratio_history(cover_pages).select("symbol", "ads_ratio").rows())
+    assert ratios["AAPL"] == 1.0
+    assert ratios["TSM"] != ratios["TSM"]  # NaN: unknown

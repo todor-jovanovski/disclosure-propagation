@@ -109,3 +109,15 @@ def test_spin_off_value_comes_from_the_new_shares_first_close() -> None:
     # A spin-off whose new shares have no price leaves the return unknown, not wrong.
     unknown = daily_returns(bars, held, actions, SESSIONS)
     assert returns_by_day(unknown, "ge")[day(1)] is None
+
+
+def test_a_spike_reversed_the_next_session_is_marked_on_both_sessions() -> None:
+    bars = traded("s", {0: 26.0, 1: 0.0072, 2: 26.1, 3: 26.5})
+    result = daily_returns(
+        bars,
+        intervals(("s", "AAA", day(0), None)),
+        pl.DataFrame(schema=CORPORATE_ACTIONS_SCHEMA),
+        SESSIONS,
+    )
+    suspect = dict(result.select("session", "suspect").rows())
+    assert suspect == {day(0): False, day(1): True, day(2): True, day(3): False}

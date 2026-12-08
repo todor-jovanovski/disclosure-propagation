@@ -218,22 +218,30 @@ def as_of(
     )
 
 
-def _ratio_or_nan(title: str) -> float:
-    if not re.search(r"depositary|\bADSs?\b|\bADRs?\b", title, re.IGNORECASE):
-        return 1.0
-    return ordinary_shares_per_ads(title) or float("nan")
+def _ratio_or_nan(title: str, form: str) -> float:
+    ratio = ordinary_shares_per_ads(title)
+    if ratio is not None:
+        return ratio
+    # A 20-F filer's listed security can be an ADS whatever its title says: TSMC tags TSM as
+    # "Common Shares", while each of its ADSs represents five. Without a stated ratio it is unknown.
+    if form.startswith("20-F") or re.search(r"depositary|\bADSs?\b|\bADRs?\b", title, re.I):
+        return float("nan")
+    return 1.0
 
 
 def ads_ratio_history(cover_pages: pl.DataFrame) -> pl.DataFrame:
     """Ordinary shares per traded share by company and symbol, from each cover page's title.
 
-    An ordinary title gives 1; a depositary title that states no ratio gives NaN.
+    A stated depositary ratio gives that ratio; an ordinary title on a 10-K or 40-F gives 1;
+    anything else, including any 20-F title without a ratio, gives NaN for unknown.
     """
     return cover_pages.filter(pl.col("security_title").is_not_null()).select(
         "cik",
         pl.col("trading_symbol").map_elements(normalize_symbol, pl.String).alias("symbol"),
         pl.col("accepted_at").alias("known_at"),
-        pl.col("security_title").map_elements(_ratio_or_nan, pl.Float64).alias("ads_ratio"),
+        pl.struct("security_title", "form")
+        .map_elements(lambda row: _ratio_or_nan(row["security_title"], row["form"]), pl.Float64)
+        .alias("ads_ratio"),
     )
 
 
@@ -355,7 +363,13 @@ def _universe(context: Context, _: str) -> pl.DataFrame:
         owners, cover_pages, context.tables.read("archived_tickers"), current, first_filings
     )
     traded = context.tables.read("daily_returns").select(
-        "security", "session", "symbol", "close", "volume", "ret"
+        "security",
+        "session",
+        "symbol",
+        "close",
+        "volume",
+        # A likely bad print keeps its session but not its return.
+        pl.when(pl.col("suspect")).then(None).otherwise(pl.col("ret")).alias("ret"),
     )
     owned = session_owners(traded, evidence)
     investment = set(
@@ -373,7 +387,7 @@ def _universe(context: Context, _: str) -> pl.DataFrame:
 
 UNIVERSE = Step(
     name="universe",
-    version="1",
+    version="2",
     compute=_universe,
     partitions=lambda _: ["all"],
     inputs=(

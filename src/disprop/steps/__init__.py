@@ -4,6 +4,7 @@ from disprop.pipeline import Registry
 from disprop.steps import (
     abnormal,
     calendar,
+    coverage,
     events,
     factors,
     industries,
@@ -30,5 +31,6 @@ def build_registry() -> Registry:
             *returns.STEPS,
             *abnormal.STEPS,
             *universe.STEPS,
+            *coverage.STEPS,
         ]
     )

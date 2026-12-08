@@ -74,6 +74,25 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   Their acceptance times are US Eastern and match EDGAR's to the minute.
   Filings without XBRL, mostly foreign issuers' annual reports before IFRS tagging, are missing, and the current code from the submissions snapshot closes each history.
 - 2026-12-08: The Kenneth French library's daily factors ran through 30 September 2026 when downloaded on 8 December, a lag of about two months, so live Drift abnormal returns need the market model until the factors catch up.
+- 2026-12-08: Prices: 22.9 million raw daily bars from 14,923 symbol queries with data, fetched in 28 minutes within Alpaca's free limit of 200 requests a minute.
+  13,846 of the 31,003 company-ticker pairs were matched to 12,023 securities of 10,588 companies; 16,081 returned no consolidated bars, mostly over-the-counter tickers, and 1,076 traded only while their company was not filing with the SEC.
+  1,540 securities changed ticker at least once, and 296 were found by more than one company (holding-company reorganizations, a parent and a subsidiary filing one annual report, dual listings).
+- 2026-12-08: SEC's ticker file lists tickers before trading starts and, even in the regenerated file of July 2020, after it ends: WK Kellogg's KLG two months before its spin-off, AIRO two years before its IPO, and Farmers Capital's FFKT two years after its acquisition.
+  A query's date can therefore lie far outside its security's trading, so a query takes the nearest trading segment during which its company filed with the SEC, and that filing check is what rejects another company's history under a reused ticker.
+- 2026-12-08: Validation of the returns: for 25 randomly drawn large stocks that never changed ticker, the total returns computed from raw bars and corporate actions match Alpaca's adjusted returns within 0.1 percentage point on every one of 2,747 sessions, the difference being Alpaca's rounding to cents.
+  Event days check out: Apple's 4:1 split day +3.39%, GE's 1:8 reverse split, the GE HealthCare spin-off day +6.33% with the new shares valued at their first close, and Cencora unaffected on CoreSite's ex-dates.
+- 2026-12-08: Of the sessions priced at $5 or more on both days, 0.015% show a return beyond 50% in either direction, and most are genuine, such as Abivax's +586% on its trial result on 23 July 2025.
+  902 sessions are marked as likely bad prints, a move of more than 50% undone to within 10% the next session (one stock printed $0.0072 between closes of $26).
+  Reverse splits of penny stocks whose recorded date misses the price jump remain, below the $5 filter.
+- 2026-12-08: An engineering lesson: series keys were first built from a floating-point sum of closes, which a parallel aggregation can round differently between runs, so one history got two keys and a later step failed at random; sums of integer ten-thousandths are exact.
+- 2026-12-08: Survivorship of the free ticker map: of the operating companies whose delisting notice (Form 25) was followed by deregistration (Form 15) within four months, prices were recovered for 2,526 of 2,624 delisted from 2016 on (96.3%), between 94% and 98% in every year, including 2016-2018 before cover-page tickers were mandatory.
+  2015 shows 7% only because Alpaca's bars start in 2016.
+- 2026-12-08: SIC codes moved for 1,754 companies over the period, and 705 of 1,928 blank checks later carried an operating code after their merger, which is why the Universe filters on the code as of each session.
+  Companies without any SIC code in SEC's data are business development companies (Ares Capital, Main Street) and closed-end funds, the investment entities the Universe leaves out.
+- 2026-12-08: The Universe holds 4,634 companies on 1 June 2016, 5,458 on 1 June 2023 and 5,160 on 7 December 2026.
+  Berkshire reports its share count in Class A units, so market capitalization values the shares at the highest price per ordinary share among a company's classes ($1.42 trillion on 7 December 2026).
+  TSMC's cover page tags TSM as "Common Shares" although each ADS represents five, so a 20-F filer's ratio counts as known only when its title states one; 712 of the 1,041 20-F filers in the Universe have no market capitalization until the ratio is read from the 20-F text.
+- 2026-12-08: Dimson market-model betas look textbook at the end of 2019 (Apple 1.42, Walmart 0.39, Procter & Gamble 0.43, NVIDIA 2.38, JPMorgan 1.06), and SPY's daily returns correlate above 0.99 with the Fama-French market every year; yet in the year to November 2026 Walmart's daily returns were uncorrelated with SPY.
 
 ## 4. Measuring the company network (RQ1)
 
@@ -128,3 +147,7 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
 ## Numbers to report
 
 Filled in during implementation.
+
+- Delisted operating companies with recovered prices, 2016-2026: 2,526 of 2,624 (96.3%), by year 94-98% (`delisting_coverage` table).
+- Prices: 22.9 million raw bars, 12,023 securities, 10,588 companies, 16.8 million daily total returns.
+- Universe size: 4,634 (June 2016) to 5,458 (June 2023) companies a day.

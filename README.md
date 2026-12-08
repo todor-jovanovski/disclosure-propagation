@@ -7,9 +7,9 @@ The app also carries three course projects: Smart Mobile Applications, Ambient I
 ## Status
 
 The scope was locked on 5 December 2026: lean scope, free data only, one low-end GPU ([ADR-0022](docs/adr/0022-lean-scope.md)).
-Phase 1 (scaffolding) is done and phase 2 (the point-in-time foundation) is in progress: filings, companies, XBRL facts, the trading calendar, Events with Day 0 and the ticker history (from cover pages, archived SEC ticker files and current tickers) are built.
-Prices, the Universe and abnormal returns wait for Alpaca API keys.
-The cached language-model client is ready for extraction, which waits for access to the in-house GPU.
+Phases 1 (scaffolding) and 2 (the point-in-time foundation) are done: filings, companies, XBRL facts, the trading calendar, Events with Day 0, the ticker history, raw prices with corporate actions, securities, daily total and abnormal returns, SIC history, factors, the Universe with market capitalization, and the survivorship measurement (96% of delisted companies recovered from 2016) are built.
+The development sample is chosen (`src/disprop/development_sample.py`).
+Phase 3 (network and Shock cards on the development sample) is next: its sectioning and passage filter run on the CPU, and extraction waits for access to the in-house GPU, with the cached language-model client ready.
 
 ## Running the pipeline
 

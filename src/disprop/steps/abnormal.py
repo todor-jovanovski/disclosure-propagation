@@ -11,6 +11,7 @@ from one-session returns only, and need at least 120 of them:
 Estimates use only sessions at least 21 before the one they are applied to, so every row is known
 before its session. The table holds no Event and is joined to none before the Pre-registration tag.
 A return spanning sessions without trades (`gap`) is compared with the benchmark over the same span.
+Returns marked `suspect` (a likely bad print) are left out of both estimation and the table.
 """
 
 import numpy as np
@@ -167,7 +168,11 @@ def abnormal_returns(
 def _abnormal_returns(context: Context, _: str) -> pl.DataFrame:
     securities = context.tables.read("securities")
     market_security = securities.filter(pl.col("is_market")).get_column("security").unique()
-    returns = context.tables.read("daily_returns").select("security", "session", "ret", "gap")
+    returns = (
+        context.tables.read("daily_returns")
+        .filter(~pl.col("suspect"))
+        .select("security", "session", "ret", "gap")
+    )
     market = returns.filter(
         pl.col("security").is_in(market_security.implode()), pl.col("gap") == 0
     ).select("session", pl.col("ret").alias("market"))
@@ -177,7 +182,7 @@ def _abnormal_returns(context: Context, _: str) -> pl.DataFrame:
 
 ABNORMAL_RETURNS = Step(
     name="abnormal_returns",
-    version="1",
+    version="2",
     compute=_abnormal_returns,
     partitions=lambda _: ["all"],
     inputs=("daily_returns", "securities", "french_factors", "sessions"),

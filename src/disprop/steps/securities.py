@@ -5,8 +5,8 @@ identical histories are one security, whichever of its symbols found it (FB and 
 can run past the security's delisting: under SHLD, Sears Holdings' series carries zero-volume
 placeholder bars for two years and then the trades of an unrelated fund that took the symbol.
 Histories are therefore split into trading segments wherever more than ten sessions pass without a
-trade, and a query keeps the segment around its date. A query is kept only if its company filed
-with the SEC while the segment traded. A security's symbol on each date comes from its queries and
+trade, and a query keeps the segment nearest its date during which its company filed with the
+SEC. A security's symbol on each date comes from its queries and
 Alpaca's name changes, so a corporate action is matched to the security that held its symbol then.
 """
 
@@ -22,9 +22,6 @@ from disprop.steps.prices import MARKET_SYMBOL
 
 # A trading segment ends when more sessions than this pass without a trade.
 MAX_IDLE_SESSIONS = 10
-# How far a query's date may lie outside its segment: SEC adds new symbols to its ticker file
-# within weeks, and a stale capture can list a symbol long after it stopped trading.
-QUERY_SLACK_SESSIONS = 25
 # A company must have filed within this many days of its security's trading segment.
 FILING_SLACK_DAYS = 92
 
@@ -50,20 +47,24 @@ SECURITIES_SCHEMA: dict[str, pl.DataType] = {
 }
 
 
-def _key(first: date, last: date, bars: int, close_sum: float, volume_sum: int) -> str:
-    text = f"{first}|{last}|{bars}|{close_sum:.4f}|{volume_sum}"
+def _key(first: date, last: date, bars: int, close_sum: int, volume_sum: int) -> str:
+    text = f"{first}|{last}|{bars}|{close_sum}|{volume_sum}"
     return hashlib.sha256(text.encode()).hexdigest()[:12]
 
 
 def series_keys(bars: pl.LazyFrame) -> pl.DataFrame:
-    """Identify each query's history by its span and sums, identical for one security."""
+    """Identify each query's history by its span and sums, identical for one security.
+
+    Closes are summed as integers of a ten-thousandth, because a parallel floating-point sum can
+    differ in its last digit between runs and so give one history two keys.
+    """
     return (
         bars.group_by("symbol", "asof")
         .agg(
             pl.col("session").min().alias("first"),
             pl.col("session").max().alias("last"),
             pl.len().alias("bars"),
-            pl.col("close").sum().round(4).alias("close_sum"),
+            (pl.col("close") * 10_000).round().cast(pl.Int64).sum().alias("close_sum"),
             pl.col("volume").sum().alias("volume_sum"),
         )
         .collect()
@@ -122,12 +123,12 @@ def match_queries(
     sessions: pl.DataFrame,
     filings: pl.DataFrame,
 ) -> pl.DataFrame:
-    """Assign each (cik, symbol, asof) query to the trading segment around its date, if valid.
+    """Assign each (cik, symbol, asof) query to a trading segment during which its company filed.
 
-    A segment is plausible if the query's date lies within QUERY_SLACK_SESSIONS of it, or anywhere
-    after it for a stale capture. Among plausible segments during which the company filed, the
-    one containing the date wins, then for a stale capture the nearest one before the date, then
-    the nearest one.
+    SEC lists tickers months before an IPO or spin-off starts trading and, before July 2020 and
+    even in that month's regenerated file, long after a delisting, so a query's date can lie far
+    outside the right segment. Among segments during which the company filed with the SEC, the one
+    containing the date wins, then for a stale capture the nearest one before it, then the nearest.
     """
     query = ["cik", "symbol", "asof"]
     located = with_ordinals(queries.join(keys, on=["symbol", "asof"], how="left"), sessions, "asof")
@@ -140,12 +141,9 @@ def match_queries(
         .otherwise(0)
     )
     stale = pl.col("valid_on_basis") == "stale_ticker_file"
-    plausible = (
+    candidates = (
         located.join(segments, on="key")
         .with_columns(distance.alias("distance"))
-        .filter(
-            (pl.col("distance").abs() <= QUERY_SLACK_SESSIONS) | (stale & (pl.col("distance") > 0))
-        )
         .with_columns(
             pl.when(pl.col("distance") == 0)
             .then(0)
@@ -156,7 +154,7 @@ def match_queries(
         )
     )
     filed = (
-        plausible.select(*query, "security", "first_session", "last_session")
+        candidates.select(*query, "security", "first_session", "last_session")
         .join(filings.select("cik", pl.col("accepted_at").dt.date().alias("filed")), on="cik")
         .filter(
             pl.col("filed").is_between(
@@ -168,21 +166,21 @@ def match_queries(
         .unique()
     )
     best = (
-        plausible.join(filed, on=[*query, "security"])
+        candidates.join(filed, on=[*query, "security"])
         .sort("rank", pl.col("distance").abs())
         .unique(query, keep="first")
         .select(*query, "security")
     )
-    near = plausible.select(query).unique().with_columns(pl.lit(True).alias("near"))
+    traded = candidates.select(query).unique().with_columns(pl.lit(True).alias("traded"))
     return (
         located.select(*query, "valid_on_basis", "key")
         .join(best, on=query, how="left")
-        .join(near, on=query, how="left")
+        .join(traded, on=query, how="left")
         .with_columns(
             pl.when(pl.col("key").is_null())
             .then(pl.lit("no_bars"))
-            .when(pl.col("near").is_null())
-            .then(pl.lit("not_trading_near_date"))
+            .when(pl.col("traded").is_null())
+            .then(pl.lit("no_trades"))
             .when(pl.col("security").is_null())
             .then(pl.lit("no_filings_while_trading"))
             .otherwise(pl.lit("matched"))
@@ -286,7 +284,8 @@ def symbol_intervals(
         for row in segments.iter_rows(named=True)
     }
     rows: list[dict[str, object]] = []
-    for (security,), group in anchors.sort("asof").group_by("security", maintain_order=True):
+    ordered = anchors.sort("asof", "symbol")
+    for (security,), group in ordered.group_by("security", maintain_order=True):
         first, last = bounds[security]
         points = list(group.select("symbol", "asof").iter_rows())
         timeline = _timeline(points, first, last, into, out_of)
@@ -344,7 +343,7 @@ def _securities(context: Context, _: str) -> pl.DataFrame:
     )
     if market.is_empty():
         raise RuntimeError(f"no bars for the market symbol {MARKET_SYMBOL}")
-    anchors = pl.concat([anchors, market]).unique()
+    anchors = pl.concat([anchors, market]).unique().sort("security", "asof", "symbol")
     actions = context.tables.read("corporate_actions")
     name_changes = actions.filter(pl.col("kind") == "name_change")
     priced = segments.join(anchors.select("security").unique(), on="security")
@@ -368,7 +367,7 @@ def _securities(context: Context, _: str) -> pl.DataFrame:
 
 SECURITY_OWNERS = Step(
     name="security_owners",
-    version="1",
+    version="3",
     compute=_security_owners,
     partitions=lambda _: ["all"],
     inputs=("daily_bars", "listings", "sessions", "filings"),
@@ -381,7 +380,7 @@ SECURITY_OWNERS = Step(
 
 SECURITIES = Step(
     name="securities",
-    version="1",
+    version="2",
     compute=_securities,
     partitions=lambda _: ["all"],
     inputs=("daily_bars", "security_owners", "corporate_actions", "sessions"),

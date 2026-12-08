@@ -8,7 +8,8 @@ Corporate actions are matched to the security that held their symbol on their da
 the `securities` step, not to whatever traded under the symbol, which is what Alpaca's own adjusted
 bars get wrong. Bars without volume carry no trade and are skipped, so a return can span several
 sessions (`gap` counts the skipped ones). A spin-off whose new shares have no price leaves that
-session's return unknown rather than wrong.
+session's return unknown rather than wrong. A move of more than 50% that the next session reverses
+to within 10% is most likely a bad print, so both sessions are marked `suspect`.
 """
 
 import polars as pl
@@ -21,6 +22,9 @@ SPLIT_KINDS = ("forward_split", "reverse_split")
 STOCK_DIVIDEND = "stock_dividend"
 CASH_DIVIDEND = "cash_dividend"
 SPIN_OFF = "spin_off"
+# A one-session move this large that the next session undoes to within REVERSAL is a bad print.
+SPIKE = 0.5
+REVERSAL = 0.1
 
 DAILY_RETURNS_SCHEMA: dict[str, pl.DataType] = {
     "security": pl.String(),
@@ -33,6 +37,7 @@ DAILY_RETURNS_SCHEMA: dict[str, pl.DataType] = {
     "dividend": pl.Float64(),
     "spin_off_value": pl.Float64(),
     "ret": pl.Float64(),
+    "suspect": pl.Boolean(),
 }
 
 
@@ -169,6 +174,22 @@ def daily_returns(
                 - 1
             ).alias("ret")
         )
+        .with_columns(
+            (
+                (pl.col("ret").abs() > SPIKE)
+                & (
+                    ((1 + pl.col("ret")) * (1 + pl.col("ret").shift(-1).over("security")) - 1).abs()
+                    < REVERSAL
+                )
+            )
+            .fill_null(False)
+            .alias("spike")
+        )
+        .with_columns(
+            (pl.col("spike") | pl.col("spike").shift(1).over("security").fill_null(False)).alias(
+                "suspect"
+            )
+        )
         .select(DAILY_RETURNS_SCHEMA.keys())
         .cast(pl.Schema(DAILY_RETURNS_SCHEMA))
     )
@@ -206,7 +227,7 @@ def _daily_returns(context: Context, _: str) -> pl.DataFrame:
 
 DAILY_RETURNS = Step(
     name="daily_returns",
-    version="1",
+    version="2",
     compute=_daily_returns,
     partitions=lambda _: ["all"],
     inputs=("daily_bars", "securities", "corporate_actions", "sessions"),
