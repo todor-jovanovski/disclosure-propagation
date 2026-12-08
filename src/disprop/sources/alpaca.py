@@ -1,15 +1,19 @@
-"""Alpaca's free market data: consolidated (SIP) daily bars, including stocks later delisted.
+"""Alpaca's free market data: consolidated (SIP) daily bars and corporate actions.
 
-Alpaca resolves a symbol to its underlying company as of the `asof` date, so one query covers a
-company's whole history across ticker changes, labeled with the queried symbol. Without a paid plan
-SIP data is available up to 15 minutes ago, which never matters for daily bars of past sessions.
+Alpaca resolves a symbol to its security as of the `asof` date, so one query covers a security's
+whole history across ticker changes, labeled with the queried symbol. Bars are fetched raw, because
+Alpaca applies dividend adjustments by ticker: a ticker that two securities used at different times
+carries one security's dividends into the other's adjusted history (Cencora, queried as COR,
+inherits CoreSite's dividends). Returns are computed from raw bars and each security's own
+corporate actions instead. Without a paid plan SIP data is available up to 15 minutes ago, which
+never matters for daily bars of past sessions.
 """
 
-from collections.abc import Iterator, Sequence
-from datetime import date, datetime
+from collections.abc import Iterator, Mapping, Sequence
+from datetime import date
 from typing import Any
-from zoneinfo import ZoneInfo
 
+import orjson
 import polars as pl
 
 from disprop.http import HttpClient, RateLimit
@@ -17,8 +21,10 @@ from disprop.http import HttpClient, RateLimit
 DATA_HOST = "data.alpaca.markets"
 RATE_LIMITS = {DATA_HOST: RateLimit(requests=190, per_seconds=60.0)}
 BARS_URL = f"https://{DATA_HOST}/v2/stocks/bars"
-MAX_LIMIT = 10_000
-EASTERN = ZoneInfo("America/New_York")
+CORPORATE_ACTIONS_URL = f"https://{DATA_HOST}/v1/corporate-actions"
+MAX_BARS_LIMIT = 10_000
+MAX_ACTIONS_LIMIT = 1_000
+EASTERN = "America/New_York"
 
 DAILY_BARS_SCHEMA: dict[str, pl.DataType] = {
     "symbol": pl.String(),
@@ -32,6 +38,38 @@ DAILY_BARS_SCHEMA: dict[str, pl.DataType] = {
     "vwap": pl.Float64(),
 }
 
+_RAW_BAR_SCHEMA: dict[str, pl.DataType] = {
+    "t": pl.String(),
+    "o": pl.Float64(),
+    "h": pl.Float64(),
+    "l": pl.Float64(),
+    "c": pl.Float64(),
+    "v": pl.Float64(),
+    "n": pl.Float64(),
+    "vw": pl.Float64(),
+}
+
+# One row per corporate action. `symbol` and `cusip` identify the security the action applies to
+# (the payer, the splitting or spun-off-from security, the acquiree, or the renamed security);
+# `new_symbol` and `new_cusip` the security it leads to (the renamed, spun-off or acquiring one).
+# `rate` is cash per share; `old_rate` and `new_rate` are share ratios. `effective_date` is the
+# ex-date, a merger's effective date, or a name change's process date. `details` keeps the
+# provider's whole record.
+CORPORATE_ACTIONS_SCHEMA: dict[str, pl.DataType] = {
+    "id": pl.String(),
+    "kind": pl.String(),
+    "symbol": pl.String(),
+    "cusip": pl.String(),
+    "new_symbol": pl.String(),
+    "new_cusip": pl.String(),
+    "effective_date": pl.Date(),
+    "rate": pl.Float64(),
+    "old_rate": pl.Float64(),
+    "new_rate": pl.Float64(),
+    "special": pl.Boolean(),
+    "details": pl.String(),
+}
+
 
 class AlpacaClient:
     def __init__(self, http: HttpClient, key_id: str, secret_key: str) -> None:
@@ -41,48 +79,94 @@ class AlpacaClient:
     def daily_bars(
         self, symbols: Sequence[str], start: date, end: date, asof: date
     ) -> pl.DataFrame:
-        """Daily bars adjusted for splits and dividends, one row per symbol and session."""
-        rows = (
-            _bar_row(symbol, bar)
-            for symbol, bars in self._pages(symbols, start, end, asof)
-            for bar in bars
-        )
-        return pl.DataFrame(list(rows), schema=DAILY_BARS_SCHEMA)
-
-    def _pages(
-        self, symbols: Sequence[str], start: date, end: date, asof: date
-    ) -> Iterator[tuple[str, list[dict[str, Any]]]]:
+        """Unadjusted daily bars, one row per queried symbol and session."""
         params = {
             "symbols": ",".join(symbols),
             "timeframe": "1Day",
             "start": start.isoformat(),
             "end": end.isoformat(),
-            "adjustment": "all",
+            "adjustment": "raw",
             "feed": "sip",
             "asof": asof.isoformat(),
-            "limit": str(MAX_LIMIT),
+            "limit": str(MAX_BARS_LIMIT),
         }
+        frames = [
+            _bars_frame(symbol, bars)
+            for page in self._pages(BARS_URL, params)
+            for symbol, bars in (page.get("bars") or {}).items()
+            if bars
+        ]
+        if not frames:
+            return pl.DataFrame(schema=DAILY_BARS_SCHEMA)
+        return pl.concat(frames)
+
+    def corporate_actions(self, start: date, end: date) -> pl.DataFrame:
+        """Every corporate action of every security with an effective date in the range."""
+        params = {
+            "start": start.isoformat(),
+            "end": end.isoformat(),
+            "limit": str(MAX_ACTIONS_LIMIT),
+        }
+        rows = [
+            action_row(kind, action)
+            for page in self._pages(CORPORATE_ACTIONS_URL, params)
+            for kind, actions in (page.get("corporate_actions") or {}).items()
+            for action in actions
+        ]
+        return pl.DataFrame(rows, schema=CORPORATE_ACTIONS_SCHEMA)
+
+    def _pages(self, url: str, params: Mapping[str, str]) -> Iterator[dict[str, Any]]:
         while True:
-            body = self._http.get(BARS_URL, params=params, headers=self._headers).json()
-            yield from (body.get("bars") or {}).items()
+            body = self._http.get(url, params=params, headers=self._headers).json()
+            yield body
             token = body.get("next_page_token")
             if not token:
                 return
             params = {**params, "page_token": token}
 
 
-def _bar_row(symbol: str, bar: dict[str, Any]) -> dict[str, Any]:
+def _bars_frame(symbol: str, bars: list[dict[str, Any]]) -> pl.DataFrame:
     # Daily bars are stamped at midnight Eastern, so the session is the Eastern date; the price
-    # step checks every session against the NYSE calendar in case the convention ever changes.
-    stamp = datetime.fromisoformat(bar["t"].replace("Z", "+00:00"))
+    # steps check every session against the NYSE calendar in case the convention ever changes.
+    return (
+        pl.from_dicts(bars, schema=_RAW_BAR_SCHEMA, strict=False)
+        .select(
+            pl.lit(symbol).alias("symbol"),
+            pl.col("t")
+            .str.to_datetime("%Y-%m-%dT%H:%M:%SZ", time_zone="UTC")
+            .dt.convert_time_zone(EASTERN)
+            .dt.date()
+            .alias("session"),
+            pl.col("o").alias("open"),
+            pl.col("h").alias("high"),
+            pl.col("l").alias("low"),
+            pl.col("c").alias("close"),
+            pl.col("v").alias("volume"),
+            pl.col("n").alias("trades"),
+            pl.col("vw").alias("vwap"),
+        )
+        .cast(pl.Schema(DAILY_BARS_SCHEMA))
+    )
+
+
+def _first(action: Mapping[str, Any], *keys: str) -> Any:
+    return next((action[key] for key in keys if action.get(key) not in (None, "")), None)
+
+
+def action_row(kind: str, action: Mapping[str, Any]) -> dict[str, Any]:
+    """Normalize one corporate action; `kind` is the provider's plural group name."""
+    effective = _first(action, "ex_date", "effective_date", "process_date")
     return {
-        "symbol": symbol,
-        "session": stamp.astimezone(EASTERN).date(),
-        "open": bar["o"],
-        "high": bar["h"],
-        "low": bar["l"],
-        "close": bar["c"],
-        "volume": bar["v"],
-        "trades": bar.get("n"),
-        "vwap": bar.get("vw"),
+        "id": action.get("id"),
+        "kind": kind.removesuffix("s"),
+        "symbol": _first(action, "symbol", "source_symbol", "acquiree_symbol", "old_symbol"),
+        "cusip": _first(action, "cusip", "source_cusip", "acquiree_cusip", "old_cusip"),
+        "new_symbol": _first(action, "new_symbol", "acquirer_symbol"),
+        "new_cusip": _first(action, "new_cusip", "acquirer_cusip"),
+        "effective_date": date.fromisoformat(effective) if effective else None,
+        "rate": _first(action, "rate", "cash_rate"),
+        "old_rate": _first(action, "old_rate", "source_rate", "acquiree_rate"),
+        "new_rate": _first(action, "new_rate", "acquirer_rate"),
+        "special": action.get("special"),
+        "details": orjson.dumps(action).decode(),
     }

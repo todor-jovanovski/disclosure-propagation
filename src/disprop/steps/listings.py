@@ -6,6 +6,15 @@ current company data, dated by the submissions snapshot. Alpaca resolves a ticke
 as of a date, so one ticker with a date at which it was observed is enough to fetch a company's
 whole price history across renames. Debt, preferred shares, warrants, units and rights are
 excluded by their cover-page title when one exists and by their symbol otherwise.
+
+SEC did not maintain its ticker file before July 2020: it stayed frozen for months and was
+regenerated in October 2019 and July 2020. A capture from before then shows that the file still
+listed a ticker, not that the ticker was valid on that date. Even the maintained file lags renames
+and delistings by weeks (it listed FB for Meta on 3 July 2022, after the switch to META on 9 June),
+so a symbol's last sighting can fall after it stopped being valid, while its first cannot.
+`valid_on`, the date at which a symbol is reliably the company's, is therefore its first sighting
+in the maintained file or the current list, else its latest cover page, else its first sighting in
+the stale file.
 """
 
 import re
@@ -28,6 +37,8 @@ LISTINGS_SCHEMA: dict[str, pl.DataType] = {
     "from_cover_pages": pl.Boolean(),
     "from_archive": pl.Boolean(),
     "from_current": pl.Boolean(),
+    "valid_on": pl.Date(),
+    "valid_on_basis": pl.String(),
 }
 
 # Every ticker in each archived capture of SEC's ticker file; `title` is the company's name.
@@ -38,6 +49,8 @@ ARCHIVED_TICKERS_SCHEMA: dict[str, pl.DataType] = {
     "title": pl.String(),
 }
 FIRST_ARCHIVE_YEAR = 2017
+# The first capture of SEC's ticker file after it began to be maintained (docs/thesis/notes.md).
+MAINTAINED_FROM = datetime(2020, 7, 1, tzinfo=UTC)
 
 _NOT_COMMON_TITLE = re.compile(
     r"\bnotes?\b|debenture|\bbonds?\b|preferred|preference|warrant|\brights?\b|\bunits?\b"
@@ -120,18 +133,35 @@ def build_listings(
             return_dtype=pl.Boolean,
         )
     )
+    seen_at, source = pl.col("seen_at"), pl.col("source")
+    stale = (source == "archive") & (seen_at < MAINTAINED_FROM)
+    in_ticker_file = (source == "current") | ((source == "archive") & ~stale)
     return (
         equity.sort("seen_at")
         .group_by("cik", "symbol")
         .agg(
-            pl.col("seen_at").min().alias("first_seen"),
-            pl.col("seen_at").max().alias("last_seen"),
+            seen_at.min().alias("first_seen"),
+            seen_at.max().alias("last_seen"),
             pl.len().alias("observations"),
             pl.col("exchange").drop_nulls().last().alias("exchange"),
             pl.col("security_title").drop_nulls().last().alias("security_title"),
-            (pl.col("source") == "cover").any().alias("from_cover_pages"),
-            (pl.col("source") == "archive").any().alias("from_archive"),
-            (pl.col("source") == "current").any().alias("from_current"),
+            (source == "cover").any().alias("from_cover_pages"),
+            (source == "archive").any().alias("from_archive"),
+            (source == "current").any().alias("from_current"),
+            seen_at.filter(in_ticker_file).min().alias("in_ticker_file"),
+            seen_at.filter(source == "cover").max().alias("on_cover_page"),
+            seen_at.filter(stale).min().alias("in_stale_ticker_file"),
+        )
+        .with_columns(
+            pl.coalesce("in_ticker_file", "on_cover_page", "in_stale_ticker_file")
+            .dt.date()
+            .alias("valid_on"),
+            pl.when(pl.col("in_ticker_file").is_not_null())
+            .then(pl.lit("ticker_file"))
+            .when(pl.col("on_cover_page").is_not_null())
+            .then(pl.lit("cover_page"))
+            .otherwise(pl.lit("stale_ticker_file"))
+            .alias("valid_on_basis"),
         )
         .select(LISTINGS_SCHEMA.keys())
         .cast(pl.Schema(LISTINGS_SCHEMA))
@@ -191,13 +221,13 @@ ARCHIVED_TICKERS = Step(
 
 LISTINGS = Step(
     name="listings",
-    version="1",
+    version="2",
     compute=_listings,
     partitions=lambda _: ["all"],
     inputs=("cover_pages", "archived_tickers", "companies", "sec_submissions"),
     checks=(
         checks.schema(LISTINGS_SCHEMA),
-        checks.not_null("cik", "symbol", "first_seen", "last_seen"),
+        checks.not_null("cik", "symbol", "first_seen", "last_seen", "valid_on"),
         checks.unique("cik", "symbol"),
     ),
 )

@@ -12,7 +12,7 @@ Point forecasts of such noisy quantities mislead, so the task is to forecast hon
 
 - Builds features from the thesis tables: Target and Source characteristics, Shock card content, Link attributes, prices at each Prediction moment, and the market regime.
 - Forecasts quantiles of Transfer and Drift with gradient-boosted quantile regression (LightGBM), against a linear quantile twin and three baselines.
-- Calibrates them with conformalized quantile regression per Calibration group, updated online with adaptive conformal inference.
+- Calibrates them with conformalized quantile regression per Calibration group, updated online with dynamically tuned adaptive conformal inference, which weights a grid of step sizes by their recent loss instead of fixing one.
 - Explains each forecast with TreeSHAP attributions.
 - Ablations: baseline networks in place of the extracted one, and no content, sentiment only, or the taxonomy.
 

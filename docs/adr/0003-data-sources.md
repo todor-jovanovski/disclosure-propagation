@@ -5,9 +5,11 @@ status: accepted
 # Data sources: free only - SEC EDGAR and XBRL, Alpaca's free plan, and free calendar tiers
 
 Every data source is free ([ADR-0022](0022-lean-scope.md)).
-SEC EDGAR supplies disclosures, acceptance timestamps, filer SIC codes from filing headers, company names with former names, Exhibit 21 subsidiaries and Form 25 delisting notices; SEC XBRL data supplies quarterly revenue and EPS, cover-page share counts, cover-page trading symbols and exchanges, and concentration facts.
-Alpaca's free Basic plan supplies consolidated daily bars adjusted for splits and dividends from 2016, including stocks that were later delisted.
-Alpaca has no list of historical symbols, so a point-in-time map from CIK to ticker is built from XBRL cover-page symbols, archived SEC ticker files and Form 25 notices.
+SEC EDGAR supplies disclosures, acceptance timestamps, company names with former names, Exhibit 21 subsidiaries and Form 25 delisting notices; SEC XBRL data supplies quarterly revenue and EPS, cover-page share counts, cover-page trading symbols and exchanges, and concentration facts.
+SEC's Financial Statement Data Sets supply each XBRL filing's SIC code as of its filing date, one download per quarter instead of one request per filing header.
+Alpaca's free Basic plan supplies consolidated daily bars from 2016, including stocks that were later delisted, and corporate actions.
+Returns are computed from raw bars and each security's own corporate actions, because Alpaca's adjusted bars apply dividends by ticker: Cencora, queried under its later ticker COR, inherits the dividends CoreSite paid under COR before it, each a false return of 0.6-1.3%.
+Alpaca has no list of historical symbols, so a point-in-time map from CIK to ticker is built from XBRL cover-page symbols, archived SEC ticker files and SEC's current ticker list, with listing end dates from Form 25 notices.
 Fama-French factors and FRED complete the research data.
 The product-similarity baseline replicates the Hoberg and Phillips TNIC method on 10-K business descriptions, because their distributed data is keyed by Compustat gvkey, which cannot be mapped to CIK without paid data, and is not lagged to filing dates.
 Context feeds are shown in the app and never feed a model: Benzinga headlines through Alpaca (from 2015), Alpaca's indicative option quotes (from February 2024), and upcoming earnings dates with consensus estimates from the free tiers of Alpha Vantage and Finnhub; headlines also remove Targets with their own news on Day 0 in one robustness run.

@@ -87,9 +87,10 @@ All data is free ([ADR-0003](adr/0003-data-sources.md)).
 
 | Source | Content used | Coverage | Purpose |
 |---|---|---|---|
-| SEC EDGAR | 10-K, 20-F, 40-F, 8-K, 6-K and exhibits, including Exhibit 21; acceptance timestamps; filer SIC codes from filing headers; company names with former names; Form 25 delisting notices | Filings accepted from 2015 | Events, Links, Shock cards, entity master, industry history, listing end dates |
+| SEC EDGAR | 10-K, 20-F, 40-F, 8-K, 6-K and exhibits, including Exhibit 21; acceptance timestamps; company names with former names; Form 25 delisting notices | Filings accepted from 2015 | Events, Links, Shock cards, entity master, listing end dates |
+| SEC Financial Statement Data Sets | Each XBRL filing's SIC code as of its filing date, filer status and countries | Filings accepted from 2015 | Industry history, Universe exclusions |
 | SEC XBRL data | Quarterly revenue and EPS; cover-page shares outstanding, trading symbols and exchanges; concentration facts with named members | 2009 onward | Surprise measures, market capitalization, ticker history, H1 fundamentals, figure checks, an external check of Supply links |
-| Alpaca Basic (free) | Consolidated daily bars adjusted for splits and dividends, including stocks later delisted; SPY | 2016 onward | Returns, Universe filters, market capitalization with XBRL shares |
+| Alpaca Basic (free) | Consolidated raw daily bars, including stocks later delisted, and corporate actions (splits, dividends, spin-offs, mergers, renames); SPY | 2016 onward | Returns, Universe filters, market capitalization with XBRL shares |
 | Kenneth French data library | Daily Fama-French five factors and momentum | Full period | Drift abnormal returns |
 | FRED | VIX and rates | Full period | Regime conditioning |
 | Alpaca Basic, Context feeds | Benzinga news headlines; indicative option quotes | Headlines from 2015, options from February 2024 | Headlines and Implied moves in the app; the news-day robustness run |
@@ -146,6 +147,8 @@ Context feeds never feed a model; headlines only remove Targets with their own n
 
 ### 4.3 Abnormal returns and windows
 
+- Daily total returns are computed from raw closes and each security's own splits, dividends and spin-offs, because Alpaca's adjusted bars apply dividends by ticker and so leak them between securities that used one ticker at different times.
+- A security's history ends where more than ten sessions pass without a trade, because a delisted ticker can carry placeholder bars and then another security's trades.
 - Announcement-window abnormal returns use a market model with SPY as the market.
 - Betas are estimated over trading days −250 to −21 relative to Day 0 with at least 120 valid days, using Dimson (1979) betas with one lead and one lag to correct for infrequent trading.
 - Drift abnormal returns use the Fama-French five factors plus momentum, estimated over the same window.
@@ -193,7 +196,7 @@ These rules seed the annotation guide.
 
 ### 5.3 Extraction pipeline
 
-1. Annual reports are split into sections, starting from the open-source edgar-crawler toolkit for 10-K and with sectioning written for 20-F and 40-F.
+1. Annual reports are split into sections by their item headings, with sectioning written for 10-K, 20-F and 40-F, whose business description is in its Annual Information Form exhibit; a report whose expected sections are not found is filtered whole, so a sectioning failure costs compute, not recall.
 2. A high-recall lexical filter (relationship keywords, concentration language, capitalized organization names) selects candidate passages, and its recall is measured on the Gold set with a target of at least 95%.
 3. The Research model extracts Link records and Unnamed dependencies per passage as structured output, each with a quote.
 4. Quotes are string-matched against the passage, and records that fail are dropped.
@@ -222,7 +225,7 @@ These rules seed the annotation guide.
 
 | Baseline | Construction, as of each date |
 |---|---|
-| Industry | Same SIC three-digit code as of each date, from EDGAR filing headers; four-digit as robustness |
+| Industry | Same SIC three-digit code as of each date, from each filer's latest XBRL filing (Financial Statement Data Sets); four-digit as robustness |
 | Product similarity | Replication of Hoberg and Phillips TNIC: cosine similarity of product vocabulary in 10-K business descriptions, calibrated to SIC three-digit granularity and lagged to filing dates |
 | Return correlation | Each firm's top 10 and top 20 partners by trailing 252-day return correlation as of Day −21 |
 
@@ -353,6 +356,7 @@ Economy-wide statements carry no Link-specific prediction, because the market mo
 
 - Sampling is stratified by era (2015-2019, 2020-2022, 2023 to the Training cutoff, holdout period), sector, size tercile and filer type, and the audit samples also by Link type ([ADR-0012](adr/0012-gold-set.md)).
 - The split is 30% development for prompts and fine-tuning and 70% frozen test.
+- Test items come from firms outside the development sample (section 14), because sectioning, the passage filter and the prompts are developed on its filings.
 - The author decides every label, starting from the Qwen3 pre-fill, and labels a random 20% blind.
 - Reported figures are checked automatically against XBRL facts.
 - Blind-versus-pre-filled agreement, test-retest stability under prompt perturbation and construct-validity checks serve as ambiguity signals, and ambiguous fields are coarsened before the full corpus runs.
@@ -415,7 +419,7 @@ Quantiles at 5, 10, 25, 50, 75, 90 and 95% of the outcome predicted at each Pred
 
 - Quantiles are calibrated with conformalized quantile regression on the most recent 12 months of resolved forecasts within each fold's training period ([ADR-0014](adr/0014-calibrated-risk.md)).
 - Calibration is separate per Calibration group: VIX tercile, Event class, size tercile and Target role.
-- Adaptive conformal inference updates the miscoverage level online through each walk-forward year with the step size in section 21.
+- Adaptive conformal inference updates the miscoverage level online through each walk-forward year in its dynamically tuned form (Gibbs and Candès 2024), which weights a grid of step sizes by their recent loss, so no step size is fixed in advance (section 21).
 - The product shows the Expected impact with 80% Impact ranges and 95% stress ranges.
 - Research reports coverage at 50, 80, 90 and 95% per group, interval width, the interval score and pinball loss.
 - Baseline ranges for each holding and the portfolio over the next 1 and 5 trading days come from an exponentially weighted volatility model, conformally calibrated on days without Events.
@@ -443,7 +447,7 @@ Quantiles at 5, 10, 25, 50, 75, 90 and 95% of the outcome predicted at each Pred
 - Every result carries a Run manifest.
 - Language-model calls go through one client to any OpenAI-compatible server and are cached by model hash, runtime, prompt version and input hash.
 - HTTP clients respect each provider's rate limits, including SEC fair access with a declared User-Agent.
-- Development uses a sampled dataset (about 50 firms over three years, chosen around known supply chains) with the same code and configuration.
+- Development uses a sampled dataset with the same code and configuration: 48 firms in six supply chains with Events of 2021-2023, listed in `src/disprop/development_sample.py`.
 
 ### 14.1 Extension points
 
@@ -573,6 +577,6 @@ Notes for writing accumulate in [docs/thesis/notes.md](thesis/notes.md).
 | Control pair size tolerance | Within 0.5 in log market capitalization |
 | Equivalence margin | One tenth of the mean absolute estimate across predicted-nonzero cells of the same role |
 | Conformal calibration window | The most recent 12 months of resolved forecasts in the training period |
-| Adaptive conformal step size | Fixed on the development sample before the freeze |
+| Adaptive conformal step sizes | The grid 0.001, 0.002, 0.004, ..., 0.128, with weights and mixing set for intervals of 500 forecasts per Calibration group, as in Gibbs and Candès (2024) |
 | Baseline range volatility half-life | Fixed on the development sample before the freeze |
 | Notification defaults (product only) | Holding Expected impact of at least 1% or 80% range width of at least 4%; portfolio Expected impact of at least 0.25% |

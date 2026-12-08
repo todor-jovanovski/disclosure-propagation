@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 import polars as pl
 import pytest
@@ -111,3 +111,17 @@ def test_listings_span_the_observations_of_each_common_equity_symbol() -> None:
     assert listings["META"]["observations"] == 2
     assert listings["META"]["from_cover_pages"] and listings["META"]["from_current"]
     assert not listings["FB"]["from_current"]
+    # A symbol is resolved at a date it was reliably the company's: the stale 2018 capture of SEC's
+    # ticker file is used only for a symbol seen nowhere else.
+    assert (listings["FB"]["valid_on"], listings["FB"]["valid_on_basis"]) == (
+        date(2021, 1, 30),
+        "cover_page",
+    )
+    assert (listings["META"]["valid_on"], listings["META"]["valid_on_basis"]) == (
+        date(2026, 12, 5),
+        "ticker_file",
+    )
+    assert (listings["GONE"]["valid_on"], listings["GONE"]["valid_on_basis"]) == (
+        date(2018, 3, 1),
+        "stale_ticker_file",
+    )

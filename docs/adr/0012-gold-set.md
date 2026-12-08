@@ -3,6 +3,7 @@
 The author decides every Gold set label, starting from labels proposed by Qwen3, a model outside the candidate Research models, so that no candidate is graded against labels anchored on its own output; a random 20% of items is labeled blind, without the pre-fill, to measure anchoring.
 The components are 50 annual reports with every relationship in the candidate sections, a 300-record precision audit of extracted Link records, 100 Events labeled per Channel, a 300-statement precision audit of extracted Shock statements, 200 6-K filings labeled as earnings releases or not, and 100 Item 5.02 filings labeled for CEO or CFO changes.
 They are stratified by era, sector, size tercile and filer type, and split 30% development and 70% frozen test.
+Test items come from firms outside the development sample, because sectioning, the passage filter and the prompts are developed on that sample's filings; tuning on a firm's reports makes its other reports easier through shared wording and counterparties.
 Recall in annual reports is measured against the pooled relationships found by the Research model, the pre-fill model and the author's review.
 Reported figures are checked automatically against XBRL facts filed later for the same period.
 

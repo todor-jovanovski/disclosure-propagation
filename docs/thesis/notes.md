@@ -60,11 +60,31 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   A capture before July 2020 therefore shows that the file still listed a ticker, not that the ticker was valid on that date, so the ticker coverage reported above for Events before mid-2020 is an upper bound.
   7,626 of the 31,003 company-ticker pairs (6,205 CIKs) rest only on such captures, with no cover page and no current listing; many are probably over-the-counter tickers without consolidated bars, which the price step will show.
   For the rest, the last sighting is not a safe Alpaca `asof` date, the returned history needs a check against the company's own filing dates, and listing end dates must come from Form 25 notices and the last bar.
+- 2026-12-08: Even the maintained ticker file lags renames and delistings by weeks: it still listed FB for Meta on 3 July 2022, after the switch to META on 9 June, and COR for CoreSite on 3 January 2022, after its acquisition closed in December 2021.
+  A symbol's first sighting is therefore a safe date to resolve it at and its last is not, so `valid_on` uses the first sighting in the maintained file, else the latest cover page, else the first stale sighting.
+- 2026-12-08: Alpaca's adjusted bars apply dividends by ticker, not by security.
+  Cencora (formerly AmerisourceBergen), queried under its later ticker COR, inherits the 24 dividends CoreSite paid under COR from 2016 to 2021, each a false daily return of 0.6-1.3%, while the same history queried as ABC is correct.
+  Raw and split-adjusted bars are identical under either ticker, so returns are computed from raw bars and each security's own corporate actions, matched by the ticker the security held on each action's date.
+  The handoff's plan of querying each company's latest ticker would have inherited such dividends for every renamed company whose new ticker had an earlier owner.
+- 2026-12-08: A delisted ticker's history can continue: Sears Holdings' series under SHLD trades until 23 October 2018, carries zero-volume placeholder bars at the last price until November 2020, and then the trades of an unrelated fund that took the ticker.
+  Histories are therefore split wherever more than ten sessions pass without a trade, and a query keeps the segment around its date if its company filed with the SEC while that segment traded.
+- 2026-12-08: Alpaca's corporate actions for 2016-2026 hold 396,673 records: 377,436 cash dividends, 5,881 reverse and 991 forward splits, 3,781 renames, 3,250 stock and 2,115 cash mergers, 259 mixed mergers, 253 spin-offs and 535 worthless removals.
+  Merger terms give final returns for acquired firms (Xilinx holders received 1.7234 AMD shares, Twitter holders $54.20 in cash), and worthless removals mark total losses.
+- 2026-12-08: SIC codes over time come from SEC's Financial Statement Data Sets, whose submissions table records each XBRL filing's SIC code "as of the filing date", one download of 65-120 MB per quarter instead of one request per filing header.
+  Their acceptance times are US Eastern and match EDGAR's to the minute.
+  Filings without XBRL, mostly foreign issuers' annual reports before IFRS tagging, are missing, and the current code from the submissions snapshot closes each history.
+- 2026-12-08: The Kenneth French library's daily factors ran through 30 September 2026 when downloaded on 8 December, a lag of about two months, so live Drift abnormal returns need the market model until the factors catch up.
 
 ## 4. Measuring the company network (RQ1)
 
 - 2026-12-05: The Gold set pre-fill uses Qwen3 because its undocumented cutoff rules it out as a Research model, so no candidate is graded against labels anchored on its own output; 20% of items are labeled blind to measure anchoring (ADR-0012).
 - 2026-12-05: Recall in annual reports is pooled: relationships found by the Research model, the pre-fill model and the author's review, the standard pooling approach of information-retrieval evaluation.
+- 2026-12-08: The development sample is 48 firms in six supply chains (Apple and handset chips, semiconductors and equipment, autos, aerospace, retail and consumer goods, drug distribution) with Events of 2021-2023.
+  The years precede the Training cutoff, are dense in supply-chain disclosures (the chip shortage, then destocking) and fall after mandatory cover-page tagging.
+  The sample includes 20-F and 6-K filers (TSMC, ASML), a 40-F filer (Magna), an acquisition (Xilinx), a bankruptcy (Bed Bath & Beyond), a rename (AmerisourceBergen to Cencora) and a spin-off (GE HealthCare).
+  Gold set test items come from other firms, because tuning prompts on a firm's reports makes its other reports easier through shared wording and counterparties (ADR-0012).
+- 2026-12-08: Annual reports are sectioned by code written for this project rather than with edgar-crawler, which the earlier spec named: edgar-crawler is licensed GPL-3.0, which would bind the repository's license, and 20-F and 40-F need their own sectioning anyway.
+  A report whose expected sections are not found is passed whole to the passage filter, so a sectioning failure costs compute, not recall.
 
 ## 5. Typing disclosure content (RQ2)
 
@@ -79,6 +99,9 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
 ## 7. Forecasting calibrated impact (RQ4)
 
 - 2026-12-05: With Events from 2017 and at least three training years, walk-forward testing starts in 2020, so the COVID crash and the 2022 drawdown are both out-of-sample years for calibration.
+- 2026-12-08: Adaptive conformal inference uses the dynamically tuned form of Gibbs and Candès (2024): experts with step sizes 0.001 to 0.128 run in parallel and are weighted by their recent pinball loss, with the paper's settings for intervals of 500 forecasts.
+  The first spec fixed one step size on the development sample before the freeze, which would have required joining outcomes to Events before the Pre-registration tag.
+  Decaying step sizes (Angelopoulos, Barber and Bates 2024) were rejected because they settle on a stable distribution and react slowly to regime shifts.
 
 ## 8. Lookahead and robustness
 
