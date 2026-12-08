@@ -19,7 +19,8 @@ import polars as pl
 from disprop.http import HttpClient, RateLimit
 
 DATA_HOST = "data.alpaca.markets"
-RATE_LIMITS = {DATA_HOST: RateLimit(requests=190, per_seconds=60.0)}
+# About 180 requests a minute, under the free plan's 200, without bursts that draw 429s.
+RATE_LIMITS = {DATA_HOST: RateLimit(requests=3, per_seconds=1.0)}
 BARS_URL = f"https://{DATA_HOST}/v2/stocks/bars"
 CORPORATE_ACTIONS_URL = f"https://{DATA_HOST}/v1/corporate-actions"
 MAX_BARS_LIMIT = 10_000
