@@ -152,6 +152,11 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   A record counts only when its quote (at least 12 characters) and the counterparty's name appear in the passage after normalizing whitespace, quote marks and dashes, which drops paraphrased quotes and names the model expands ("Taiwan Semiconductor" for "TSMC").
   Lenders, auditors, underwriters, regulators, acquirers and joint venture partners are excluded in the instructions, because spec 2.2 rules those links out and language models over-extract them.
 
+- 2026-12-09: First run of the extraction task (version 1) with gpt-oss-20b (MXFP4, Ollama 0.40.21, model f38aa0c53da5) on the M3 with 16 GB, three windows: Spirit AeroSystems' passage gave Boeing (largest customer, 65% of revenue) and Airbus (significant, 27%) with verified quotes, and an AMD passage gave Sony Interactive Entertainment as a customer.
+  Errors to fix in version 2: the flow of aerostructures came out as "distribution" rather than goods, and Sony's input specificity as "generic" although the passage has none of the words that rule requires, so the instructions must define the flows by example and make unknown the default.
+  Skyworks' list of about 30 key customers in one sentence took 22 minutes and came back empty: every record must quote the long sentence, so a list multiplies the output; quotes should be allowed to join fragments with an ellipsis ("Our key customers include ... Apple Inc."), verified fragment by fragment in order.
+  The Mac holds the 13 GB model only partly on its GPU (18% of it runs on the CPU), processes prompts at about 70 tokens a second and generates 4-8 tokens a second, and Ollama's default context is 4,096 tokens, so it serves as a functional check only; the sample's 3,657 windows need the in-house GPU.
+
 ## 5. Typing disclosure content (RQ2)
 
 - 2026-12-05: Reported figures at Release come from the press release itself, because 8-K earnings exhibits carry no XBRL financial statements; the 10-Q or 10-K filed weeks later supplies the XBRL facts that check them automatically.
