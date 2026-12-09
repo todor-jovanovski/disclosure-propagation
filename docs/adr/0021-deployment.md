@@ -1,15 +1,16 @@
-# The system runs on in-house hardware or the author's Mac, on a private network
+# The system runs on in-house hardware, on a private network
 
-The pipeline, the serving database and the API run under a process manager on the in-house GPU machine when it is available, otherwise on the author's Mac, because the single-machine engines fit the data scale and nothing needs to be rented.
+The pipeline, the serving database and the API run under a process manager on the in-house GPU machine, because the single-machine engines fit the data scale and nothing needs to be rented.
 Raw data and the serving database are backed up to storage the author controls.
 The API is reachable only over a Tailscale private network with a device token, which also enforces the single-user deployment of [ADR-0018](0018-personal-deployment.md); push notifications travel through Expo's service and carry only the Event and its Expected impact.
 
 ## Considered Options
 
 - A rented dedicated server, rented GPUs and object storage without egress fees: paid, and unnecessary with in-house hardware.
+- The author's Mac as the fallback host while the GPU machine is unavailable: dropped on 9 December 2026, because the Mac cannot hold the Research models (gpt-oss-20b exhausted its 16 GB and froze it), so a live pipeline there could not type new filings.
 
 ## Consequences
 
-Development runs on a sampled dataset on the author's Mac with the same code and configuration.
+Development runs on a sampled dataset on the author's Mac with the same code and configuration, calling the Research models on the GPU machine.
 The app is installed as local builds on iOS and Android; store listings are optional.
 CI runs on GitHub Actions once the author creates a private remote; until then the repository stays local.

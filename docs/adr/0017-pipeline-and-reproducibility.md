@@ -1,7 +1,7 @@
 # One set of pipeline steps runs both the backfill and the live pipeline; cached model outputs are the record
 
 Every dataset is produced by a pipeline step partitioned by filing, Event or year, registered in one registry and run by a small runner that recomputes only stale partitions; the live pipeline calls the same steps on new filings, so the product cannot drift from the research.
-Research models are self-hosted behind an OpenAI-compatible server: vLLM on the GPU machine, in batch-invariant mode where the GPU supports it, and llama.cpp on the author's Mac as a fallback for live filings.
+Research models are self-hosted behind an OpenAI-compatible server: vLLM on the in-house GPU machine, in batch-invariant mode where the GPU supports it.
 The content-addressed output cache, keyed by model hash, runtime, prompt version and input hash, is the record that results rest on, and reruns report their agreement with it.
 Every result carries a Run manifest.
 
@@ -11,6 +11,7 @@ Every result carries a Run manifest.
 - Airflow and Prefect: schedule tasks rather than datasets, with weaker partitioning and lineage.
 - MLflow: deferred; Run manifests in JSON cover one author's experiments.
 - Hosted inference providers for the Research models: rejected because exact weights cannot be guaranteed.
+- llama.cpp on the author's Mac as a fallback for live filings: dropped on 9 December 2026, after gpt-oss-20b exhausted the 16 GB Mac's memory and froze it.
 
 ## Consequences
 

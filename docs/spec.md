@@ -349,7 +349,7 @@ Economy-wide statements carry no Link-specific prediction, because the market mo
 - The Final holdout therefore starts in November 2024.
 - The Gold set pre-fill comes from Qwen3, which can never be a Research model because its cutoff is undocumented.
 - Fine-tuning with LoRA is allowed only on human-decided Gold set development labels.
-- Models are served behind an OpenAI-compatible server (vLLM on the GPU machine, in batch-invariant mode where supported; llama.cpp on the Mac), and the content-addressed output cache is the record ([ADR-0017](adr/0017-pipeline-and-reproducibility.md)).
+- Models are served behind an OpenAI-compatible server (vLLM on the in-house GPU machine, in batch-invariant mode where supported; never on the Mac, which cannot hold them), and the content-addressed output cache is the record ([ADR-0017](adr/0017-pipeline-and-reproducibility.md)).
 
 ## 9. Gold set and RQ1 validation
 
@@ -476,7 +476,7 @@ The architecture keeps every deferred item addable without restructuring:
 ## 15. Live system
 
 - New filings are detected by polling EDGAR's Latest Filings feed every 30 to 60 seconds within SEC fair-access limits ([ADR-0019](adr/0019-live-pipeline.md)).
-- The same pipeline steps process them, with the Research models on the GPU machine when available, otherwise on the Mac for Events whose Source is linked to the watchlist.
+- The same pipeline steps process them, with the Research models on the in-house GPU machine; filings accepted while it is unavailable wait until it returns.
 - Release-moment outputs target 15 minutes from acceptance at the 95th percentile.
 - End-of-day prices come from Alpaca after the close, and intraday prices shown in the app are delayed by 15 minutes.
 - Upcoming earnings dates come from the Alpha Vantage and Finnhub free tiers, with a history-based fallback labeled as estimated.
@@ -521,7 +521,7 @@ This section is the Ambient Intelligence course component.
 
 ## 17. Deployment
 
-- The pipeline, the serving database and the API run under a process manager on the in-house GPU machine when available, otherwise on the author's Mac ([ADR-0021](adr/0021-deployment.md)).
+- The pipeline, the serving database and the API run under a process manager on the in-house GPU machine, and the author's Mac serves only development ([ADR-0021](adr/0021-deployment.md)).
 - Raw data and the serving database are backed up to storage the author controls.
 - The API is reachable only over a Tailscale private network with a device token.
 - Push notifications carry only the Event and its Expected impact.
