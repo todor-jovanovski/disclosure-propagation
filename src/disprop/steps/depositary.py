@@ -143,7 +143,8 @@ DEPOSITARY_RATIOS = Step(
         checks.schema(DEPOSITARY_RATIOS_SCHEMA),
         checks.not_null("cik", "accession", "accepted_at", "status"),
         checks.unique("accession"),
-        checks.in_range("ratio", 0.0001, 100_000),
+        # Micro-cap programs raise their ratio repeatedly to keep a listing price, up to millions.
+        checks.in_range("ratio", 0.0001),
     ),
 )
 

@@ -93,13 +93,21 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   894 sessions are marked as likely bad prints, a move of more than 50% undone to within 10% the next session (one stock printed $0.0072 between closes of $26).
   Reverse splits of penny stocks whose recorded date misses the price jump remain, below the $5 filter.
 - 2026-12-08: An engineering lesson: series keys were first built from a floating-point sum of closes, which a parallel aggregation can round differently between runs, so one history got two keys and a later step failed at random; sums of integer ten-thousandths are exact.
-- 2026-12-08: Survivorship of the free ticker map: of the operating companies whose delisting notice (Form 25) was followed by deregistration (Form 15) within four months, prices were recovered for 2,524 of 2,624 delisted from 2016 on (96.2%), between 94% and 98% in every year, including 2016-2018 before cover-page tickers were mandatory.
+- 2026-12-08: Survivorship of the free ticker map: of the operating companies whose delisting notice (Form 25) was followed by deregistration (Form 15) within four months, prices were recovered for 2,524 of 2,624 delisted from 2016 on (96.2%; 2,522 after the 2026-12-09 symbol fix below), between 94% and 98% in every year, including 2016-2018 before cover-page tickers were mandatory.
   2015 shows 7% only because Alpaca's bars start in 2016.
 - 2026-12-08: SIC codes moved for 1,754 companies over the period, and 705 of 1,928 blank checks later carried an operating code after their merger, which is why the Universe filters on the code as of each session.
   Companies without any SIC code in SEC's data are business development companies (Ares Capital, Main Street) and closed-end funds, the investment entities the Universe leaves out.
-- 2026-12-08: The Universe holds 4,627 companies on 1 June 2016, 5,443 on 1 June 2023 and 5,148 on 7 December 2026.
+- 2026-12-08: The Universe holds 4,627 companies on 1 June 2016, 5,443 on 1 June 2023 and 5,148 on 7 December 2026 (4,626, 5,437 and 5,146 after the 2026-12-09 symbol fix below).
   Berkshire reports its share count in Class A units, so market capitalization values the shares at the highest price per ordinary share among a company's classes ($1.42 trillion on 7 December 2026).
-  TSMC's cover page tags TSM as "Common Shares" although each ADS represents five, so a 20-F filer's ratio counts as known only when its title states one; 712 of the 1,041 20-F filers in the Universe have no market capitalization until the ratio is read from the 20-F text.
+  TSMC's cover page tags TSM as "Common Shares" although each ADS represents five, so a 20-F filer's ratio counted as known only when its title stated one, which left 712 of the 1,041 20-F filers in the Universe without a market capitalization (resolved on 2026-12-09 from Form F-6, below).
+- 2026-12-09: Depositary ratios come from Form F-6, the registration of a depositary share program, and its amendments, which state the ratio and register every change: 1,648 F-6 filings of 576 companies (since 1999), of which 1,209 state a readable ratio (471 companies).
+  Ratios: one share per ADS in 442 filings, two in 149, five in 102, ten in 78, and half a share (two ADSs per share) in 45.
+  They track real changes: Toyota from 2 to 10 shares per ADS with its 2021 stock split, Alibaba from 1 to 8 after its 2019 subdivision, AstraZeneca from 1 to 0.5, and a micro-cap that raised its ratio repeatedly to keep its listing price, to 5.85 million shares per ADS by 2026.
+  A foreign issuer without any F-6 lists its ordinary shares directly (ASML, Check Point, Philips), which replaced the rule that left every 20-F title without a stated ratio unknown.
+  EDGAR's archive ignores HTTP range requests (a 20-F's first 200 KB came back as the whole 6 MB document), so reading ratios from 20-F text would have meant downloading every 20-F in full; the F-6 route needed about 4,500 small documents.
+  A ratio is read only from statements that tie a number to shares ("each American Depositary Share representing four (4) ordinary shares"), because deposit agreements also say "a specified number of shares" and "an integral number of Deposited Securities"; a filing without a readable ratio leaves the ratio unknown until the next one, since such filings often register a ratio change (Alibaba's in 2019).
+  Of the Universe's 20-F filers on 1 June 2023, 153 of 903 lack a market capitalization (before: 619), 58 of them for want of a share count, which the company-facts file omits when filers tag shares by class; across the Universe 268 of 5,437 lack one (before: 731), and TSMC is valued at $513 billion, ASML at $287 billion and Toyota at $194 billion.
+- 2026-12-09: Symbols that extend another symbol of the same company by Nasdaq's suffixes for warrants, units, rights and preferred series (GIWWW, NFEGP, MCHPP) are no longer common equity; this removed 677 company-symbol observations, the Universe on 1 June 2023 lost 6 false members (5,437), and the delisting recovery went from 2,524 to 2,522 of 2,624.
 - 2026-12-08: Dimson market-model betas look textbook at the end of 2019 (Apple 1.42, Walmart 0.39, Procter & Gamble 0.43, NVIDIA 2.38, JPMorgan 1.06), and SPY's daily returns correlate above 0.99 with the Fama-French market every year; yet in the year to November 2026 Walmart's daily returns were uncorrelated with SPY.
 
 ## 4. Measuring the company network (RQ1)
@@ -120,12 +128,13 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   32 10-Ks (Ford, KLA, Hexcel among them) only point from Item 8 or Item 7 to pages after the signatures, so the report is also kept from its exhibits item to the end.
   Kept sections average 46,000 characters for Item 1, 72,000 for 1A, 72,000 for 7 and 128,000 for 8.
 - 2026-12-09: The kept text of the 190 reports holds 137,623 passages (70 million characters, about 18 million tokens).
-  The lexical filter selects 23,681 passages (17.2%) with 19.4 million characters (27.7%), so extraction reads about a quarter of the kept text.
-  Selection rates differ by section: 36% of business description passages, 16-17% of risk factors, MD&A and whole reports, and 13% of financial statement passages.
-  Without a Gold set yet, a proxy for recall: of 2,543 passages in which one sample firm names another (the six supply chains name each other often), 89.7% are selected, 97-98% in Items 1 and 1A; most misses are not relationships (opioid litigation lists naming distributors, "Target allocation" of pension assets, "GM" for gross margin).
+  The lexical filter selects 21,649 passages (15.7%) with 17.6 million characters (25.1%), so extraction reads about a quarter of the kept text.
+  Selection rates differ by section: about a third of business description passages, and a sixth or fewer of risk factors, MD&A, whole reports and financial statement passages.
+  Without a Gold set yet, a proxy for recall: of 2,543 passages in which one sample firm names another (the six supply chains name each other often), 89.6% are selected, 97-98% in Items 1 and 1A; most misses are not relationships (opioid litigation lists naming distributors, "Target allocation" of pension assets, "GM" for gross margin).
   Words that first failed and were added: deliveries, shipsets, production, programs and platforms ("Deliveries to Boeing increased to 867 shipsets"), and leases (CVS leases pharmacy space in Target stores).
 - 2026-12-09: Organization names are the filter's hard part, because filings capitalize segments ("Retail", "Pharmacy Services"), defined terms ("Purchaser Agent"), products, places and regulators.
   A capitalized word is treated as a proper noun only if the same report never writes it in lower case, which keeps "Huawei" and drops "Retail"; known SEC names rescue companies named with ordinary words ("Target", "Applied Materials", "General Motors"), and acronyms count only when known ("TSMC") or defined in the report, because three-letter acronyms of listed companies collide with technical ones (PBM, ISG, DFS).
+  A lone word that starts a sentence counts only if the report also capitalizes it inside sentences (standing alone, as in "Walmart and Target", when it is also an ordinary word), which drops "Capitalizing", "According" and "New investments", and capitalized runs are split where a sentence ends inside them ("North America. Our Internet address").
   The filer's own names are excluded through its name on the filing's index page, its former names and its units ("Ford Credit", "Apple Pay"); without that, "ASML" was the most frequent name in ASML's own report.
   Common filing vocabulary (353 terms such as "Treadway Commission", "Black-Scholes", "Board of Directors") was derived from names found in at least 15 of the 190 reports that are not SEC company names, keeping the organizations among them (Samsung, Huawei, Airbus, Denso, Bosch).
 - 2026-12-09: EDGAR's filing index page names the filer as it was called when it filed (AmerisourceBergen in 2021, Cencora from 2023), which SEC's current company data does not, so it serves self-name exclusion and dated aliases.
@@ -133,7 +142,7 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   Point-in-time candidates behave as intended: "Cencora" has no candidate in 2022 and resolves exactly from August 2023, "AmerisourceBergen" resolves exactly before the rename and as an alias after it, "Facebook" in 2022 resolves to Meta as a former name, and "Xilinx" in 2023 offers both Xilinx and AMD, whose subsidiary list names it after the acquisition.
   Two-letter acronyms are ambiguous ("GM" matches General Mills and Globus Medical as well as General Motors), so the Research model must choose with the passage in view.
   Of 32,760 distinct names in selected passages, 14% have an exact or alias candidate and 14% only a fuzzy one; the rest are products, places and External entities such as Samsung, Foxconn and Airbus, which file nothing with the SEC.
-- 2026-12-09: The extraction task (version 1) reads windows of up to eight consecutive candidate passages and 6,000 characters, so its instructions are sent once per window: the 23,681 selected passages of the sample make about 3,300 calls.
+- 2026-12-09: The extraction task (version 1) reads windows of up to eight consecutive candidate passages and 6,000 characters, so its instructions are sent once per window: the 21,649 selected passages of the sample make 3,657 calls.
   A Link record names its passage, the counterparty as written, its role toward the filer (customer, supplier, competitor) and the attributes of spec 5.1; Unnamed dependencies come out of the same call.
   A record counts only when its quote (at least 12 characters) and the counterparty's name appear in the passage after normalizing whitespace, quote marks and dashes, which drops paraphrased quotes and names the model expands ("Taiwan Semiconductor" for "TSMC").
   Lenders, auditors, underwriters, regulators, acquirers and joint venture partners are excluded in the instructions, because spec 2.2 rules those links out and language models over-extract them.
@@ -189,8 +198,9 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
 
 Filled in during implementation.
 
-- Delisted operating companies with recovered prices, 2016-2026: 2,524 of 2,624 (96.2%), by year 94-98% (`delisting_coverage` table).
+- Delisted operating companies with recovered prices, 2016-2026: 2,522 of 2,624 (96.1%), by year 94-98% (`delisting_coverage` table).
 - Prices: 22.9 million raw bars, 11,798 securities, 10,579 companies, 16.7 million daily total returns.
-- Universe size: 4,627 (June 2016) to 5,443 (June 2023) companies a day.
+- Universe size: 4,626 (June 2016) to 5,437 (June 2023) companies a day; without market capitalization on 1 June 2023: 268 (153 of 903 20-F filers).
+- Baseline range coverage 2017-2026 on days without Events: 79.9% (80% range) and 94.9% (95% range), one and five days.
 - Development sample annual reports 2020-2023: 190; sectioned at item headings: 166 of 178 10-Ks, 4 of 8 20-Fs.
-- Passages in kept sections: 137,623 (70 million characters); selected by the lexical filter: 23,681 (17.2%, 27.7% of characters); cross-mention recall proxy 89.7%.
+- Passages in kept sections: 137,623 (70 million characters); selected by the lexical filter: 21,649 (15.7%, 25.1% of characters) in 3,657 extraction windows; cross-mention recall proxy 89.6%.

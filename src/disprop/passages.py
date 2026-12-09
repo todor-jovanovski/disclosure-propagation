@@ -104,6 +104,39 @@ def defined_acronyms(texts: Iterable[str], is_name: Callable[[list[str]], bool])
     return found
 
 
+# Abbreviations that end with a period inside names: "U.S.", "Inc.", "Co.", initials.
+_ABBREVIATION = re.compile(
+    r"^(?:[A-Z]|(?:[A-Za-z]\.)+[A-Za-z]|Inc|Corp|Co|Ltd|Jr|Sr|Mr|Ms|Dr|St|No|Bros)\.$"
+)
+
+
+def _sentences(words: list[str]) -> list[list[str]]:
+    """Split a capitalized word sequence where a sentence ends inside it."""
+    segments: list[list[str]] = [[]]
+    for word in words:
+        segments[-1].append(word)
+        if word.endswith(".") and not _ABBREVIATION.match(word):
+            segments.append([])
+    return [segment for segment in segments if segment]
+
+
+def mid_sentence_words(texts: Iterable[str]) -> tuple[set[str], set[str]]:
+    """The words a report capitalizes inside sentences, as proper nouns are, and those of them it
+    also capitalizes standing alone ("sales to Walmart and Target")."""
+    found: set[str] = set()
+    alone: set[str] = set()
+    for text in texts:
+        for match in _NAME_SPAN.finditer(text):
+            words = match.group().rstrip(".,").split()
+            if _SENTENCE_START.search(text[: match.start()]):
+                words = words[1:]
+            found.update(_word_key(word) for word in words)
+            # Names in a list stand alone: "Walmart and Target".
+            listed = " ".join(words).replace(" & ", " and ").split(" and ")
+            alone.update(_word_key(part) for part in listed if part and " " not in part)
+    return found, alone
+
+
 @dataclass(frozen=True)
 class BlockRow:
     block: int
@@ -227,26 +260,51 @@ class NameFinder:
             self._self.update({key, short_form(key)})
             self._self.update(acronym.lower() for acronym in acronyms(name))
             self._self_first.add(key.split()[0])
+        texts = list(texts)
+        self._mid_sentence, self._alone = mid_sentence_words(texts)
         self._defined: set[str] = set()
         self._defined = defined_acronyms(texts, self._names)
 
     def find(self, text: str) -> list[str]:
         names = []
         for match in _NAME_SPAN.finditer(text):
-            words = match.group().rstrip(".,").split()
-            if _SENTENCE_START.search(text[: match.start()]) and not self._starts_known(words):
-                while words and (
-                    _word_key(words[0]) in self._vocabulary or _word_key(words[0]) in self._common
-                ):
-                    words = words[1:]
-            if not words:
-                continue
-            words[-1] = _POSSESSIVE.sub("", words[-1])
-            name = " ".join(words)
-            key = normalize_name(name)
-            if key and key not in self._common and not self._is_self(key) and self._names(words):
-                names.append(name)
+            at_start = bool(_SENTENCE_START.search(text[: match.start()]))
+            for segment in _sentences(match.group().split()):
+                names.extend(self._segment_names(segment, at_start=at_start))
+                at_start = True
         return names
+
+    def _segment_names(self, words: list[str], *, at_start: bool) -> list[str]:
+        words = [*words[:-1], words[-1].rstrip(".,")]
+        if at_start and len(words) == 1:
+            # A lone word that starts a sentence is a name only if the report also capitalizes it
+            # inside sentences: alone if it is an ordinary word ("Target"), else at all ("Huawei").
+            if not self._attested(words[0]):
+                return []
+        elif at_start and not self._starts_known(words):
+            while words and (
+                _word_key(words[0]) in self._vocabulary or _word_key(words[0]) in self._common
+            ):
+                words = words[1:]
+        if not words:
+            return []
+        words[-1] = _POSSESSIVE.sub("", words[-1])
+        name = " ".join(words)
+        key = normalize_name(name)
+        if key and key not in self._common and not self._is_self(key) and self._names(words):
+            return [name]
+        return []
+
+    def _attested(self, word: str) -> bool:
+        key = _word_key(word)
+        if key in self._vocabulary or key in self._common:
+            return key in self._alone
+        return (
+            key in self._mid_sentence
+            or key in self._defined
+            or key in self._known.full
+            or key in self._known.other
+        )
 
     def _starts_known(self, words: list[str]) -> bool:
         """Whether a sequence starts with a known company name, as "General Motors buys"."""

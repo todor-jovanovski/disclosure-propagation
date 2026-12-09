@@ -54,6 +54,7 @@ REPORT = [
     "Ford Credit provides financing to our dealers.",
     "Taiwan Semiconductor Manufacturing Company Limited (\u201cTSMC\u201d) makes our wafers.",
     "Our revenue rose as one customer grew.",
+    "Our customers include Walmart and Target, and Huawei competes with us.",
 ]
 
 
@@ -78,6 +79,11 @@ def test_names_are_proper_nouns_known_companies_or_defined_acronyms() -> None:
     assert names.find(REPORT[3]) == []
     assert names.find("TSMC supplies us.") == ["TSMC"]
     assert names.find("EUV tools use NAND.") == []
+    # A lone sentence-initial word needs the report to capitalize it mid-sentence too.
+    assert names.find("Capitalizing on demand, we grew.") == []
+    assert names.find("Huawei is a customer.") == ["Huawei"]
+    # Sentences end inside capitalized runs: "Europe. Our Internet address".
+    assert names.find("We sell in Europe. Our Internet address is example.com.") == []
 
 
 def test_passages_are_selected_for_a_named_relationship_or_a_concentration() -> None:
