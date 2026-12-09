@@ -7,7 +7,9 @@ Where this spec and an ADR disagree, the ADR wins and this spec must be fixed.
 
 ## 1. Purpose
 
-Working title: *Shock propagation in text-derived company networks: event-driven, uncertainty-aware estimation of disclosure impact.*
+Title: *Does What a Company Discloses Shape How Its Suppliers, Customers and Competitors Are Repriced? Company Networks from SEC Filings and Calibrated Risk Forecasts.*
+
+"Risk" in the title has the meaning of [ADR-0001](adr/0001-transfer-and-risk-not-alpha.md): the calibrated, two-sided spread of outcomes, favorable or unfavorable, not tradable profit and not only losses.
 
 The thesis tests whether the content of a corporate disclosure, not only the Source's own price reaction, determines how its impact propagates to linked firms.
 It delivers that impact as two-sided Expected impacts with calibrated Impact ranges, per holding and per portfolio, through a mobile app.
@@ -196,17 +198,22 @@ These rules seed the annotation guide.
 
 ### 5.3 Extraction pipeline
 
-1. Annual reports are split into sections by their item headings, with sectioning written for 10-K, 20-F and 40-F, whose business description is in its Annual Information Form exhibit; a report whose expected sections are not found is filtered whole, so a sectioning failure costs compute, not recall.
-2. A high-recall lexical filter (relationship keywords, concentration language, capitalized organization names) selects candidate passages, and its recall is measured on the Gold set with a target of at least 95%.
-3. The Research model extracts Link records and Unnamed dependencies per passage as structured output, each with a quote.
-4. Quotes are string-matched against the passage, and records that fail are dropped.
-5. Counterparties are resolved (5.4).
-6. Link records from both firms' filings are aggregated into Links with Dependency per side (5.6).
+1. Each annual report's text documents are fetched: the report, exhibits that carry report text (a 10-K's Exhibits 13 and 99, a 20-F's Exhibit 15, every exhibit of a 40-F, whose Annual Information Form, MD&A and financial statements are exhibits) and the subsidiary list (10-K Exhibit 21, 20-F Exhibit 8).
+2. Reports are split into sections by their item headings, skipping the table of contents; kept are a 10-K's Items 1, 1A, 7 and 8 and a 20-F's Items 3 (with 3.D, risk factors), 4, 5 and 17 or 18, plus the pages after the exhibits item when the MD&A or financial statements item only points there.
+   Exhibits that carry report text are kept whole, and a report whose business description item is not found is filtered whole, so a sectioning failure costs compute, not recall.
+3. A high-recall lexical filter selects candidate passages (paragraphs, lists with their lead-in, and tables, each with its nearest heading): a passage that names an organization other than the filer and uses a relationship word, or that states a concentration of customers or sources.
+   Organization names are known SEC company names and their short forms and acronyms, names ending in a legal form, acronyms the report defines, and capitalized words the report never writes in lower case; common filing vocabulary is excluded by term lists derived from the development sample.
+   Every passage is stored with the filter's signals, and the filter's recall is measured on the Gold set with a target of at least 95%.
+4. The Research model extracts Link records and Unnamed dependencies per passage as structured output, each with a quote.
+5. Quotes are string-matched against the passage, and records that fail are dropped.
+6. Counterparties are resolved (5.4).
+7. Link records from both firms' filings are aggregated into Links with Dependency per side (5.6).
 
 ### 5.4 Entity resolution
 
-- Aliases come from SEC company names with dated former names and each year's Exhibit 21 subsidiaries.
-- Matching normalizes names, generates date-valid candidates by exact, alias and fuzzy lookup, and lets the Research model choose among the candidates or answer "none".
+- Aliases come from SEC company names with dated former names, their short forms ("Micron" for Micron Technology) and acronyms, each annual report's subsidiary list, and tickers.
+- A subsidiary is an alias from the first report that lists it until a later report of the same parent omits it, and the filer's own name as of each filing comes from the filing's EDGAR index page.
+- Matching normalizes names, generates candidates known by the disclosure's Knowledge time by exact (a company's name valid then), alias and fuzzy (character trigram) lookup, and lets the Research model choose among the candidates or answer "none".
 - A counterparty without a candidate is kept as an External entity under its normalized name.
 - Self-links are dropped, and Links are never inherited through mergers.
 
@@ -448,6 +455,7 @@ Quantiles at 5, 10, 25, 50, 75, 90 and 95% of the outcome predicted at each Pred
 - Language-model calls go through one client to any OpenAI-compatible server and are cached by model hash, runtime, prompt version and input hash.
 - HTTP clients respect each provider's rate limits, including SEC fair access with a declared User-Agent.
 - Development uses a sampled dataset with the same code and configuration: 48 firms in six supply chains with Events of 2021-2023, listed in `src/disprop/development_sample.py`.
+- Document steps are partitioned per filing, and the setting `DISPROP_CORPUS` (`development` or `full`) decides which filings they cover, so the full corpus reuses the development sample's partitions.
 
 ### 14.1 Extension points
 

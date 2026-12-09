@@ -31,6 +31,18 @@ class Context:
     raw: RawStore
     rate_limits: Mapping[str, RateLimit] = field(default_factory=dict)
     _http: HttpClient | None = None
+    _shared: dict[tuple[str, str], object] = field(default_factory=dict)
+
+    def shared[T](self, name: str, inputs: Sequence[str], build: Callable[[], T]) -> T:
+        """A value that many partitions use, such as a lookup built from whole tables.
+
+        It is built once per content of the named datasets, so partitions computed after an input
+        changes get a fresh value.
+        """
+        key = (name, "|".join(self.tables.digest(dataset) for dataset in inputs))
+        if key not in self._shared:
+            self._shared[key] = build()
+        return self._shared[key]  # type: ignore[return-value]
 
     @property
     def http(self) -> HttpClient:

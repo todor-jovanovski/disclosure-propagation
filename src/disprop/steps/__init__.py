@@ -3,6 +3,8 @@
 from disprop.pipeline import Registry
 from disprop.steps import (
     abnormal,
+    aliases,
+    annual_reports,
     calendar,
     coverage,
     events,
@@ -32,5 +34,7 @@ def build_registry() -> Registry:
             *abnormal.STEPS,
             *universe.STEPS,
             *coverage.STEPS,
+            *annual_reports.STEPS,
+            *aliases.STEPS,
         ]
     )

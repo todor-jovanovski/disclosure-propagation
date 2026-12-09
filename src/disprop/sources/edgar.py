@@ -8,6 +8,7 @@ import re
 import zipfile
 from collections.abc import Iterator, Mapping, Set
 from datetime import UTC, date, datetime
+from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
@@ -201,9 +202,103 @@ def company_row(cik: int, document: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def filing_folder_url(cik: int, accession: str) -> str:
+    return f"https://www.sec.gov/Archives/edgar/data/{cik}/{accession.replace('-', '')}/"
+
+
 def cover_page_url(cik: int, accession: str) -> str:
     """EDGAR's rendering of an XBRL filing's first report, which is its cover page."""
-    return f"https://www.sec.gov/Archives/edgar/data/{cik}/{accession.replace('-', '')}/R1.htm"
+    return filing_folder_url(cik, accession) + "R1.htm"
+
+
+def filing_index_url(cik: int, accession: str) -> str:
+    """The index page listing a filing's documents with their types."""
+    return filing_folder_url(cik, accession) + f"{accession}-index.htm"
+
+
+def parse_filing_index(html: str) -> list[dict[str, Any]]:
+    """A filing's documents from its index page: sequence, description, name, type and size.
+
+    Inline XBRL documents link through EDGAR's viewer, so the name is the link's text, not its
+    target. Documents without a name, such as the full submission text file, are left out.
+    """
+    parser = _FileTableRows()
+    parser.feed(html)
+    documents = []
+    for cells, links in parser.rows:
+        if len(cells) < 5 or not links[2]:
+            continue
+        documents.append(
+            {
+                "sequence": int(cells[0]) if cells[0].isdigit() else None,
+                "description": cells[1] or None,
+                "document": links[2],
+                "type": cells[3] or None,
+                "size": int(cells[4]) if cells[4].isdigit() else None,
+            }
+        )
+    return documents
+
+
+_FILER = re.compile(
+    r'<span class="companyName">\s*(?P<name>.*?)\s*\((?P<role>[^)]*)\).*?CIK=(?P<cik>\d+)',
+    re.DOTALL,
+)
+
+
+def parse_filing_filers(html: str) -> list[tuple[str, int]]:
+    """The filers named on a filing's index page, with their names as of the filing."""
+    return [
+        (unescape(match.group("name")).strip(), int(match.group("cik")))
+        for match in _FILER.finditer(html)
+        if match.group("role").strip() == "Filer"
+    ]
+
+
+class _FileTableRows(HTMLParser):
+    """Collects the rows of an index page's file tables as cell texts and each cell's link text."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.rows: list[tuple[list[str], list[str]]] = []
+        self._in_table = False
+        self._cells: list[str] | None = None
+        self._links: list[str] = []
+        self._cell: list[str] | None = None
+        self._link: list[str] | None = None
+        self._in_link = False
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "table":
+            self._in_table = dict(attrs).get("class") == "tableFile"
+        elif not self._in_table:
+            return
+        elif tag == "tr":
+            self._cells, self._links = [], []
+        elif tag == "td" and self._cells is not None:
+            self._cell, self._link = [], None
+        elif tag == "a" and self._cell is not None and self._link is None:
+            self._link, self._in_link = [], True
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "table":
+            self._in_table = False
+        elif tag == "a":
+            self._in_link = False
+        elif tag == "td" and self._cell is not None and self._cells is not None:
+            self._cells.append(" ".join("".join(self._cell).split()))
+            self._links.append("".join(self._link).strip() if self._link is not None else "")
+            self._cell, self._link = None, None
+        elif tag == "tr" and self._cells is not None:
+            if self._cells:
+                self.rows.append((self._cells, self._links))
+            self._cells = None
+
+    def handle_data(self, data: str) -> None:
+        if self._cell is not None:
+            self._cell.append(data)
+            if self._in_link and self._link is not None:
+                self._link.append(data)
 
 
 def parse_cover_page(html: str) -> list[dict[str, str | None]]:

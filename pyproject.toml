@@ -8,6 +8,7 @@ dependencies = [
     "duckdb>=2.0.1",
     "exchange-calendars>=4.13.4",
     "httpx>=0.29.0",
+    "lxml>=6.2.1",
     "numpy>=2.5.5",
     "orjson>=3.13.0",
     "polars>=2.2.0",
@@ -48,4 +49,5 @@ dev = [
     "pyright>=1.1.414",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
+    "types-lxml>=2026.2.16",
 ]

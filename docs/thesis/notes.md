@@ -8,6 +8,11 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
 
 - 2026-12-05: Scope history, useful for describing the approach: a full design (archived in `docs/archive/full-design-spec.md`), then a fit to a budget of about $30 per month, then the lean scope under completion speed, free data and one low-end GPU (ADR-0022).
   The core claim, that disclosure content decides how a shock spreads along links, survived every cut.
+- 2026-12-09: Title chosen: "Does What a Company Discloses Shape How Its Suppliers, Customers and Competitors Are Repriced? Company Networks from SEC Filings and Calibrated Risk Forecasts".
+  The main title states the RQ3 question in plain words and says the subject is stock prices; the subtitle names the instrument (RQ1) and the deliverable (RQ4), with RQ2 implicit in "what a company discloses".
+  The earlier proposal ("Disclosure Propagation: Typed Shocks, ...") used project jargon and never said it concerned stock prices.
+  "Risk" appears only in the subtitle, because the main question concerns sign and size and Competitors often gain; the introduction must define it as in ADR-0001, the calibrated two-sided spread of outcomes, not only losses.
+  "Risk forecasts" rather than "risk assessment", because RQ4 produces out-of-sample quantile forecasts whose coverage is tested with the value-at-risk backtests of Kupiec (1995) and Christoffersen (1998), while "risk assessment" suggests a qualitative rating process.
 
 ## 2. Background
 
@@ -107,6 +112,27 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   Gold set test items come from other firms, because tuning prompts on a firm's reports makes its other reports easier through shared wording and counterparties (ADR-0012).
 - 2026-12-08: Annual reports are sectioned by code written for this project rather than with edgar-crawler, which the earlier spec named: edgar-crawler is licensed GPL-3.0, which would bind the repository's license, and 20-F and 40-F need their own sectioning anyway.
   A report whose expected sections are not found is passed whole to the passage filter, so a sectioning failure costs compute, not recall.
+- 2026-12-09: The development sample's annual reports for 2020-2023 are 190 filings (178 10-K, 8 20-F, 4 40-F; Xilinx has two before its acquisition), fetched in 2 minutes: 190 reports (793 MB of HTML), 62 exhibits with report text and 185 subsidiary lists.
+  Report text hides in exhibits: Clorox's MD&A and financial statements are its 10-K's Exhibit 99.1, and Magna's 40-F carries its Annual Information Form as Exhibit 1 and its MD&A and statements as Exhibits 2 and 3 (2022-2023), so the fetch keeps every 40-F exhibit and a 10-K's Exhibits 13 and 99.
+- 2026-12-09: Sectioning split 166 of 178 10-Ks and 4 of 8 20-Fs at their item headings; the rest are kept whole by design: GE, Intel and Cardinal Health organize their 10-Ks by their own headings with a Form 10-K cross-reference index at the end, ASML's 20-F follows its annual report's structure, and 40-F text sits in exhibits.
+  Headings vary more than expected: "Item 1.A.", "Item 1 | A." split across table cells, "Items 1 and 2.", running headers such as "Item 2. Properties (Continued)", cover-page check boxes ("Item 17 [ ] Item 18 [x]") and cross-references after the signatures ("Item 8 (a)(2) of Form 10-K").
+  A first rule, a run of headings with few blocks between them, mistook the start of the body for the table of contents when the contents list the notes to the financial statements (GM); the table of contents is now the first rising run of headings that lists the business item, holds at most 1,000 characters per heading and after which the item order falls back.
+  32 10-Ks (Ford, KLA, Hexcel among them) only point from Item 8 or Item 7 to pages after the signatures, so the report is also kept from its exhibits item to the end.
+  Kept sections average 46,000 characters for Item 1, 72,000 for 1A, 72,000 for 7 and 128,000 for 8.
+- 2026-12-09: The kept text of the 190 reports holds 137,623 passages (70 million characters, about 18 million tokens).
+  The lexical filter selects 23,681 passages (17.2%) with 19.4 million characters (27.7%), so extraction reads about a quarter of the kept text.
+  Selection rates differ by section: 36% of business description passages, 16-17% of risk factors, MD&A and whole reports, and 13% of financial statement passages.
+  Without a Gold set yet, a proxy for recall: of 2,543 passages in which one sample firm names another (the six supply chains name each other often), 89.7% are selected, 97-98% in Items 1 and 1A; most misses are not relationships (opioid litigation lists naming distributors, "Target allocation" of pension assets, "GM" for gross margin).
+  Words that first failed and were added: deliveries, shipsets, production, programs and platforms ("Deliveries to Boeing increased to 867 shipsets"), and leases (CVS leases pharmacy space in Target stores).
+- 2026-12-09: Organization names are the filter's hard part, because filings capitalize segments ("Retail", "Pharmacy Services"), defined terms ("Purchaser Agent"), products, places and regulators.
+  A capitalized word is treated as a proper noun only if the same report never writes it in lower case, which keeps "Huawei" and drops "Retail"; known SEC names rescue companies named with ordinary words ("Target", "Applied Materials", "General Motors"), and acronyms count only when known ("TSMC") or defined in the report, because three-letter acronyms of listed companies collide with technical ones (PBM, ISG, DFS).
+  The filer's own names are excluded through its name on the filing's index page, its former names and its units ("Ford Credit", "Apple Pay"); without that, "ASML" was the most frequent name in ASML's own report.
+  Common filing vocabulary (353 terms such as "Treadway Commission", "Black-Scholes", "Board of Directors") was derived from names found in at least 15 of the 190 reports that are not SEC company names, keeping the organizations among them (Samsung, Huawei, Airbus, Denso, Bosch).
+- 2026-12-09: EDGAR's filing index page names the filer as it was called when it filed (AmerisourceBergen in 2021, Cencora from 2023), which SEC's current company data does not, so it serves self-name exclusion and dated aliases.
+- 2026-12-09: Aliases for entity resolution: 88,339 dated names over 20,310 companies (names, 14,328 former names, short forms, acronyms, 4,791 subsidiaries from the sample's lists, tickers).
+  Point-in-time candidates behave as intended: "Cencora" has no candidate in 2022 and resolves exactly from August 2023, "AmerisourceBergen" resolves exactly before the rename and as an alias after it, "Facebook" in 2022 resolves to Meta as a former name, and "Xilinx" in 2023 offers both Xilinx and AMD, whose subsidiary list names it after the acquisition.
+  Two-letter acronyms are ambiguous ("GM" matches General Mills and Globus Medical as well as General Motors), so the Research model must choose with the passage in view.
+  Of 32,760 distinct names in selected passages, 14% have an exact or alias candidate and 14% only a fuzzy one; the rest are products, places and External entities such as Samsung, Foxconn and Airbus, which file nothing with the SEC.
 
 ## 5. Typing disclosure content (RQ2)
 
@@ -154,3 +180,5 @@ Filled in during implementation.
 - Delisted operating companies with recovered prices, 2016-2026: 2,524 of 2,624 (96.2%), by year 94-98% (`delisting_coverage` table).
 - Prices: 22.9 million raw bars, 11,798 securities, 10,579 companies, 16.7 million daily total returns.
 - Universe size: 4,627 (June 2016) to 5,443 (June 2023) companies a day.
+- Development sample annual reports 2020-2023: 190; sectioned at item headings: 166 of 178 10-Ks, 4 of 8 20-Fs.
+- Passages in kept sections: 137,623 (70 million characters); selected by the lexical filter: 23,681 (17.2%, 27.7% of characters); cross-mention recall proxy 89.7%.

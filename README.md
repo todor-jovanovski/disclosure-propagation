@@ -1,4 +1,6 @@
-# Thesis (working title)
+# Does What a Company Discloses Shape How Its Suppliers, Customers and Competitors Are Repriced?
+
+*Company Networks from SEC Filings and Calibrated Risk Forecasts*
 
 Event-driven, uncertainty-aware analysis of how corporate disclosures propagate through company networks built from SEC filings.
 Master's thesis in Data Science, delivered as a research pipeline with a cross-platform mobile app on top.
@@ -9,7 +11,7 @@ The app also carries three course projects: Smart Mobile Applications, Ambient I
 The scope was locked on 5 December 2026: lean scope, free data only, one low-end GPU ([ADR-0022](docs/adr/0022-lean-scope.md)).
 Phases 1 (scaffolding) and 2 (the point-in-time foundation) are done: filings, companies, XBRL facts, the trading calendar, Events with Day 0, the ticker history, raw prices with corporate actions, securities, daily total and abnormal returns, SIC history, factors, the Universe with market capitalization, and the survivorship measurement (96% of delisted companies recovered from 2016) are built.
 The development sample is chosen (`src/disprop/development_sample.py`).
-Phase 3 (network and Shock cards on the development sample) is next: its sectioning and passage filter run on the CPU, and extraction waits for access to the in-house GPU, with the cached language-model client ready.
+Phase 3 (network and Shock cards on the development sample) is in progress: the sample's annual reports are fetched, sectioned and filtered into candidate passages, and dated aliases with entity-resolution candidates are built; extraction waits for access to the in-house GPU, with the cached language-model client ready.
 
 ## Running the pipeline
 
@@ -25,7 +27,7 @@ Downloaded and derived data goes to `data/` (git-ignored); each step's output is
 
 ## Repository layout
 
-- `src/disprop/`: the Python package: storage, the step runner and checks (`pipeline.py`, `tables.py`, `raw.py`, `checks.py`), data source clients (`sources/`) and pipeline steps (`steps/`).
+- `src/disprop/`: the Python package: storage, the step runner and checks (`pipeline.py`, `tables.py`, `raw.py`, `checks.py`), document text, sectioning, the passage filter and entity resolution (`documents.py`, `sectioning.py`, `passages.py`, `entities.py`, with term lists in `data/`), data source clients (`sources/`) and pipeline steps (`steps/`).
 - `tests/`: unit tests for every module.
 - `docs/`: spec, decisions, pre-registration, future work, thesis notes and course documents.
 - `apps/mobile/` and `packages/shared/`: the Expo app and its generated API client, created with the app (spec section 18, phase 4).
