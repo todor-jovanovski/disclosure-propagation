@@ -38,6 +38,8 @@ from disprop.steps.sec import COMPANIES_SCHEMA, COVER_PAGES_SCHEMA
         ("FOXA", None, {"FOX", "FOXA"}, True),
         ("TSM", "American Depositary Shares, each representing five ordinary shares", set(), True),
         ("XYZ.WS", None, set(), False),
+        # Exchange-traded notes a bank lists on its own cover page.
+        ("FNGU", "MicroSectors FANG+ 3X Leveraged ETNs", {"BMO", "FNGU"}, False),
         ("SHLD", None, set(), True),
     ],
 )
@@ -66,7 +68,15 @@ def test_listings_span_the_observations_of_each_common_equity_symbol() -> None:
         }
 
     cover_pages = pl.DataFrame(
-        [cover("FB", 2015), cover("FB", 2021), cover("META", 2023), cover("METAN", 2023, "Notes")],
+        [
+            cover("FB", 2015),
+            cover("FB", 2021),
+            cover("META", 2023),
+            cover("META", 2024, "Class A Common Stock"),
+            # A filer that tags its notes with its share symbol keeps the share.
+            cover("META", 2024, "4.45% Notes due 2052"),
+            cover("METAN", 2023, "Notes"),
+        ],
         schema=COVER_PAGES_SCHEMA,
     )
     companies = pl.DataFrame(
@@ -114,7 +124,7 @@ def test_listings_span_the_observations_of_each_common_equity_symbol() -> None:
     assert listings["FB"]["last_seen"] == datetime(2021, 1, 30, tzinfo=UTC)
     assert listings["FB"]["exchange"] == "NASDAQ"
     assert listings["META"]["last_seen"] == snapshot
-    assert listings["META"]["observations"] == 2
+    assert listings["META"]["observations"] == 3
     assert listings["META"]["from_cover_pages"] and listings["META"]["from_current"]
     assert not listings["FB"]["from_current"]
     # A symbol is resolved at a date it was reliably the company's: the stale 2018 capture of SEC's

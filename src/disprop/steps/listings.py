@@ -54,7 +54,7 @@ MAINTAINED_FROM = datetime(2020, 7, 1, tzinfo=UTC)
 
 _NOT_COMMON_TITLE = re.compile(
     r"\bnotes?\b|debenture|\bbonds?\b|preferred|preference|warrant|\brights?\b|\bunits?\b"
-    r"|subordinated|senior|\bdue\s+(19|20)\d\d|%",
+    r"|subordinated|senior|\bdue\s+(19|20)\d\d|%|\bETNs?\b|exchange[- ]traded",
     re.IGNORECASE,
 )
 # Common units of master limited partnerships are their listed equity.
@@ -231,7 +231,7 @@ ARCHIVED_TICKERS = Step(
 
 LISTINGS = Step(
     name="listings",
-    version="3",
+    version="6",
     compute=_listings,
     partitions=lambda _: ["all"],
     inputs=("cover_pages", "archived_tickers", "companies", "sec_submissions"),

@@ -141,6 +141,7 @@ def test_universe_sizes_dual_class_and_depositary_shares_and_excludes_blank_chec
         share_history(facts, filings),
         ads_ratio_history(cover_pages),
         program_history(depositary_ratios()),
+        filed(1, 2, 3),
         investment_companies=set(),
     )
     last = {
@@ -154,6 +155,13 @@ def test_universe_sizes_dual_class_and_depositary_shares_and_excludes_blank_chec
     assert last[2]["market_cap"] == pytest.approx(25_930_000_000 * 200.0 / 5)
     assert (last[3]["in_universe"], last[3]["exclusion"]) == (False, "blank_check")
     assert last[1]["in_universe"] and last[2]["in_universe"]
+
+
+def filed(*ciks: int, index: int = -30) -> pl.DataFrame:
+    return pl.DataFrame(
+        {"cik": list(ciks), "known_at": [at(index)] * len(ciks)},
+        schema={"cik": pl.Int64, "known_at": pl.Datetime("us", "UTC")},
+    )
 
 
 def depositary_ratios(*rows: tuple[int, int, float | None]) -> pl.DataFrame:
@@ -218,8 +226,47 @@ def test_a_title_without_a_ratio_takes_the_depositary_program_ratio_or_one() -> 
         ads_ratio_history(cover_pages),
         # TSMC's 2007 amendment states five shares per ADS; NOAH's program states none readably.
         program_history(depositary_ratios((1, -4000, 5.0), (3, -3000, None))),
+        filed(1, 2, 3, 4),
         investment_companies=set(),
     )
     ratios = dict(universe.filter(pl.col("session") == day(2)).select("cik", "ads_ratio").rows())
 
     assert ratios == {1: 5.0, 2: 1.0, 3: None, 4: None}
+
+
+def test_a_company_that_stopped_filing_leaves_the_universe() -> None:
+    # SunGard's SDS kept trading as a ProShares fund after SunGard's last filing.
+    sessions = traded("sds", "SDS", range(0, 900, 100), 20.0)
+    owned = sessions.select("security", "session", pl.lit(1, pl.Int64).alias("cik"))
+    sic = pl.DataFrame(
+        {"cik": [1], "known_at": [at(-100)], "sic": ["7374"]},
+        schema={"cik": pl.Int64, "known_at": pl.Datetime("us", "UTC"), "sic": pl.String},
+    )
+    empty_titles = ads_ratio_history(
+        pl.DataFrame(
+            schema={
+                "cik": pl.Int64,
+                "form": pl.String,
+                "trading_symbol": pl.String,
+                "accepted_at": pl.Datetime("us", "UTC"),
+                "security_title": pl.String,
+            }
+        )
+    )
+    shares = pl.DataFrame(
+        schema={"cik": pl.Int64, "known_at": pl.Datetime("us", "UTC"), "shares": pl.Float64}
+    )
+    universe = build_universe(
+        sessions,
+        owned,
+        sic,
+        shares,
+        empty_titles,
+        program_history(depositary_ratios()),
+        filed(1, index=-10),
+        investment_companies=set(),
+    )
+    exclusions = dict(universe.select("session", "exclusion").rows())
+
+    assert exclusions[day(300)] is None
+    assert exclusions[day(400)] == "not_filing"

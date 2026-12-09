@@ -106,6 +106,7 @@ Context feeds never feed a model; headlines only remove Targets with their own n
 - Events run from 2017-01-01 to the present, and Links are warmed up from annual reports accepted from 2015 ([ADR-0007](adr/0007-evaluation-splits.md)).
 - Listed firms are operating companies with SEC filings whose shares trade on NYSE, Nasdaq or NYSE American, including ADRs of foreign private issuers.
 - Blank-check companies (SIC 6770), funds, ETFs, closed-end funds and over-the-counter stocks are excluded.
+- A company is listed only while it files with the SEC: a security still trading more than 400 days after its company's last filing carries a reused ticker and leaves the Universe.
 - Listing periods come from a point-in-time ticker map built from XBRL cover-page symbols, archived SEC ticker files and SEC's current ticker list, with end dates from Form 25 notices, joined to Alpaca bars by symbol and date.
 - Subsidiaries are merged into their listed parent.
 - Market capitalization multiplies the latest share count known before the session by the price per ordinary share; a depositary share's ratio comes from its cover-page title when stated, else from its program's Form F-6 registrations, and a foreign issuer without a program lists its ordinary shares.

@@ -15,6 +15,7 @@ from disprop.steps import (
     industries,
     links,
     listings,
+    networks,
     prices,
     returns,
     sec,
@@ -44,5 +45,6 @@ def build_registry() -> Registry:
             *disclosures.STEPS,
             *links.STEPS,
             *baseline.STEPS,
+            *networks.STEPS,
         ]
     )

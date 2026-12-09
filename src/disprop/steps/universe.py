@@ -7,7 +7,9 @@ can be found by several CIKs: a parent and a subsidiary filing one annual report
 registrant of a reorganization. A company's primary class is the security it holds with the highest
 trailing dollar volume. A company is in the Universe on a session when its primary class traded and,
 as of that session, it has a SIC code that is not a blank check (6770), a commodity pool (6221) or a
-closed-end fund or unit trust (6726), and it is not an investment company.
+closed-end fund or unit trust (6726), it is not an investment company, and it has filed with the SEC
+within 400 days, because a security still trading long after its company stopped filing carries a
+reused ticker (SunGard's SDS is now a ProShares fund, Blue Buffalo's BUFF an Innovator fund).
 
 Market capitalization multiplies the latest share count reported before the session (the cover
 page's, then the balance sheet's, then the weighted average for earnings per share) by the highest
@@ -33,6 +35,8 @@ from disprop.steps.listings import MAINTAINED_FROM, normalize_symbol
 EXCLUDED_SIC = {"6770": "blank_check", "6221": "commodity_pool", "6726": "closed_end_fund"}
 # Trailing sessions over which dollar volume picks a company's primary class.
 PRIMARY_CLASS_WINDOW = 60
+# A listed company files at least an annual report a year; a longer silence means it stopped.
+MAX_FILING_GAP_DAYS = 400
 # Evidence that a company holds a ticker, strongest first when two arrive on one date.
 EVIDENCE_PRIORITY = {"ticker_file": 0, "cover_page": 1, "first_filing": 2}
 # Share counts by preference when several are reported in one filing.
@@ -297,6 +301,7 @@ def build_universe(
     shares: pl.DataFrame,
     ads_ratios: pl.DataFrame,
     programs: pl.DataFrame,
+    filed: pl.DataFrame,
     investment_companies: set[int],
 ) -> pl.DataFrame:
     """One row per company and session for its primary class, with membership and size.
@@ -305,7 +310,7 @@ def build_universe(
     volume, ret); `owned` the company of each security's session (security, session, cik);
     `shares` dated share counts (cik, known_at, shares); `ads_ratios` dated cover-page titles
     (cik, symbol, known_at, ads_ratio, depositary_title); `programs` dated depositary ratios
-    (cik, known_at, program_ratio).
+    (cik, known_at, program_ratio); `filed` the acceptance of each filing (cik, known_at).
     """
     titled = as_of(
         traded.join(owned, on=["security", "session"]),
@@ -338,15 +343,25 @@ def build_universe(
     )
     with_shares = as_of(primary, shares, on="known_at", by="cik", value_columns=["shares"])
     with_sic = as_of(with_shares, sic_history, on="known_at", by="cik", value_columns=["sic"])
+    with_filing = as_of(
+        with_sic,
+        filed.select("cik", "known_at", pl.col("known_at").alias("filed_at")),
+        on="known_at",
+        by="cik",
+        value_columns=["filed_at"],
+    )
+    silence = pl.col("session").cast(pl.Datetime("us", "UTC")) - pl.col("filed_at")
     exclusion = (
         pl.when(pl.col("cik").is_in(sorted(investment_companies)))
         .then(pl.lit("investment_company"))
+        .when(silence.dt.total_days() > MAX_FILING_GAP_DAYS)
+        .then(pl.lit("not_filing"))
         .when(pl.col("sic").is_null())
         .then(pl.lit("no_sic"))
         .otherwise(pl.col("sic").replace_strict(EXCLUDED_SIC, default=None))
     )
     return (
-        with_sic.join(per_share, on=["cik", "session"], how="left")
+        with_filing.join(per_share, on=["cik", "session"], how="left")
         .with_columns(
             pl.when(~pl.col("unknown_ratio") & ~pl.col("shares_backfilled"))
             .then(pl.col("shares") * pl.col("price_per_share"))
@@ -404,13 +419,14 @@ def _universe(context: Context, _: str) -> pl.DataFrame:
         share_history(context.tables.read("xbrl_facts"), filings),
         ads_ratio_history(cover_pages),
         program_history(context.tables.read("depositary_ratios")),
+        filings.select("cik", pl.col("accepted_at").alias("known_at")),
         investment,
     )
 
 
 UNIVERSE = Step(
     name="universe",
-    version="3",
+    version="4",
     compute=_universe,
     partitions=lambda _: ["all"],
     inputs=(

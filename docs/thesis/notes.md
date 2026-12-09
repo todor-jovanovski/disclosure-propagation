@@ -106,8 +106,12 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   A foreign issuer without any F-6 lists its ordinary shares directly (ASML, Check Point, Philips), which replaced the rule that left every 20-F title without a stated ratio unknown.
   EDGAR's archive ignores HTTP range requests (a 20-F's first 200 KB came back as the whole 6 MB document), so reading ratios from 20-F text would have meant downloading every 20-F in full; the F-6 route needed about 4,500 small documents.
   A ratio is read only from statements that tie a number to shares ("each American Depositary Share representing four (4) ordinary shares"), because deposit agreements also say "a specified number of shares" and "an integral number of Deposited Securities"; a filing without a readable ratio leaves the ratio unknown until the next one, since such filings often register a ratio change (Alibaba's in 2019).
-  Of the Universe's 20-F filers on 1 June 2023, 153 of 903 lack a market capitalization (before: 619), 58 of them for want of a share count, which the company-facts file omits when filers tag shares by class; across the Universe 268 of 5,437 lack one (before: 731), and TSMC is valued at $513 billion, ASML at $287 billion and Toyota at $194 billion.
+  Of the Universe's 20-F filers on 1 June 2023, 153 of 903 lack a market capitalization (before: 619; 152 of 902 after the filing rule below), 58 of them for want of a share count, which the company-facts file omits when filers tag shares by class; across the Universe 268 of 5,437 lack one (before: 731; 262 of 5,412 after the filing rule), and TSMC is valued at $513 billion, ASML at $287 billion and Toyota at $194 billion.
 - 2026-12-09: Symbols that extend another symbol of the same company by Nasdaq's suffixes for warrants, units, rights and preferred series (GIWWW, NFEGP, MCHPP) are no longer common equity; this removed 677 company-symbol observations, the Universe on 1 June 2023 lost 6 false members (5,437), and the delisting recovery went from 2,524 to 2,522 of 2,624.
+- 2026-12-09: Reused tickers made companies trade for years after they stopped filing: SunGard's SDS is a ProShares fund since long before SunGard's last filing in 2015, FMC Technologies' FTI became TechnipFMC's, American Greetings' AM Antero Midstream's, Blue Buffalo's BUFF an Innovator fund, Randgold's GOLD Barrick's.
+  SEC's stale ticker file keeps mapping such tickers to the old company, so a company now leaves the Universe once it has filed nothing for 400 days; this removed 414,920 company-sessions, and the Universe holds 4,626 companies on 1 June 2016, 5,412 on 1 June 2023 and 5,103 on 7 December 2026.
+- 2026-12-09: Some companies still carry a fund's or a note's prices while they file, which the return-correlation network exposed (Apple's most correlated "companies" in early 2022 included Magellan Copper & Gold and Sector 10): a shell whose old cover page listed MGC, now Vanguard's Mega Cap ETF; Sector 10 mapped to SECT, a sector-rotation ETF; and Bank of Montreal, whose own cover page and SEC's ticker file list its MicroSectors exchange-traded notes, so the notes' dollar volume made FNGU (renamed FNGA in 2025) BMO's primary class from July 2020.
+  Excluding every sighting of a symbol that any cover page titles as another security removed the notes but also 25 delisted companies whose share titles say neither common nor ordinary, so it was withdrawn; the fix needs exclusion at the level of the security (every symbol of a security titled as notes) and SEC's ticker file of funds (`company_tickers_mf.json`) for ETFs.
 - 2026-12-08: Dimson market-model betas look textbook at the end of 2019 (Apple 1.42, Walmart 0.39, Procter & Gamble 0.43, NVIDIA 2.38, JPMorgan 1.06), and SPY's daily returns correlate above 0.99 with the Fama-French market every year; yet in the year to November 2026 Walmart's daily returns were uncorrelated with SPY.
 
 ## 4. Measuring the company network (RQ1)
@@ -142,6 +146,7 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   Point-in-time candidates behave as intended: "Cencora" has no candidate in 2022 and resolves exactly from August 2023, "AmerisourceBergen" resolves exactly before the rename and as an alias after it, "Facebook" in 2022 resolves to Meta as a former name, and "Xilinx" in 2023 offers both Xilinx and AMD, whose subsidiary list names it after the acquisition.
   Two-letter acronyms are ambiguous ("GM" matches General Mills and Globus Medical as well as General Motors), so the Research model must choose with the passage in view.
   Of 32,760 distinct names in selected passages, 14% have an exact or alias candidate and 14% only a fuzzy one; the rest are products, places and External entities such as Samsung, Foxconn and Airbus, which file nothing with the SEC.
+- 2026-12-09: The return-correlation baseline gives each Source, as of 21 sessions before each Event's Day 0, its 20 companies with the highest correlation of daily returns over the 252 sessions before, among Universe companies with at least 200 of those returns: 237,687 Source-dates of 6,390 companies, 4.75 million partner rows, computed in about 4 minutes.
 - 2026-12-09: The extraction task (version 1) reads windows of up to eight consecutive candidate passages and 6,000 characters, so its instructions are sent once per window: the 21,649 selected passages of the sample make 3,657 calls.
   A Link record names its passage, the counterparty as written, its role toward the filer (customer, supplier, competitor) and the attributes of spec 5.1; Unnamed dependencies come out of the same call.
   A record counts only when its quote (at least 12 characters) and the counterparty's name appear in the passage after normalizing whitespace, quote marks and dashes, which drops paraphrased quotes and names the model expands ("Taiwan Semiconductor" for "TSMC").
@@ -154,6 +159,10 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   The `events` table keeps every one; the fiscal period from the Reported figures will decide which is the first disclosure of the period, as the glossary defines an Earnings Event.
 - 2026-12-05: The Event date of an 8-K is its cover-page "date of earliest event reported" (`reportDate` in SEC's JSON).
   A report date after the filing date is a filer error and falls back to the acceptance date.
+
+- 2026-12-09: The development sample's disclosures of 2020-2023 are 1,600 filings (765 earnings 8-Ks, 485 material 8-Ks, 350 6-Ks of TSMC, ASML and Magna), fetched as 3,087 documents (740 MB): an 8-K's body and Exhibit 99 press releases, and every text exhibit of a 6-K.
+  The keyword screen for 6-K earnings releases (a fiscal period and a results term) passes 167 of 350, including all 59 whose opening announces quarterly results (15 TSMC, 13 ASML, 31 Magna), and rejects TSMC's monthly revenue reports and board resolutions (141 of its 196 6-Ks).
+  The screen for CEO and CFO changes (the offices named in the text) passes 322 of the 461 8-Ks whose only material item is 5.02, so 30% of those classification calls are saved before the Research model; both screens' recall is to be measured on the Gold set.
 
 ## 6. Propagation (RQ3)
 
@@ -200,7 +209,7 @@ Filled in during implementation.
 
 - Delisted operating companies with recovered prices, 2016-2026: 2,522 of 2,624 (96.1%), by year 94-98% (`delisting_coverage` table).
 - Prices: 22.9 million raw bars, 11,798 securities, 10,579 companies, 16.7 million daily total returns.
-- Universe size: 4,626 (June 2016) to 5,437 (June 2023) companies a day; without market capitalization on 1 June 2023: 268 (153 of 903 20-F filers).
+- Universe size: 4,626 (June 2016) to 5,412 (June 2023) companies a day, 5,103 on 7 December 2026; without market capitalization on 1 June 2023: 262 (152 of 902 20-F filers).
 - Baseline range coverage 2017-2026 on days without Events: 79.9% (80% range) and 94.9% (95% range), one and five days.
 - Development sample annual reports 2020-2023: 190; sectioned at item headings: 166 of 178 10-Ks, 4 of 8 20-Fs.
 - Passages in kept sections: 137,623 (70 million characters); selected by the lexical filter: 21,649 (15.7%, 25.1% of characters) in 3,657 extraction windows; cross-mention recall proxy 89.6%.
