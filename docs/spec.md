@@ -218,6 +218,7 @@ These rules seed the annotation guide.
 - Aliases come from SEC company names with dated former names, their short forms ("Micron" for Micron Technology) and acronyms, each annual report's subsidiary list, and tickers.
 - A subsidiary is an alias from the first report that lists it until a later report of the same parent omits it, and the filer's own name as of each filing comes from the filing's EDGAR index page.
 - Matching normalizes names, generates candidates known by the disclosure's Knowledge time by exact (a company's name valid then), alias and fuzzy (character trigram) lookup, and lets the Research model choose among the candidates or answer "none".
+- Each distinct name in a filing is resolved once, from the passages that use it and each candidate's name, industry, listing and size as of the filing, ranked exact, alias and fuzzy, listed and larger first.
 - A counterparty without a candidate is kept as an External entity under its normalized name.
 - Self-links are dropped, and Links are never inherited through mergers.
 
@@ -230,7 +231,9 @@ These rules seed the annotation guide.
 - A Link's Validity period starts at the Knowledge time of its earliest supporting filing.
 - It ends when neither firm's next annual report re-confirms it, or when either firm delists or merges.
 - Evidence not renewed within 15 months expires.
+- Only annual reports read for Links count as next reports, so a firm whose reports are not read neither renews a Link nor ends it, and evidence after a firm has delisted is ignored.
 - When both firms disclose the same relationship, the Link keeps both sides' Dependency.
+- Each report's evidence keeps the strongest statement of each attribute among its passages, and a Link's attributes at a moment come from each side's latest evidence before it.
 
 ### 5.7 Baseline networks
 
