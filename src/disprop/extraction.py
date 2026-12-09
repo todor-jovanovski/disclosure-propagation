@@ -4,30 +4,37 @@ The Research model reads a window of consecutive candidate passages from one ann
 returns the Link records and Unnamed dependencies between the filer and its counterparties, each
 with the number of its passage and a quote. A record counts only when its quote and its
 counterparty's name appear verbatim in that passage, after whitespace, quote marks and dashes
-are normalized, so a record the model invents or paraphrases is dropped.
+are normalized, so a record the model invents or paraphrases is dropped. A quote may join
+fragments with an ellipsis, as a list's lead-in and one of its names, and each fragment must then
+appear in the passage in the order quoted.
 """
 
 import re
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from disprop.llm import Task
+from disprop.llm import Task, TruncatedOutputError
 
 # A window holds consecutive candidate passages up to this size, so the instructions are sent
 # once per window rather than once per passage.
 MAX_WINDOW_CHARACTERS = 6_000
 MAX_WINDOW_PASSAGES = 8
+# The longest fragment of a quote must have at least this many characters.
 MIN_QUOTE_LENGTH = 12
+# Enough for about a hundred records with low reasoning effort; a server context of 16,384
+# tokens holds it with the longest window's input.
+MAX_OUTPUT_TOKENS = 8_192
 
 
 class LinkRecord(BaseModel):
     """One relationship between the filer and a named counterparty, as one passage states it.
 
-    The fields are defined in the task's instructions, which the schema does not repeat.
+    The fields are defined in the task's instructions, which the schema does not repeat. The quote
+    comes before the attributes, so the model reads them from the evidence it has just copied.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -35,6 +42,7 @@ class LinkRecord(BaseModel):
     passage: int
     counterparty: str
     role: Literal["customer", "supplier", "competitor"]
+    quote: str
     flow: Literal["goods", "services", "ip_license", "distribution", "unknown", "not_applicable"]
     revenue_share: float | None
     supplier_dependency: Literal[
@@ -43,9 +51,8 @@ class LinkRecord(BaseModel):
     customer_dependency: Literal[
         "sole_source", "limited_sources", "one_of_several", "mentioned", "not_applicable"
     ]
-    specificity: Literal["specific", "generic", "unknown", "not_applicable"]
+    specificity: Literal["unknown", "specific", "generic", "not_applicable"]
     prominence: Literal["principal", "listed", "not_applicable"]
-    quote: str
 
 
 class UnnamedDependency(BaseModel):
@@ -56,9 +63,9 @@ class UnnamedDependency(BaseModel):
     passage: int
     role: Literal["customer", "supplier"]
     label: str
+    quote: str
     share: float | None
     share_of: Literal["revenue", "purchases", "receivables", "other", "not_stated"]
-    quote: str
 
 
 class LinkExtraction(BaseModel):
@@ -72,50 +79,79 @@ SYSTEM = """You extract company relationships from passages of one company's ann
 The company that filed the report is the filer. Extract only what the passages state; never add \
 knowledge of your own.
 
-Extract a Link record for every relationship between the filer and a named counterparty of these \
-types:
+LINK RECORDS
+Extract a Link record for each named counterparty in each passage that states one of these \
+relationships between the counterparty and the filer:
 - Supply: goods, services, licensed intellectual property or distribution flow from a Supplier to \
 a Customer. If the filer sells to the counterparty, its role is "customer"; if the filer buys \
-from it, its role is "supplier". Contract manufacturers, foundries, distributors, resellers and \
-licensees are Supply relationships.
+from it, its role is "supplier". Contract manufacturers, foundries, licensees, and distributors, \
+resellers or retailers of the filer's products are Supply relationships.
 - Competition: the counterparty sells into the same market as the filer; its role is \
 "competitor".
+A counterparty with two roles, such as a supplier that also competes with the filer, gets one \
+record for each role. Skip relationships that the passage says have ended or that are only \
+planned, possible or hypothetical.
 Do not extract lenders, banks, underwriters, auditors, investors, acquirers or acquired \
 companies, joint venture partners as such, regulators, standard bodies, or relationships between \
-two other companies. A counterparty is a named organization; units of the filer are not \
-counterparties.
+two other companies. A counterparty is a named organization: the filer's own units, industries \
+and unnamed groups such as "automotive manufacturers" are not counterparties.
 
 Fields of a Link record:
-- passage: the number in brackets of the passage that states the relationship.
+- passage: the number in brackets of the passage.
 - counterparty: the name exactly as written in that passage.
-- flow: goods, services, ip_license or distribution; unknown if not said; not_applicable for \
+- role: customer, supplier or competitor, as defined above.
+- quote: text copied character for character from the passage, at most one sentence, that states \
+the relationship and names the counterparty. When the name is far from the words that state the \
+relationship, as in a list, copy both parts and join them with " ... ", as in "Our key customers \
+include ... Bose".
+- flow, what the Supplier provides:
+  goods: products, parts, materials or equipment that the Customer uses or builds into its own \
+products, including products a contract manufacturer or foundry makes for it (aerostructures for \
+an aircraft maker, chips for a phone maker, chipmaking equipment for a chipmaker);
+  services: work the Supplier performs for the Customer (logistics, cloud computing, software as \
+a service, engineering, maintenance, pharmacy benefit management);
+  ip_license: patents, technology, software or brands licensed to the Customer;
+  distribution: the Customer resells the Supplier's products, as a distributor, wholesaler, \
+reseller or retailer;
+  unknown if the passage does not say what flows; not_applicable for competitors.
+- revenue_share: the percentage of the Supplier's revenue that comes from the Customer, as a \
+number (59 for 59%), only if the passage states it: the most recent period's if several are \
+stated, the bound if only a bound is stated ("more than 10%"); otherwise null.
+- supplier_dependency, how much the Supplier relies on the Customer: largest_customer if the \
+passage calls it the largest customer; significant_customer if it calls it significant, major or \
+key, or states a revenue share; otherwise mentioned; not_applicable for competitors.
+- customer_dependency, how much the Customer relies on the Supplier: sole_source if it is the \
+sole or single source; limited_sources if it is one of a limited number or a few sources; \
+one_of_several if it is one of several or many sources; otherwise mentioned; not_applicable for \
 competitors.
-- revenue_share: the percentage of the Supplier's revenue that comes from the Customer, only if \
-stated as a number; otherwise null.
-- supplier_dependency (how much the Supplier relies on the Customer): largest_customer if called \
-the largest customer, significant_customer if called significant, major or key or if a revenue \
-share is stated, otherwise mentioned; not_applicable for competitors.
-- customer_dependency (how much the Customer relies on the Supplier): sole_source if it is the \
-sole or single source, limited_sources if one of a limited number or few sources, one_of_several \
-if one of several or many sources, otherwise mentioned; not_applicable for competitors.
-- specificity: specific if the passage calls the input custom, proprietary, sole or single \
-source, from a qualified supplier, subject to lengthy qualification, or designed for the \
-Customer; generic if commodity, standard, readily available or from multiple sources; otherwise \
-unknown; not_applicable for competitors.
-- prominence: for competitors, principal if named as a principal, main, primary or key \
-competitor, otherwise listed; not_applicable for Supply.
-- quote: the shortest span copied character for character from the passage, at most one \
-sentence, that states the relationship and names the counterparty.
+- specificity, how hard what flows is to replace, judged only from words in the passage: \
+specific if the passage calls it custom, customized, proprietary, sole-source or single-source, \
+from a qualified supplier, subject to lengthy qualification, or designed for the Customer; \
+generic if it calls it a commodity, standard, readily available, or available from multiple \
+sources; otherwise unknown, which applies to most records; not_applicable for competitors.
+- prominence: for competitors, principal if the passage calls it a principal, main, primary or \
+key competitor, otherwise listed; not_applicable for Supply.
 
-Extract an Unnamed dependency when a passage discloses reliance on a customer or supplier \
-without naming it, as "Customer A accounted for 17% of revenue" or "one customer accounted for \
-more than 10% of net sales": role, the label the passage uses, the stated percentage and what it \
-is a share of, and a quote. A general statement that the filer depends on suppliers is not an \
-Unnamed dependency.
+UNNAMED DEPENDENCIES
+Extract an Unnamed dependency for each customer or supplier that a passage reports the filer \
+relies on without naming it, as "Customer A accounted for 17% of revenue" or "one customer \
+accounted for more than 10% of net sales"; "two customers accounted for 15% and 12%" gives two. \
+A group such as "our ten largest customers", a counterparty the same passage names, and a \
+general statement that the filer depends on suppliers are not Unnamed dependencies.
+Fields: passage; role, customer or supplier; label, the words the passage uses for it \
+("Customer A", "one customer"); quote, as for Link records; share, the stated percentage as a \
+number, chosen as for revenue_share, or null; share_of, what the share is of: revenue, \
+purchases, receivables, other or not_stated.
 
 Return empty lists when the passages state no such relationship."""
 
-LINK_TASK = Task(name="link_extraction", version="1", system=SYSTEM, output=LinkExtraction)
+LINK_TASK = Task(
+    name="link_extraction",
+    version="2",
+    system=SYSTEM,
+    output=LinkExtraction,
+    max_tokens=MAX_OUTPUT_TOKENS,
+)
 
 
 @dataclass(frozen=True)
@@ -154,6 +190,22 @@ def render(filer: str, report: str, window: Sequence[WindowPassage]) -> str:
     return "\n".join(lines)
 
 
+def extract(
+    run: Callable[[Sequence[WindowPassage]], LinkExtraction], window: Sequence[WindowPassage]
+) -> list[LinkExtraction]:
+    """A window's extraction, or each passage's on its own when the window's output is cut off.
+
+    A long list in one passage can make a window's output outgrow the token budget; a single
+    passage that still outgrows it fails loudly rather than losing its records.
+    """
+    try:
+        return [run(window)]
+    except TruncatedOutputError as error:
+        if len(window) == 1:
+            raise TruncatedOutputError(f"passage {window[0].number}: {error}") from error
+    return [output for passage in window for output in extract(run, [passage])]
+
+
 def normalize_text(text: str) -> str:
     """Text as quotes are compared: plain quote marks and dashes, single spaces."""
     text = unicodedata.normalize("NFKC", text).replace("\u00ad", "")
@@ -163,10 +215,23 @@ def normalize_text(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+# An ellipsis joining quoted fragments, bare or in brackets; NFKC turns "\u2026" into "...".
+_ELLIPSIS = re.compile(r"\s*[\[(]?\.{3,}[\])]?\s*")
+
+
 def verified(quote: str, passage: str) -> bool:
-    """Whether a quote appears verbatim in its passage."""
-    quote = normalize_text(quote)
-    return len(quote) >= MIN_QUOTE_LENGTH and quote in normalize_text(passage)
+    """Whether a quote's fragments appear verbatim in its passage, in the order quoted."""
+    fragments = [fragment for fragment in _ELLIPSIS.split(normalize_text(quote)) if fragment]
+    if not fragments or max(len(fragment) for fragment in fragments) < MIN_QUOTE_LENGTH:
+        return False
+    text = normalize_text(passage)
+    position = 0
+    for fragment in fragments:
+        found = text.find(fragment, position)
+        if found < 0:
+            return False
+        position = found + len(fragment)
+    return True
 
 
 def names_in(name: str, passage: str) -> bool:

@@ -156,6 +156,13 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   Errors to fix in version 2: the flow of aerostructures came out as "distribution" rather than goods, and Sony's input specificity as "generic" although the passage has none of the words that rule requires, so the instructions must define the flows by example and make unknown the default.
   Skyworks' list of about 30 key customers in one sentence took 22 minutes and came back empty: every record must quote the long sentence, so a list multiplies the output; quotes should be allowed to join fragments with an ellipsis ("Our key customers include ... Apple Inc."), verified fragment by fragment in order.
   The Mac holds the 13 GB model only partly on its GPU (18% of it runs on the CPU), processes prompts at about 70 tokens a second and generates 4-8 tokens a second, and Ollama's default context is 4,096 tokens, so it serves as a functional check only; the sample's 3,657 windows need the in-house GPU.
+- 2026-12-09: Extraction task version 2 answers the first run.
+  Flows are defined by example: goods are what the Customer uses or builds into its products, including what a contract manufacturer or foundry makes for it (aerostructures, chips, chipmaking equipment), and distribution is resale by a distributor, wholesaler, reseller or retailer.
+  Input specificity is judged only from the passage's own words, and the instructions say that most records are unknown.
+  Relationships the passage says have ended, or that are only planned or hypothetical, are skipped, because a Link starts at its filing's Knowledge time and an ended relationship would open one.
+  A quote may join a list's lead-in and one of its names with an ellipsis ("Our key customers include ... Bose"), verified fragment by fragment in order, which shrinks the output for long lists to a few tokens per name.
+  The output schema puts the quote before the attributes, so the model reads them from the evidence it has just copied.
+  Each call may generate at most 8,192 tokens; a window whose output reaches the budget is extracted passage by passage, and a single passage that still reaches it fails its report loudly rather than losing records.
 
 ## 5. Typing disclosure content (RQ2)
 
@@ -195,6 +202,7 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
 - 2026-12-05: Course components: the mobile app is the Smart Mobile Applications project, context-aware delivery the Ambient Intelligence project, and the Predictive track with calibration the Applied Machine Learning project (spec 1.3).
 - 2026-12-05: Compute facts checked: free hosted model tiers are far too small (about 20 requests a day on Gemini's free tier, 200,000 tokens a day for gpt-oss-120b on Groq's); gpt-oss-20b runs at about 8 tokens per second on an Apple M3 with 16 GB (Ollama, August 2026); Kaggle offers about 30 free GPU-hours a week on two T4s.
   The whole language-model workload is about 1 billion input tokens, a few days on one low-end GPU.
+- 2026-12-09: The Mac is no fallback for the Research model: gpt-oss-20b (13 GB) under Ollama on the 16 GB M3 wired about 13 GB of memory, left about 60 MB free and stalled the window server until a forced restart; free disk rose from 16 to 43 GB after the restart, the trace of swap files.
 
 ## 10. Discussion, limitations and future work
 

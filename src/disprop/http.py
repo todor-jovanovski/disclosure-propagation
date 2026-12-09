@@ -53,7 +53,7 @@ class HttpError(RuntimeError):
 
 
 class HttpClient:
-    """GET requests that respect each host's rate limit and retry transient failures."""
+    """Requests that respect each host's rate limit and retry transient failures."""
 
     def __init__(
         self,
@@ -92,7 +92,7 @@ class HttpClient:
         def send() -> httpx.Response:
             return self._client.get(url, params=params, headers=headers)
 
-        response = self._with_retries(url, send, retries)
+        response = self._with_retries("GET", url, send, retries)
         response.read()
         return response
 
@@ -102,7 +102,7 @@ class HttpClient:
         def send() -> httpx.Response:
             return self._client.post(url, json=payload, headers=headers)
 
-        response = self._with_retries(url, send)
+        response = self._with_retries("POST", url, send)
         response.read()
         return response
 
@@ -114,7 +114,7 @@ class HttpClient:
             request = self._client.build_request("GET", url)
             return self._client.send(request, stream=True)
 
-        response = self._with_retries(url, send)
+        response = self._with_retries("GET", url, send)
         digest = hashlib.sha256()
         size = 0
         try:
@@ -128,7 +128,11 @@ class HttpClient:
         return digest.hexdigest(), size
 
     def _with_retries(
-        self, url: str, send: Callable[[], httpx.Response], retries: int | None = None
+        self,
+        method: str,
+        url: str,
+        send: Callable[[], httpx.Response],
+        retries: int | None = None,
     ) -> httpx.Response:
         """Send within the host's rate limit, retrying transport errors, 429 and 5xx answers."""
         bucket = self._buckets.get(httpx.URL(url).host)
@@ -140,7 +144,7 @@ class HttpClient:
                 response = send()
             except httpx.TransportError as error:
                 if attempt == max_retries:
-                    raise HttpError(f"GET {url} failed: {error}") from error
+                    raise HttpError(f"{method} {url} failed: {error}") from error
                 delay = _backoff(attempt)
                 log.warning("%s failed (%s); retry %d in %.0fs", url, error, attempt + 1, delay)
                 self._sleep(delay)
@@ -156,9 +160,11 @@ class HttpClient:
                 response.read()
                 response.close()
                 status = response.status_code
-                raise HttpError(f"GET {url} returned {status}", status)
+                # The start of the body says why, as a language-model server's validation error.
+                reason = " ".join(response.text[:300].split())
+                raise HttpError(f"{method} {url} returned {status}: {reason}", status)
             return response
-        raise HttpError(f"GET {url} exhausted retries")
+        raise HttpError(f"{method} {url} exhausted retries")
 
 
 def _backoff(attempt: int) -> float:

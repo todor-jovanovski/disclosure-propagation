@@ -1,10 +1,13 @@
 """Link records and Unnamed dependencies extracted from candidate passages (spec 5.3).
 
 The Research model reads each annual report's candidate passages in windows of consecutive
-passages. Its outputs are cached by model, weights, runtime, prompt version and input, so the
-two datasets read the same calls, and a rerun repeats no call.
+passages, several windows at once when the server batches requests. Its outputs are cached by
+model, weights, runtime, prompt version and input, so the two datasets read the same calls, and a
+rerun repeats only the calls that failed.
 """
 
+from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import polars as pl
@@ -14,6 +17,7 @@ from disprop.extraction import (
     LINK_TASK,
     LinkExtraction,
     WindowPassage,
+    extract,
     names_in,
     render,
     verified,
@@ -24,8 +28,10 @@ from disprop.llm import LlmCache, LlmClient, ModelConfig
 from disprop.pipeline import Context, Step
 from disprop.steps.annual_reports import _report_accessions, filer_names
 
-# Local models are slow, so a call may take minutes.
-LLM_TIMEOUT_SECONDS = 1_800.0
+# A call generates at most the task's budget, minutes on a GPU even behind a queue of concurrent
+# calls; few retries, because a server that stays unreachable stops the run (see LlmClient).
+LLM_TIMEOUT_SECONDS = 900.0
+LLM_RETRIES = 2
 
 LINK_RECORDS_SCHEMA: dict[str, pl.DataType] = {
     "cik": pl.Int64(),
@@ -94,7 +100,9 @@ def _parameters(context: Context) -> dict[str, object]:
 
 def _client(context: Context) -> LlmClient:
     def build() -> LlmClient:
-        http = HttpClient(user_agent="disprop", limits={}, timeout=LLM_TIMEOUT_SECONDS)
+        http = HttpClient(
+            user_agent="disprop", limits={}, timeout=LLM_TIMEOUT_SECONDS, max_retries=LLM_RETRIES
+        )
         return LlmClient(http, model_config(context), LlmCache(context.settings.llm_cache))
 
     return context.shared("llm_client", [], build)
@@ -115,11 +123,15 @@ def extractions(
         for row in passages.sort("passage").iter_rows(named=True)
     ]
     client = _client(context)
-    accepted = report["accepted_at"].date().isoformat()
-    outputs = [
-        client.run(LINK_TASK, render(filer, f"{report['form']} accepted {accepted}", window))
-        for window in windows(candidates)
-    ]
+    label = f"{report['form']} accepted {report['accepted_at'].date().isoformat()}"
+
+    def run(window: Sequence[WindowPassage]) -> LinkExtraction:
+        return client.run(LINK_TASK, render(filer, label, window))
+
+    # A failed window re-raises here only after the other windows' calls are done and cached.
+    with ThreadPoolExecutor(max_workers=context.settings.llm_concurrency) as pool:
+        per_window = list(pool.map(lambda window: extract(run, window), windows(candidates)))
+    outputs = [output for window_outputs in per_window for output in window_outputs]
     return report, {passage.number: passage.text for passage in candidates}, outputs
 
 
@@ -162,7 +174,7 @@ def _reads(_: Context, accession: str) -> dict[str, list[str]]:
 
 LINK_RECORDS = Step(
     name="link_records",
-    version="1",
+    version="2",
     compute=_link_records,
     partitions=_report_accessions,
     inputs=("annual_report_passages", "annual_report_documents", "companies"),
@@ -176,7 +188,7 @@ LINK_RECORDS = Step(
 
 UNNAMED_DEPENDENCIES = Step(
     name="unnamed_dependencies",
-    version="1",
+    version="2",
     compute=_unnamed_dependencies,
     partitions=_report_accessions,
     inputs=("annual_report_passages", "annual_report_documents", "companies"),

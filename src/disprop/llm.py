@@ -4,6 +4,7 @@ A call's cache key covers everything that determines its output: the served mode
 revision, the runtime, the task's name and version, the system prompt, the input and the decoding
 parameters. Outputs are cached only after they parse against the task's schema, and task-specific
 validation such as quote verification runs on the cached output, so it never changes the record.
+An output cut off at the task's token budget is never cached: the caller decides how to retry.
 """
 
 import hashlib
@@ -18,7 +19,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from disprop.http import HttpClient
+from disprop.http import HttpClient, HttpError
 
 
 @dataclass(frozen=True)
@@ -36,10 +37,21 @@ class ModelConfig:
 @dataclass(frozen=True)
 class Task[T: BaseModel]:
     name: str
-    # Bump whenever the system prompt, the rendering of inputs or the schema changes.
+    # Bump whenever the system prompt, the rendering of inputs, the schema or the budget changes.
     version: str
     system: str
     output: type[T]
+    # The most tokens a call may generate, reasoning included; the server's context must hold
+    # the longest input plus this budget.
+    max_tokens: int
+
+
+class TruncatedOutputError(RuntimeError):
+    """The model reached the task's token budget before finishing its output."""
+
+
+class ServerUnavailableError(RuntimeError):
+    """An earlier call could not reach the server, so this client sends no more calls."""
 
 
 class LlmCache:
@@ -90,12 +102,18 @@ class LlmCache:
 
 
 class LlmClient:
-    """Runs tasks with deterministic decoding, answering repeated calls from the cache."""
+    """Runs tasks with deterministic decoding, answering repeated calls from the cache.
+
+    Once a call fails to reach the server after its retries, later calls fail at once, so a long
+    run whose server went down ends quickly instead of waiting out every call's retries; answers
+    already cached are still returned.
+    """
 
     def __init__(self, http: HttpClient, config: ModelConfig, cache: LlmCache) -> None:
         self._http = http
         self._config = config
         self._cache = cache
+        self._unreachable: HttpError | None = None
 
     def run[T: BaseModel](self, task: Task[T], user_message: str) -> T:
         request = self._request(task, user_message)
@@ -103,9 +121,20 @@ class LlmClient:
         cached = self._cache.get(key)
         if cached is not None:
             return task.output.model_validate_json(cached)
+        if self._unreachable is not None:
+            raise ServerUnavailableError(str(self._unreachable)) from self._unreachable
         url = f"{self._config.base_url.rstrip('/')}/chat/completions"
-        body = self._http.post_json(url, request).json()
-        content = body["choices"][0]["message"]["content"]
+        try:
+            body = self._http.post_json(url, request).json()
+        except HttpError as error:
+            # Without a status the server never answered: refused, reset or timed out.
+            if error.status is None:
+                self._unreachable = error
+            raise
+        choice = body["choices"][0]
+        if choice.get("finish_reason") == "length":
+            raise TruncatedOutputError(f"{task.name} reached {task.max_tokens} tokens")
+        content = choice["message"]["content"]
         parsed = task.output.model_validate_json(content)
         self._cache.put(key, task, self._config, content, body.get("usage"))
         return parsed
@@ -119,6 +148,7 @@ class LlmClient:
             ],
             "temperature": 0,
             "seed": 0,
+            "max_tokens": task.max_tokens,
             "response_format": {
                 "type": "json_schema",
                 "json_schema": {

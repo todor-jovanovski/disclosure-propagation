@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     llm_revision: str = ""
     llm_runtime: str = ""
     llm_extra: dict[str, Any] = {}
+    # Calls sent at once: a GPU server batches concurrent requests, a laptop wants one at a time.
+    llm_concurrency: int = 1
 
     @property
     def raw_dir(self) -> Path:

@@ -182,11 +182,12 @@ These rules seed the annotation guide.
 
 | Link | Attribute | Values and rule |
 |---|---|---|
-| Supply | What flows | Goods, services, IP license, distribution |
+| Supply | What flows | Goods the Customer uses or builds into its products (including what a contract manufacturer or foundry makes for it), services, IP license, or distribution when the Customer resells the Supplier's products; otherwise unknown |
 | Supply | Supplier's Dependency on the Customer | Revenue share when disclosed; otherwise largest customer, significant customer, or mentioned |
 | Supply | Customer's Dependency on the Supplier | Sole source, limited sources, one of several, or mentioned |
 | Supply | Input specificity | Specific if the text says custom, proprietary, sole or single source, qualified supplier, lengthy qualification, or designed for the Customer; generic if commodity, standard, readily available, or multiple sources; otherwise unknown |
 | Competition | Prominence | Named as a principal competitor, or listed among several |
+| All | Currency | Only relationships the passage presents as current; ended, planned or hypothetical ones yield no Link record |
 | All | Disclosed by | Either firm or both |
 | All | Evidence | The supporting filings, each with a Verified quote |
 
@@ -207,7 +208,7 @@ These rules seed the annotation guide.
    Organization names are known SEC company names and their short forms and acronyms, names ending in a legal form, acronyms the report defines, and capitalized words the report never writes in lower case; common filing vocabulary is excluded by term lists derived from the development sample.
    Every passage is stored with the filter's signals, and the filter's recall is measured on the Gold set with a target of at least 95%.
 4. The Research model extracts Link records and Unnamed dependencies per passage as structured output, each with a quote.
-5. Quotes are string-matched against the passage, and records that fail are dropped.
+5. Quotes are string-matched against the passage, and records that fail are dropped; a quote may join fragments with an ellipsis (a list's lead-in and one of its names), and each fragment must then appear in the passage in the order quoted.
 6. Counterparties are resolved (5.4).
 7. Link records from both firms' filings are aggregated into Links with Dependency per side (5.6).
 
