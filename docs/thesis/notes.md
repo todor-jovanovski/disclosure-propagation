@@ -203,6 +203,10 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
 - 2026-12-05: Compute facts checked: free hosted model tiers are far too small (about 20 requests a day on Gemini's free tier, 200,000 tokens a day for gpt-oss-120b on Groq's); gpt-oss-20b runs at about 8 tokens per second on an Apple M3 with 16 GB (Ollama, August 2026); Kaggle offers about 30 free GPU-hours a week on two T4s.
   The whole language-model workload is about 1 billion input tokens, a few days on one low-end GPU.
 - 2026-12-09: The Mac is no fallback for the Research model: gpt-oss-20b (13 GB) under Ollama on the 16 GB M3 wired about 13 GB of memory, left about 60 MB free and stalled the window server until a forced restart; free disk rose from 16 to 43 GB after the restart, the trace of swap files.
+- 2026-12-09: The in-house GPU machine, checked read-only: two RTX 3090s (24 GB each, Ampere, compute capability 8.6, joined over PCIe without NVLink), a 12-core Ryzen 9 9900X, 60 GB of memory and 183 GB free on its system disk.
+  It is shared: during the check other users' model servers held 15 and 11 GB of the two GPUs, and another user's vLLM had failed to start for lack of GPU memory two days before, so every run needs one GPU arranged in advance.
+  vLLM documents batch invariance for compute capability 8.0 and up with gpt-oss-20b among its tested models (documentation of 1 December 2026), and serves gpt-oss on Ampere with its Triton attention backend and Marlin MXFP4 kernels, so the batch-invariant mode of ADR-0017 is available on this hardware.
+  gpt-oss-120b (about 61 GB of weights) fits neither one GPU nor both together, so the comparison of ADR-0011 is between gpt-oss-20b and Gemma 3.
 
 ## 10. Discussion, limitations and future work
 
