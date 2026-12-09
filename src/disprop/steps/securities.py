@@ -8,6 +8,16 @@ Histories are therefore split into trading segments wherever more than ten sessi
 trade, and a query keeps the segment nearest its date during which its company filed with the
 SEC. A security's symbol on each date comes from its queries and
 Alpaca's name changes, so a corporate action is matched to the security that held its symbol then.
+
+Some companies' symbols find securities that are not their shares, and those belong to no company:
+exchange-traded notes or other debt, which a company's cover pages title only as such (Bank of
+Montreal's MicroSectors notes FNGU, renamed FNGA), and funds. A security still trading is also
+recognized by its name in Alpaca's asset list ("Innovator U.S. Equity Ultra Buffer ETF", "Qwest
+Corporation 6.500% Senior Notes due 2051") and by SEC's ticker file of funds (Vanguard's MGC under
+a shell's old cover-page symbol). Both lists are current, so a fund or note that stopped trading is
+recognized only by its cover-page title. When a company also lists a fund symbol, the company is
+trusted, because the fund file keeps the symbols of funds that closed or never launched (IA, which
+Innovative Solutions & Support took in 2026).
 """
 
 import hashlib
@@ -17,7 +27,8 @@ from typing import NamedTuple
 import polars as pl
 
 from disprop import checks
-from disprop.pipeline import Context, Step
+from disprop.pipeline import Context, Step, latest, latest_partition
+from disprop.steps.listings import is_notes_title, normalize_symbol
 from disprop.steps.prices import MARKET_SYMBOL
 
 # A trading segment ends when more sessions than this pass without a trade.
@@ -44,6 +55,8 @@ SECURITIES_SCHEMA: dict[str, pl.DataType] = {
     "query_symbol": pl.String(),
     "query_asof": pl.Date(),
     "is_market": pl.Boolean(),
+    # equity, fund or notes; only equity belongs to a company.
+    "kind": pl.String(),
 }
 
 
@@ -329,6 +342,88 @@ def symbol_intervals(
     return pl.DataFrame(rows, schema=INTERVALS_SCHEMA)
 
 
+def notes_symbols(cover_pages: pl.DataFrame) -> pl.DataFrame:
+    """The (cik, symbol) pairs that a company's cover pages title, every time, as notes or debt.
+
+    A company may list its notes under its share symbol (Microsoft's notes as MSFT), so a symbol
+    that any of its titles calls shares stays equity.
+    """
+    return (
+        cover_pages.filter(pl.col("security_title").is_not_null())
+        .select(
+            "cik",
+            pl.col("trading_symbol").map_elements(normalize_symbol, pl.String).alias("symbol"),
+            pl.col("security_title").map_elements(is_notes_title, pl.Boolean).alias("notes"),
+        )
+        .group_by("cik", "symbol")
+        .agg(pl.col("notes").all())
+        .filter("notes")
+        .select("cik", "symbol")
+    )
+
+
+# Names of funds and of listed notes in Alpaca's asset list, as "Vanguard Morningstar Mega Cap
+# ETF" and "Qwest Corporation 6.500% Senior Notes due 2051", and names that call a security shares.
+FUND_NAME = r"(?i)\bETFs?\b|\bfunds?\b"
+NOTES_NAME = r"(?i)\bETNs?\b|\bnotes?\b|\bdebentures?\b"
+EQUITY_NAME = r"(?i)common stock|common shares|ordinary shares|depositary"
+
+
+def security_kinds(
+    owners: pl.DataFrame,
+    intervals: pl.DataFrame,
+    segments: pl.DataFrame,
+    notes: pl.DataFrame,
+    fund_symbols: set[str],
+    names: pl.DataFrame,
+) -> pl.DataFrame:
+    """Each security's kind: notes, fund or equity.
+
+    `owners` holds matched queries (cik, symbol, security); `intervals` each security's symbols
+    over time, `valid_to` null for the current one; `segments` each security's `last_ordinal`;
+    `notes` the (cik, symbol) pairs titled only as notes; `fund_symbols` the fund file's symbols
+    that no company lists; `names` the (symbol, name) of every security trading now.
+
+    A security is notes if a company that found it titles one of its symbols only as notes, so a
+    renamed note goes with it. A security still trading is notes or a fund if its name says so, and
+    a fund if it trades under a fund symbol and its name does not call it shares.
+    """
+    owned = owners.select("cik", "security").unique().join(intervals, on="security")
+    noted = pl.concat(
+        [owners.select("cik", "symbol", "security"), owned.select("cik", "symbol", "security")]
+    ).join(notes, on=["cik", "symbol"])
+    latest = segments.get_column("last_ordinal").max()
+    trading = segments.filter(pl.col("last_ordinal") >= pl.lit(latest) - MAX_IDLE_SESSIONS)
+    current = (
+        intervals.filter(pl.col("valid_to").is_null())
+        .join(trading.select("security"), on="security")
+        .join(names.select("symbol", "name"), on="symbol", how="left")
+        .with_columns(pl.col("name").fill_null(""))
+    )
+    named_notes = current.filter(pl.col("name").str.contains(NOTES_NAME))
+    funds = current.filter(
+        pl.col("name").str.contains(FUND_NAME)
+        | (pl.col("symbol").is_in(sorted(fund_symbols)) & ~pl.col("name").str.contains(EQUITY_NAME))
+    )
+    security = pl.col("security")
+    return (
+        intervals.select("security")
+        .unique()
+        .with_columns(
+            pl.when(
+                security.is_in(noted.get_column("security").implode())
+                | security.is_in(named_notes.get_column("security").implode())
+            )
+            .then(pl.lit("notes"))
+            .when(security.is_in(funds.get_column("security").implode()))
+            .then(pl.lit("fund"))
+            .otherwise(pl.lit("equity"))
+            .alias("kind")
+        )
+        .sort("security")
+    )
+
+
 def _segments(context: Context) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
     """Every query's series key, one representative query per key, and the trading segments."""
     bars = pl.scan_parquet(context.tables.glob("daily_bars"))
@@ -384,6 +479,21 @@ def _securities(context: Context, _: str) -> pl.DataFrame:
     name_changes = actions.filter(pl.col("kind") == "name_change")
     priced = segments.join(anchors.select("security").unique(), on="security")
     intervals = symbol_intervals(anchors, priced, name_changes)
+    company_symbols = {
+        normalize_symbol(symbol)
+        for symbol in context.tables.read("companies").get_column("tickers").explode().drop_nulls()
+    }
+    fund_tickers = context.tables.read("fund_tickers", [latest_partition(context, "fund_tickers")])
+    assets = context.tables.read("alpaca_assets", [latest_partition(context, "alpaca_assets")])
+    kinds = security_kinds(
+        owners.filter(pl.col("status") == "matched"),
+        intervals,
+        priced,
+        notes_symbols(context.tables.read("cover_pages")),
+        set(fund_tickers.get_column("symbol").to_list()) - company_symbols,
+        assets.filter(pl.col("status") == "active").select("symbol", "name"),
+    )
+    is_market = pl.col("security").is_in(market.get_column("security").implode())
     return (
         intervals.join(
             priced.select("security", "key", "first_session", "last_session"), on="security"
@@ -394,7 +504,12 @@ def _securities(context: Context, _: str) -> pl.DataFrame:
             ),
             on="key",
         )
-        .with_columns(pl.col("security").is_in(market.get_column("security")).alias("is_market"))
+        .join(kinds, on="security")
+        .with_columns(
+            is_market.alias("is_market"),
+            # The market proxy is an ETF that no company owns.
+            pl.when(is_market).then(pl.lit("fund")).otherwise(pl.col("kind")).alias("kind"),
+        )
         .select(SECURITIES_SCHEMA.keys())
         .cast(pl.Schema(SECURITIES_SCHEMA))
         .sort("security", "valid_from")
@@ -416,13 +531,26 @@ SECURITY_OWNERS = Step(
 
 SECURITIES = Step(
     name="securities",
-    version="6",
+    version="7",
     compute=_securities,
     partitions=lambda _: ["all"],
-    inputs=("daily_bars", "security_owners", "listings", "corporate_actions", "sessions"),
+    inputs=(
+        "daily_bars",
+        "security_owners",
+        "listings",
+        "corporate_actions",
+        "sessions",
+        "cover_pages",
+        "companies",
+        "fund_tickers",
+        "alpaca_assets",
+    ),
+    reads=latest("fund_tickers", "alpaca_assets"),
     checks=(
         checks.schema(SECURITIES_SCHEMA),
-        checks.not_null("security", "symbol", "valid_from", "first_session", "last_session"),
+        checks.not_null(
+            "security", "symbol", "valid_from", "first_session", "last_session", "kind"
+        ),
         checks.unique("security", "valid_from"),
     ),
 )

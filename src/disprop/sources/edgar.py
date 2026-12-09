@@ -24,6 +24,8 @@ SEC_RATE_LIMITS = {
 }
 BULK_SUBMISSIONS_URL = "https://www.sec.gov/Archives/edgar/daily-index/bulkdata/submissions.zip"
 BULK_COMPANYFACTS_URL = "https://www.sec.gov/Archives/edgar/daily-index/xbrl/companyfacts.zip"
+# The current ticker of every share class of a registered fund, ETFs included.
+FUND_TICKERS_URL = "https://www.sec.gov/files/company_tickers_mf.json"
 
 # XBRL concepts used for surprise measures, market capitalization and fundamentals, by taxonomy.
 XBRL_CONCEPTS = {
@@ -218,6 +220,23 @@ def company_row(cik: int, document: Mapping[str, Any]) -> dict[str, Any]:
             for former in document.get("formerNames", [])
         ],
     }
+
+
+def parse_fund_tickers(content: bytes) -> list[dict[str, Any]]:
+    """Rows of SEC's fund ticker file, which lists its columns once and then every class."""
+    document: Mapping[str, Any] = orjson.loads(content)
+    fields = [str(name) for name in document["fields"]]
+    named = (dict(zip(fields, values, strict=True)) for values in document["data"])
+    return [
+        {
+            "cik": int(row["cik"]),
+            "series_id": row.get("seriesId") or None,
+            "class_id": row.get("classId") or None,
+            "symbol": row["symbol"],
+        }
+        for row in named
+        if row.get("symbol")
+    ]
 
 
 def filing_folder_url(cik: int, accession: str) -> str:

@@ -225,3 +225,15 @@ def test_fact_rows_keep_selected_concepts_from_2012_with_their_filing() -> None:
     assert rows[0]["period_start"] == date(2016, 6, 26)
     assert rows[1]["period_start"] is None
     assert rows[1]["fiscal_year"] is None
+
+
+def test_fund_tickers_pair_each_class_with_its_fund() -> None:
+    content = orjson.dumps(
+        {
+            "fields": ["cik", "seriesId", "classId", "symbol"],
+            "data": [[36405, "S000002277", "C000005944", "VOO"], [2110, "S000009184", "C1", ""]],
+        }
+    )
+    assert edgar.parse_fund_tickers(content) == [
+        {"cik": 36405, "series_id": "S000002277", "class_id": "C000005944", "symbol": "VOO"}
+    ]

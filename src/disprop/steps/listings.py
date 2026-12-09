@@ -15,6 +15,9 @@ so a symbol's last sighting can fall after it stopped being valid, while its fir
 `valid_on`, the date at which a symbol is reliably the company's, is therefore its first sighting
 in the maintained file or the current list, else its latest cover page, else its first sighting in
 the stale file.
+
+SEC's separate ticker file of registered funds, a daily snapshot, names the ETFs whose prices some
+companies would otherwise carry (see the securities step).
 """
 
 import re
@@ -23,8 +26,8 @@ from datetime import UTC, date, datetime, time
 import polars as pl
 
 from disprop import checks
-from disprop.pipeline import Context, Step
-from disprop.sources import wayback
+from disprop.pipeline import Context, Step, today
+from disprop.sources import edgar, wayback
 
 LISTINGS_SCHEMA: dict[str, pl.DataType] = {
     "cik": pl.Int64(),
@@ -49,6 +52,15 @@ ARCHIVED_TICKERS_SCHEMA: dict[str, pl.DataType] = {
     "title": pl.String(),
 }
 FIRST_ARCHIVE_YEAR = 2017
+
+# The fund ticker file on the day it was fetched (`snapshot`); `cik` is the fund's registrant.
+FUND_TICKERS_SCHEMA: dict[str, pl.DataType] = {
+    "snapshot": pl.Date(),
+    "cik": pl.Int64(),
+    "series_id": pl.String(),
+    "class_id": pl.String(),
+    "symbol": pl.String(),
+}
 # The first capture of SEC's ticker file after it began to be maintained (docs/thesis/notes.md).
 MAINTAINED_FROM = datetime(2020, 7, 1, tzinfo=UTC)
 
@@ -66,6 +78,14 @@ _PLAIN = re.compile(r"^[A-Z]{1,5}$")
 # Nasdaq appends letters to a company's symbol for its other securities: W, U and R for warrants,
 # units and rights, P, O, N and M for preferred series and Z for others (GIWWW, NFEGP).
 _DERIVATIVE_SUFFIX = re.compile(r"^[A-Z]?[WURPONMZ]$")
+# Exchange-traded notes, whatever else the title says ("Crude Oil Shares Covered Call ETNs").
+_ETN_TITLE = re.compile(r"\bETNs?\b|exchange[- ]traded notes?", re.IGNORECASE)
+_DEBT_TITLE = re.compile(r"\bnotes?\b|debentures?|\bbonds?\b", re.IGNORECASE)
+_EQUITY_TITLE = re.compile(
+    r"\bcommon\b|\bordinary\b|\bshares?\b|\bstock\b|depositary|\bADSs?\b|\bADRs?\b|\bunits?\b"
+    r"|beneficial interest",
+    re.IGNORECASE,
+)
 
 
 def normalize_symbol(symbol: str) -> str:
@@ -79,6 +99,13 @@ def is_common_equity(symbol: str, title: str | None, sibling_symbols: set[str]) 
     if is_derivative_symbol(symbol, sibling_symbols):
         return False
     return bool(_PLAIN.fullmatch(symbol) or _CLASS_SUFFIX.fullmatch(symbol))
+
+
+def is_notes_title(title: str) -> bool:
+    """A cover-page title of exchange-traded notes, or of other debt that names no shares."""
+    return bool(
+        _ETN_TITLE.search(title) or (_DEBT_TITLE.search(title) and not _EQUITY_TITLE.search(title))
+    )
 
 
 def is_derivative_symbol(symbol: str, sibling_symbols: set[str]) -> bool:
@@ -192,6 +219,27 @@ def _listings(context: Context, _: str) -> pl.DataFrame:
     )
 
 
+def _fund_tickers(context: Context, partition: str) -> pl.DataFrame:
+    content = context.fetch(
+        source="sec", key=f"company_tickers_mf/{partition}", url=edgar.FUND_TICKERS_URL
+    )
+    if content is None:
+        raise RuntimeError(f"SEC's fund ticker file was not found at {edgar.FUND_TICKERS_URL}")
+    return (
+        pl.DataFrame(
+            edgar.parse_fund_tickers(content),
+            schema={name: FUND_TICKERS_SCHEMA[name] for name in list(FUND_TICKERS_SCHEMA)[1:]},
+        )
+        .with_columns(
+            pl.lit(date.fromisoformat(partition)).alias("snapshot"),
+            pl.col("symbol").map_elements(normalize_symbol, return_dtype=pl.String),
+        )
+        .select(FUND_TICKERS_SCHEMA.keys())
+        .unique()
+        .sort("symbol", "cik", "class_id")
+    )
+
+
 def _archive_years(_: Context) -> list[str]:
     return [str(year) for year in range(FIRST_ARCHIVE_YEAR, datetime.now(UTC).year + 1)]
 
@@ -242,4 +290,16 @@ LISTINGS = Step(
     ),
 )
 
-STEPS = (ARCHIVED_TICKERS, LISTINGS)
+FUND_TICKERS = Step(
+    name="fund_tickers",
+    version="1",
+    compute=_fund_tickers,
+    partitions=today,
+    volatile=True,
+    checks=(
+        checks.schema(FUND_TICKERS_SCHEMA),
+        checks.not_null("snapshot", "cik", "symbol"),
+    ),
+)
+
+STEPS = (ARCHIVED_TICKERS, FUND_TICKERS, LISTINGS)

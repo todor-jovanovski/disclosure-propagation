@@ -112,6 +112,12 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   SEC's stale ticker file keeps mapping such tickers to the old company, so a company now leaves the Universe once it has filed nothing for 400 days; this removed 414,920 company-sessions, and the Universe holds 4,626 companies on 1 June 2016, 5,412 on 1 June 2023 and 5,103 on 7 December 2026.
 - 2026-12-09: Some companies still carry a fund's or a note's prices while they file, which the return-correlation network exposed (Apple's most correlated "companies" in early 2022 included Magellan Copper & Gold and Sector 10): a shell whose old cover page listed MGC, now Vanguard's Mega Cap ETF; Sector 10 mapped to SECT, a sector-rotation ETF; and Bank of Montreal, whose own cover page and SEC's ticker file list its MicroSectors exchange-traded notes, so the notes' dollar volume made FNGU (renamed FNGA in 2025) BMO's primary class from July 2020.
   Excluding every sighting of a symbol that any cover page titles as another security removed the notes but also 25 delisted companies whose share titles say neither common nor ordinary, so it was withdrawn; the fix needs exclusion at the level of the security (every symbol of a security titled as notes) and SEC's ticker file of funds (`company_tickers_mf.json`) for ETFs.
+- 2026-12-09: Fixed: every security now has a kind, and only equity belongs to a company; of 11,349 securities, 352 are notes and 354 funds.
+  A security is notes when a company that found it titles one of its symbols on every cover page as notes or debt (Microsoft lists its notes under MSFT, so a symbol that any title calls shares stays equity), and a security still trading is a fund or notes when Alpaca's asset list names it so or when SEC's fund ticker file lists its symbol.
+  Each source catches what the others miss: Earth Science Tech, an over-the-counter company, carried Innovator's UNOV ETF, which SEC's fund file never listed; Energy Fuels' and NexMetals' Canadian symbols EFR and NAN are Eaton Vance and Nuveen funds in the US; and the cover-page rule misses some listed notes, such as Southern Company's, CMS Energy's and Sempra's junior subordinated notes, which Alpaca's names catch.
+  SEC's fund file keeps the symbols of funds that closed: it still lists SPCX, a SPAC ETF's symbol that SpaceX took at its June 2026 listing, and IA, which Innovative Solutions & Support took in August 2026, so a fund symbol that SEC's company file also lists, or whose Alpaca name says common stock, stays equity.
+  Funds and notes that stopped trading before the snapshot are recognized only by their cover-page titles: Hartman vREIT XXI, a non-traded REIT, still carries the HART ETF from its launch in January 2021 until it stopped trading in August 2025; SEC's fund file has 21 archived captures since July 2021 that could recognize such cases.
+  The Universe holds 4,611 companies on 1 June 2016, 5,392 on 1 June 2023 and 5,074 on 7 December 2026, and Bank of Montreal's primary class is BMO throughout; the delisting recovery fell from 2,522 to 2,519 of 2,624, three recoveries that rested on a fund's or notes' prices (Blue Buffalo via the Innovator fund on BUFF, Arlington Asset and Argo Group via their notes).
 - 2026-12-08: Dimson market-model betas look textbook at the end of 2019 (Apple 1.42, Walmart 0.39, Procter & Gamble 0.43, NVIDIA 2.38, JPMorgan 1.06), and SPY's daily returns correlate above 0.99 with the Fama-French market every year; yet in the year to November 2026 Walmart's daily returns were uncorrelated with SPY.
 
 ## 4. Measuring the company network (RQ1)
@@ -225,9 +231,9 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
 
 Filled in during implementation.
 
-- Delisted operating companies with recovered prices, 2016-2026: 2,522 of 2,624 (96.1%), by year 94-98% (`delisting_coverage` table).
-- Prices: 22.9 million raw bars, 11,798 securities, 10,579 companies, 16.7 million daily total returns.
-- Universe size: 4,626 (June 2016) to 5,412 (June 2023) companies a day, 5,103 on 7 December 2026; without market capitalization on 1 June 2023: 262 (152 of 902 20-F filers).
+- Delisted operating companies with recovered prices, 2016-2026: 2,519 of 2,624 (96.0%), by year 93-98% (`delisting_coverage` table).
+- Prices: 22.9 million raw bars, 11,349 securities (10,643 equity, 354 funds, 352 notes), 10,243 companies with equity, 16.4 million daily total returns.
+- Universe size: 4,611 (June 2016) to 5,392 (June 2023) companies a day, 5,074 on 7 December 2026; without market capitalization on 1 June 2023: 257.
 - Baseline range coverage 2017-2026 on days without Events: 79.9% (80% range) and 94.9% (95% range), one and five days.
 - Development sample annual reports 2020-2023: 190; sectioned at item headings: 166 of 178 10-Ks, 4 of 8 20-Fs.
 - Passages in kept sections: 137,623 (70 million characters); selected by the lexical filter: 21,649 (15.7%, 25.1% of characters) in 3,657 extraction windows; cross-mention recall proxy 89.6%.

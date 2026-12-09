@@ -92,7 +92,7 @@ All data is free ([ADR-0003](adr/0003-data-sources.md)).
 | SEC EDGAR | 10-K, 20-F, 40-F, 8-K, 6-K and exhibits, including Exhibit 21; acceptance timestamps; company names with former names; Form 25 delisting notices; Form F-6 depositary registrations | Filings accepted from 2015; F-6 of any date | Events, Links, Shock cards, entity master, listing end dates, depositary ratios |
 | SEC Financial Statement Data Sets | Each XBRL filing's SIC code as of its filing date, filer status and countries | Filings accepted from 2015 | Industry history, Universe exclusions |
 | SEC XBRL data | Quarterly revenue and EPS; cover-page shares outstanding, trading symbols and exchanges; concentration facts with named members | 2009 onward | Surprise measures, market capitalization, ticker history, H1 fundamentals, figure checks, an external check of Supply links |
-| Alpaca Basic (free) | Consolidated raw daily bars, including stocks later delisted, and corporate actions (splits, dividends, spin-offs, mergers, renames); SPY | 2016 onward | Returns, Universe filters, market capitalization with XBRL shares |
+| Alpaca Basic (free) | Consolidated raw daily bars, including stocks later delisted, and corporate actions (splits, dividends, spin-offs, mergers, renames); SPY; the asset list with each security's name | 2016 onward; names current | Returns, Universe filters, market capitalization with XBRL shares, telling funds and notes from shares |
 | Kenneth French data library | Daily Fama-French five factors and momentum | Full period | Drift abnormal returns |
 | FRED | VIX and rates | Full period | Regime conditioning |
 | Alpaca Basic, Context feeds | Benzinga news headlines; indicative option quotes | Headlines from 2015, options from February 2024 | Headlines and Implied moves in the app; the news-day robustness run |
@@ -108,6 +108,7 @@ Context feeds never feed a model; headlines only remove Targets with their own n
 - Blank-check companies (SIC 6770), funds, ETFs, closed-end funds and over-the-counter stocks are excluded.
 - A company is listed only while it files with the SEC: a security still trading more than 400 days after its company's last filing carries a reused ticker and leaves the Universe.
 - Listing periods come from a point-in-time ticker map built from XBRL cover-page symbols, archived SEC ticker files and SEC's current ticker list, with end dates from Form 25 notices, joined to Alpaca bars by symbol and date.
+- A security that a company's symbols find but that is a fund or exchange-traded or listed notes belongs to no company: notes by the company's cover-page titles, and a security still trading also by its name in Alpaca's asset list or its symbol in SEC's fund ticker file.
 - Subsidiaries are merged into their listed parent.
 - Market capitalization multiplies the latest share count known before the session by the price per ordinary share; a depositary share's ratio comes from its cover-page title when stated, else from its program's Form F-6 registrations, and a foreign issuer without a program lists its ordinary shares.
 - A Target qualifies for an Event if its price was at least $5 at the close before Day 0 and it traded on Day 0.

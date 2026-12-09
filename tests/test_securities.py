@@ -4,6 +4,8 @@ import polars as pl
 
 from disprop.steps.securities import (
     match_queries,
+    notes_symbols,
+    security_kinds,
     series_keys,
     symbol_intervals,
     trading_segments,
@@ -182,3 +184,85 @@ def test_symbol_intervals_follow_renames_between_and_around_anchors() -> None:
     assert rows["alterity"] == [("PRAN", day(1), day(20)), ("ATHE", day(20), None)]
     # Without a rename on record, symbols follow the order in which they were first seen.
     assert rows["beta"] == [("OLD", day(1), day(250)), ("NEW", day(250), None)]
+
+
+def cover_page(cik: int, symbol: str, title: str | None) -> dict[str, object]:
+    return {"cik": cik, "trading_symbol": symbol, "security_title": title}
+
+
+def test_notes_symbols_are_titled_only_as_notes_by_their_company() -> None:
+    cover_pages = pl.DataFrame(
+        [
+            # Microsoft lists its notes under its share symbol.
+            cover_page(1, "MSFT", "Common stock, $0.00000625 par value per share"),
+            cover_page(1, "MSFT", "2.125% Notes due 2021"),
+            cover_page(2, "BMO", "Common Shares"),
+            cover_page(2, "FNGU", "MicroSectors FANG+ 3X Leveraged ETNs"),
+            cover_page(3, "CTBB", "6.5% Notes Due 2056"),
+            cover_page(3, "CTBB", None),
+        ]
+    )
+    notes = notes_symbols(cover_pages)
+    assert sorted(notes.rows()) == [(2, "FNGU"), (3, "CTBB")]
+
+
+def test_security_kinds_find_notes_through_renames_and_funds_still_trading() -> None:
+    owners = pl.DataFrame(
+        {
+            "cik": [2, 2, 1, 4, 5, 6, 7, 8, 9],
+            "symbol": ["FNGU", "FNGB", "MSFT", "MGC", "OLD", "IA", "UNOV", "GPJA", "SPCX"],
+            "security": ["fngu", "fngb", "msft", "etf", "old", "ia", "unov", "gpja", "spcx"],
+        }
+    )
+    intervals = pl.DataFrame(
+        [
+            # The old notes were renamed FNGA, and a new note took FNGU from FNGB.
+            ("fngu", "FNGU", day(50)),
+            ("fngu", "FNGA", None),
+            ("fngb", "FNGB", day(60)),
+            ("fngb", "FNGU", None),
+            ("msft", "MSFT", None),
+            ("etf", "MGC", None),
+            ("old", "OLD", None),
+            ("ia", "IA", None),
+            ("unov", "UNOV", None),
+            ("gpja", "GPJA", None),
+            ("spcx", "SPCX", None),
+        ],
+        schema={"security": pl.String, "symbol": pl.String, "valid_to": pl.Date},
+        orient="row",
+    )
+    segments = pl.DataFrame(
+        {
+            "security": ["fngu", "fngb", "msft", "etf", "old", "ia", "unov", "gpja", "spcx"],
+            # The old company's history ended long before a fund took its symbol.
+            "last_ordinal": [100, 100, 100, 98, 10, 100, 100, 100, 100],
+        }
+    )
+    notes = pl.DataFrame({"cik": [2], "symbol": ["FNGU"]})
+    names = pl.DataFrame(
+        {
+            "symbol": ["MSFT", "MGC", "UNOV", "GPJA", "SPCX"],
+            "name": [
+                "Microsoft Corporation Common Stock",
+                "Vanguard Morningstar Mega Cap ETF",
+                "Innovator U.S. Equity Ultra Buffer ETF - November",
+                "Georgia Power Company Series 2017A 5.00 Percent Junior Subordinated Notes",
+                # The fund file still lists a closed fund's symbol that a new company took.
+                "Space Exploration Technologies Corp. Class A Common Stock",
+            ],
+        }
+    )
+    # IA is in the fund file too, but a company lists it, so the caller leaves it out.
+    kinds = security_kinds(owners, intervals, segments, notes, {"MGC", "OLD", "SPCX"}, names)
+    assert dict(kinds.rows()) == {
+        "fngu": "notes",
+        "fngb": "notes",
+        "msft": "equity",
+        "etf": "fund",
+        "old": "equity",
+        "ia": "equity",
+        "unov": "fund",
+        "gpja": "notes",
+        "spcx": "equity",
+    }

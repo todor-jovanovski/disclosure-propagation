@@ -15,8 +15,14 @@ from zoneinfo import ZoneInfo
 import polars as pl
 
 from disprop import checks
-from disprop.pipeline import Context, Step
-from disprop.sources.alpaca import CORPORATE_ACTIONS_SCHEMA, DAILY_BARS_SCHEMA, AlpacaClient
+from disprop.pipeline import Context, Step, today
+from disprop.sources.alpaca import (
+    ASSETS_SCHEMA,
+    CORPORATE_ACTIONS_SCHEMA,
+    DAILY_BARS_SCHEMA,
+    AlpacaClient,
+)
+from disprop.steps.listings import normalize_symbol
 
 log = logging.getLogger(__name__)
 
@@ -27,6 +33,8 @@ FETCH_WORKERS = 4
 EASTERN = ZoneInfo("America/New_York")
 
 DAILY_BARS_TABLE_SCHEMA: dict[str, pl.DataType] = {"asof": pl.Date(), **DAILY_BARS_SCHEMA}
+# Alpaca's asset list on the day it was fetched, with symbols written as the ticker map writes them.
+ALPACA_ASSETS_SCHEMA: dict[str, pl.DataType] = {"snapshot": pl.Date(), **ASSETS_SCHEMA}
 
 
 def alpaca_client(context: Context) -> AlpacaClient:
@@ -97,6 +105,19 @@ def _corporate_actions(context: Context, partition: str) -> pl.DataFrame:
     return actions.unique("id", keep="first").sort("effective_date", "kind", "symbol", "id")
 
 
+def _alpaca_assets(context: Context, partition: str) -> pl.DataFrame:
+    return (
+        alpaca_client(context)
+        .assets()
+        .with_columns(
+            pl.lit(date.fromisoformat(partition)).alias("snapshot"),
+            pl.col("symbol").map_elements(normalize_symbol, return_dtype=pl.String),
+        )
+        .select(ALPACA_ASSETS_SCHEMA.keys())
+        .sort("symbol", "status", "id")
+    )
+
+
 DAILY_BARS = Step(
     name="daily_bars",
     version="1",
@@ -125,4 +146,17 @@ CORPORATE_ACTIONS = Step(
     ),
 )
 
-STEPS = (DAILY_BARS, CORPORATE_ACTIONS)
+ALPACA_ASSETS = Step(
+    name="alpaca_assets",
+    version="1",
+    compute=_alpaca_assets,
+    partitions=today,
+    volatile=True,
+    checks=(
+        checks.schema(ALPACA_ASSETS_SCHEMA),
+        checks.not_null("snapshot", "id", "symbol", "status"),
+        checks.unique("id"),
+    ),
+)
+
+STEPS = (DAILY_BARS, CORPORATE_ACTIONS, ALPACA_ASSETS)

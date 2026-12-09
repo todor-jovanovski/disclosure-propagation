@@ -1,9 +1,10 @@
 """The Universe: the Listed firms eligible as Sources and Targets on each session (spec 3.2).
 
-Each security's trading is attributed, session by session, to one company: the CIK with the most
-recent evidence of holding its ticker (a maintained ticker-file sighting or the current list, then a
-cover page) or, for the successor in a holding-company reorganization, its first filing. A security
-can be found by several CIKs: a parent and a subsidiary filing one annual report, or the old and new
+Each equity security's trading is attributed, session by session, to one company: the CIK with the
+most recent evidence of holding its ticker (a maintained ticker-file sighting or the current list,
+then a cover page) or, for the successor in a holding-company reorganization, its first filing.
+Funds and notes that a company's symbols found belong to no company. A security can be found by
+several CIKs: a parent and a subsidiary filing one annual report, or the old and new
 registrant of a reorganization. A company's primary class is the security it holds with the highest
 trailing dollar volume. A company is in the Universe on a session when its primary class traded and,
 as of that session, it has a SIC code that is not a blank check (6770), a commodity pool (6221) or a
@@ -395,7 +396,18 @@ def _universe(context: Context, _: str) -> pl.DataFrame:
     filings = context.tables.read("filings").select("cik", "accession", "accepted_at")
     first_filings = filings.group_by("cik").agg(pl.col("accepted_at").min().alias("first_filed"))
     cover_pages = context.tables.read("cover_pages")
-    owners = context.tables.read("security_owners").filter(pl.col("status") == "matched")
+    # Funds and notes found by a company's symbols are not its shares.
+    equity = (
+        context.tables.read("securities")
+        .filter(pl.col("kind") == "equity")
+        .select("security")
+        .unique()
+    )
+    owners = (
+        context.tables.read("security_owners")
+        .filter(pl.col("status") == "matched")
+        .join(equity, on="security")
+    )
     evidence = evidence_dates(
         owners, cover_pages, context.tables.read("archived_tickers"), current, first_filings
     )
@@ -426,12 +438,13 @@ def _universe(context: Context, _: str) -> pl.DataFrame:
 
 UNIVERSE = Step(
     name="universe",
-    version="4",
+    version="5",
     compute=_universe,
     partitions=lambda _: ["all"],
     inputs=(
         "daily_returns",
         "security_owners",
+        "securities",
         "cover_pages",
         "depositary_ratios",
         "archived_tickers",

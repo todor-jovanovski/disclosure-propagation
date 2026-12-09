@@ -7,6 +7,7 @@ from disprop.steps.listings import (
     ARCHIVED_TICKERS_SCHEMA,
     build_listings,
     is_common_equity,
+    is_notes_title,
     normalize_symbol,
 )
 from disprop.steps.sec import COMPANIES_SCHEMA, COVER_PAGES_SCHEMA
@@ -141,3 +142,25 @@ def test_listings_span_the_observations_of_each_common_equity_symbol() -> None:
         date(2018, 3, 1),
         "stale_ticker_file",
     )
+
+
+@pytest.mark.parametrize(
+    ("title", "expected"),
+    [
+        ("MicroSectors FANG+ 3X Leveraged ETNs", True),
+        ("Credit Suisse X-Links Crude Oil Shares Covered Call ETNs due April 24, 2037", True),
+        ("2.125% Notes due 2021", True),
+        ("Mortgage Bonds, 4.875% Series due September 2066", True),
+        ("7 5/8% Senior Debentures due 2025", True),
+        ("Common Shares, par value $0.01 per share and 8.30% Senior Notes due 2022", False),
+        ("Common Stock, $0.00001 par value per share", False),
+        (
+            "Depositary Shares, each representing a 1/1,000th interest in a share of "
+            "6.5% Preferred Stock",
+            False,
+        ),
+        ("Class A", False),
+    ],
+)
+def test_is_notes_title(title: str, expected: bool) -> None:
+    assert is_notes_title(title) is expected

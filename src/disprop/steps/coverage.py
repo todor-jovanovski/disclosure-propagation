@@ -3,9 +3,9 @@
 A company counts as delisted when a delisting notice (Form 25 or 25-NSE) is followed within
 four months by the deregistration of its securities (Form 15), so a delisted warrant or preferred
 issue of a company that stays listed does not count. Blank checks, commodity pools and funds are
-left out. A delisted company is recovered when one of its matched securities traded within 90 days
-before its notice. Cover-page tickers became mandatory only in 2019-2021, so earlier years show the
-survivorship gap of free data.
+left out. A delisted company is recovered when one of its matched equity securities traded within
+90 days before its notice. Cover-page tickers became mandatory only in 2019-2021, so earlier years
+show the survivorship gap of free data.
 """
 
 from datetime import timedelta
@@ -67,7 +67,8 @@ def delisting_coverage(
 ) -> pl.DataFrame:
     """Per year of the delisting notice: delisted companies and those with recovered prices."""
     traded_until = owners.filter(pl.col("status") == "matched").join(
-        securities.select("security", "last_session").unique(), on="security"
+        securities.filter(pl.col("kind") == "equity").select("security", "last_session").unique(),
+        on="security",
     )
     recovered = (
         delisted.join(traded_until, on="cik")
@@ -98,7 +99,7 @@ def _delisting_coverage(context: Context, _: str) -> pl.DataFrame:
 
 DELISTING_COVERAGE = Step(
     name="delisting_coverage",
-    version="1",
+    version="2",
     compute=_delisting_coverage,
     partitions=lambda _: ["all"],
     inputs=("filings", "sic_history", "security_owners", "securities"),

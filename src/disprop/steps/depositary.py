@@ -18,10 +18,10 @@ from disprop import checks
 from disprop.depositary import depositary_ratio
 from disprop.documents import decode, document_blocks
 from disprop.http import HttpError
-from disprop.pipeline import Context, Step
+from disprop.pipeline import Context, Step, latest
 from disprop.sources import edgar
 from disprop.steps.annual_reports import TEXT_EXTENSIONS
-from disprop.steps.sec import _archive, _latest
+from disprop.steps.sec import snapshot_archive
 
 log = logging.getLogger(__name__)
 
@@ -53,7 +53,7 @@ def _depositary_filings(context: Context, _: str) -> pl.DataFrame:
     rows = (
         row
         for cik, is_main, document in edgar.iter_submission_documents(
-            _archive(context, "sec_submissions"), ciks=filers
+            snapshot_archive(context, "sec_submissions"), ciks=filers
         )
         for row in edgar.depositary_rows(cik, edgar.filing_columns(document, is_main))
     )
@@ -125,7 +125,7 @@ DEPOSITARY_FILINGS = Step(
     compute=_depositary_filings,
     partitions=lambda _: ["all"],
     inputs=("sec_submissions", "filings"),
-    reads=_latest("sec_submissions"),
+    reads=latest("sec_submissions"),
     checks=(
         checks.schema(DEPOSITARY_FILINGS_SCHEMA),
         checks.not_null("cik", "accession", "form", "accepted_at"),

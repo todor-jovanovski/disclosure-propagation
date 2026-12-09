@@ -12,6 +12,7 @@ import logging
 import time
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 
 import polars as pl
 
@@ -77,6 +78,28 @@ class Context:
 
 
 Reads = Callable[[Context, str], Mapping[str, Sequence[str] | None]]
+
+
+def today(_: Context) -> list[str]:
+    """The partitions of a step that keeps a daily snapshot of an outside source: today's."""
+    return [datetime.now(UTC).date().isoformat()]
+
+
+def latest_partition(context: Context, dataset: str) -> str:
+    """The latest partition of a dataset kept as daily snapshots."""
+    snapshots = context.tables.partitions(dataset)
+    if not snapshots:
+        raise RuntimeError(f"no snapshot yet: run the {dataset} step first")
+    return snapshots[-1]
+
+
+def latest(*datasets: str) -> Reads:
+    """The `reads` of a step that uses only the latest snapshot of each of these inputs."""
+
+    def reads(context: Context, _: str) -> Mapping[str, Sequence[str] | None]:
+        return {dataset: [latest_partition(context, dataset)] for dataset in datasets}
+
+    return reads
 
 
 @dataclass(frozen=True)

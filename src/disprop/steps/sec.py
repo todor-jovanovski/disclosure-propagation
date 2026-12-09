@@ -1,7 +1,6 @@
 """Steps that turn SEC EDGAR into the filings, companies, cover-page and XBRL facts tables."""
 
 import logging
-from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime
 from functools import partial
@@ -12,7 +11,7 @@ import polars as pl
 
 from disprop import checks
 from disprop.http import HttpError
-from disprop.pipeline import Context, Step
+from disprop.pipeline import Context, Step, latest, latest_partition, today
 from disprop.sources import edgar
 from disprop.tables import rows_to_frame
 
@@ -90,10 +89,6 @@ XBRL_FACTS_SCHEMA: dict[str, pl.DataType] = {
 }
 
 
-def _today(_: Context) -> list[str]:
-    return [datetime.now(UTC).date().isoformat()]
-
-
 def _single(_: Context) -> list[str]:
     return ["all"]
 
@@ -123,25 +118,16 @@ def _bulk_download(name: str, url: str, key: str) -> Step:
         name=name,
         version="1",
         compute=partial(_download, url, key),
-        partitions=_today,
+        partitions=today,
         volatile=True,
         checks=(checks.schema(SNAPSHOT_SCHEMA),),
     )
 
 
-def _latest(snapshot_step: str):
-    def reads(context: Context, _: str) -> Mapping[str, Sequence[str] | None]:
-        snapshots = context.tables.partitions(snapshot_step)
-        if not snapshots:
-            raise RuntimeError(f"no snapshot yet: run the {snapshot_step} step first")
-        return {snapshot_step: [snapshots[-1]]}
-
-    return reads
-
-
-def _archive(context: Context, snapshot_step: str) -> Path:
-    latest = _latest(snapshot_step)(context, "")[snapshot_step]
-    row = context.tables.read(snapshot_step, latest).row(0, named=True)
+def snapshot_archive(context: Context, snapshot_step: str) -> Path:
+    """The bulk archive of a download step's latest snapshot, in the raw store."""
+    snapshot = latest_partition(context, snapshot_step)
+    row = context.tables.read(snapshot_step, [snapshot]).row(0, named=True)
     return context.raw.path(row["sha256"])
 
 
@@ -153,7 +139,7 @@ def _filings(context: Context, _: str) -> pl.DataFrame:
     rows = (
         row
         for cik, is_main, document in edgar.iter_submission_documents(
-            _archive(context, "sec_submissions")
+            snapshot_archive(context, "sec_submissions")
         )
         for row in edgar.filing_rows(cik, edgar.filing_columns(document, is_main))
     )
@@ -168,7 +154,7 @@ def _filings(context: Context, _: str) -> pl.DataFrame:
 
 def _companies(context: Context, _: str) -> pl.DataFrame:
     documents = edgar.iter_submission_documents(
-        _archive(context, "sec_submissions"), main_only=True, ciks=_filers(context)
+        snapshot_archive(context, "sec_submissions"), main_only=True, ciks=_filers(context)
     )
     rows = (edgar.company_row(cik, document) for cik, _, document in documents)
     return rows_to_frame(rows, COMPANIES_SCHEMA).sort("cik")
@@ -228,7 +214,9 @@ def _cover_pages(context: Context, partition: str) -> pl.DataFrame:
 
 
 def _xbrl_facts(context: Context, _: str) -> pl.DataFrame:
-    documents = edgar.iter_companyfacts(_archive(context, "sec_companyfacts"), _filers(context))
+    documents = edgar.iter_companyfacts(
+        snapshot_archive(context, "sec_companyfacts"), _filers(context)
+    )
     rows = (row for cik, document in documents for row in edgar.fact_rows(cik, document))
     return rows_to_frame(rows, XBRL_FACTS_SCHEMA).sort("cik", "concept", "period_end", "filed")
 
@@ -246,7 +234,7 @@ FILINGS = Step(
     compute=_filings,
     partitions=_single,
     inputs=("sec_submissions",),
-    reads=_latest("sec_submissions"),
+    reads=latest("sec_submissions"),
     checks=(
         checks.schema(FILINGS_SCHEMA),
         checks.not_null("cik", "accession", "form", "filed", "accepted_at"),
@@ -260,7 +248,7 @@ COMPANIES = Step(
     compute=_companies,
     partitions=_single,
     inputs=("sec_submissions", "filings"),
-    reads=_latest("sec_submissions"),
+    reads=latest("sec_submissions"),
     checks=(
         checks.schema(COMPANIES_SCHEMA),
         checks.not_null("cik", "name"),
@@ -286,7 +274,7 @@ XBRL_FACTS = Step(
     compute=_xbrl_facts,
     partitions=_single,
     inputs=("sec_companyfacts", "filings"),
-    reads=_latest("sec_companyfacts"),
+    reads=latest("sec_companyfacts"),
     checks=(
         checks.schema(XBRL_FACTS_SCHEMA),
         checks.not_null("cik", "concept", "unit", "period_end", "value", "accession", "filed"),

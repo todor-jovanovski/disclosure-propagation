@@ -10,12 +10,11 @@ Both are downloaded as dated snapshots, with the raw files in the raw store.
 import io
 import re
 import zipfile
-from datetime import UTC, datetime
 
 import polars as pl
 
 from disprop import checks
-from disprop.pipeline import Context, Step
+from disprop.pipeline import Context, Step, today
 
 FRENCH_URL = "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/{name}"
 FRENCH_FILES = {
@@ -102,15 +101,11 @@ def _fred_series(context: Context, partition: str) -> pl.DataFrame:
     return pl.concat(frames).cast(pl.Schema(FRED_SCHEMA)).sort("series", "date")
 
 
-def _today(_: Context) -> list[str]:
-    return [datetime.now(UTC).date().isoformat()]
-
-
 FRENCH_FACTORS = Step(
     name="french_factors",
     version="1",
     compute=_french_factors,
-    partitions=_today,
+    partitions=today,
     volatile=True,
     checks=(
         checks.schema(FACTORS_SCHEMA),
@@ -123,7 +118,7 @@ FRED_SERIES_STEP = Step(
     name="fred_series",
     version="1",
     compute=_fred_series,
-    partitions=_today,
+    partitions=today,
     volatile=True,
     checks=(
         checks.schema(FRED_SCHEMA),

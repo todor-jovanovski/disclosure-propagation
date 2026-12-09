@@ -1,4 +1,4 @@
-"""Alpaca's free market data: consolidated (SIP) daily bars and corporate actions.
+"""Alpaca's free market data: consolidated (SIP) daily bars, corporate actions and assets.
 
 Alpaca resolves a symbol to its security as of the `asof` date, so one query covers a security's
 whole history across ticker changes, labeled with the queried symbol. Bars are fetched raw, because
@@ -6,7 +6,8 @@ Alpaca applies dividend adjustments by ticker: a ticker that two securities used
 carries one security's dividends into the other's adjusted history (Cencora, queried as COR,
 inherits CoreSite's dividends). Returns are computed from raw bars and each security's own
 corporate actions instead. Without a paid plan SIP data is available up to 15 minutes ago, which
-never matters for daily bars of past sessions.
+never matters for daily bars of past sessions. The trading API's asset list names every security
+Alpaca knows, which tells an ETF or an exchange-traded note from a company's shares.
 """
 
 from collections.abc import Iterator, Mapping, Sequence
@@ -19,10 +20,16 @@ import polars as pl
 from disprop.http import HttpClient, RateLimit
 
 DATA_HOST = "data.alpaca.markets"
+# The trading API of a paper account, whose keys the free market data uses.
+TRADING_HOST = "paper-api.alpaca.markets"
 # About 180 requests a minute, under the free plan's 200, without bursts that draw 429s.
-RATE_LIMITS = {DATA_HOST: RateLimit(requests=3, per_seconds=1.0)}
+RATE_LIMITS = {
+    DATA_HOST: RateLimit(requests=3, per_seconds=1.0),
+    TRADING_HOST: RateLimit(requests=3, per_seconds=1.0),
+}
 BARS_URL = f"https://{DATA_HOST}/v2/stocks/bars"
 CORPORATE_ACTIONS_URL = f"https://{DATA_HOST}/v1/corporate-actions"
+ASSETS_URL = f"https://{TRADING_HOST}/v2/assets"
 MAX_BARS_LIMIT = 10_000
 MAX_ACTIONS_LIMIT = 1_000
 EASTERN = "America/New_York"
@@ -72,6 +79,16 @@ CORPORATE_ACTIONS_SCHEMA: dict[str, pl.DataType] = {
 }
 
 
+# Every US equity security Alpaca knows, trading (`active`) or not (`inactive`).
+ASSETS_SCHEMA: dict[str, pl.DataType] = {
+    "id": pl.String(),
+    "symbol": pl.String(),
+    "name": pl.String(),
+    "exchange": pl.String(),
+    "status": pl.String(),
+}
+
+
 class AlpacaClient:
     def __init__(self, http: HttpClient, key_id: str, secret_key: str) -> None:
         self._http = http
@@ -115,6 +132,15 @@ class AlpacaClient:
             for action in actions
         ]
         return pl.DataFrame(rows, schema=CORPORATE_ACTIONS_SCHEMA)
+
+    def assets(self) -> pl.DataFrame:
+        """Every US equity asset, active and inactive, with its name and listing exchange."""
+        params = {"status": "all", "asset_class": "us_equity"}
+        body = self._http.get(ASSETS_URL, params=params, headers=self._headers).json()
+        return pl.DataFrame(
+            [{column: asset.get(column) for column in ASSETS_SCHEMA} for asset in body],
+            schema=ASSETS_SCHEMA,
+        )
 
     def _pages(self, url: str, params: Mapping[str, str]) -> Iterator[dict[str, Any]]:
         while True:
