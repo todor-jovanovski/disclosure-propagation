@@ -27,7 +27,7 @@ Downloaded and derived data goes to `data/` (git-ignored); each step's output is
 
 ## Repository layout
 
-- `src/disprop/`: the Python package: storage, the step runner and checks (`pipeline.py`, `tables.py`, `raw.py`, `checks.py`), document text, sectioning, the passage filter and entity resolution (`documents.py`, `sectioning.py`, `passages.py`, `entities.py`, with term lists in `data/`), data source clients (`sources/`) and pipeline steps (`steps/`).
+- `src/disprop/`: the Python package: storage, the step runner and checks (`pipeline.py`, `tables.py`, `raw.py`, `checks.py`), document text, sectioning, the passage filter and entity resolution (`documents.py`, `sectioning.py`, `passages.py`, `entities.py`, with term lists in `terms/`), data source clients (`sources/`) and pipeline steps (`steps/`).
 - `tests/`: unit tests for every module.
 - `docs/`: spec, decisions, pre-registration, future work, thesis notes and course documents.
 - `apps/mobile/` and `packages/shared/`: the Expo app and its generated API client, created with the app (spec section 18, phase 4).

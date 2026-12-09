@@ -436,7 +436,7 @@ ANNUAL_REPORT_BLOCKS = Step(
 
 ANNUAL_REPORT_PASSAGES = Step(
     name="annual_report_passages",
-    # Bump when the filter or its term lists in disprop/data change.
+    # Bump when the filter or its term lists in disprop/terms change.
     version="1",
     compute=_passages,
     partitions=_report_accessions,

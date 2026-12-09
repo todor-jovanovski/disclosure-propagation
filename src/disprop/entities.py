@@ -100,8 +100,8 @@ def name_keys(name: str, *, with_acronyms: bool) -> set[str]:
 
 @cache
 def term_list(name: str) -> frozenset[str]:
-    """A list of normalized terms in `disprop/data`, one per line, with "#" comment lines."""
-    text = resources.files("disprop.data").joinpath(name).read_text()
+    """A list of normalized terms in `disprop/terms`, one per line, with "#" comment lines."""
+    text = resources.files("disprop.terms").joinpath(name).read_text()
     return frozenset(line for line in text.splitlines() if line and not line.startswith("#"))
 
 

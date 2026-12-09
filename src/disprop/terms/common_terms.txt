@@ -1,0 +1,358 @@
+# Capitalized terms common in annual reports that are not counterparties, in normalized form.
+# Derived from the development sample: names the passage filter found in at least 15 of its 190
+# annual reports that are not SEC filer names, without the organizations among them (Samsung,
+# Huawei, Airbus, Volkswagen, Denso, Bosch, Daimler, Sumitomo, Continental, Ford).
+# Also generic words that are SEC filer names too, such as "Notes", "Index" and "Internet".
+aa
+accounting standards codification
+accounting standards update
+achieving
+act
+add
+additions
+addressing
+aerospace
+aerospace and agricultural implement workers of america
+age
+alliance
+android
+antidilutive
+apac
+appendix
+april
+arms regulations
+artificial intelligence
+as of december
+asc
+asc topic
+asic
+asics
+asu
+at december
+auditing
+august
+austin
+bank of new york mellon trust
+basic
+beijing
+bis
+black
+black scholes
+bluetooth
+board
+board of directors
+brexit
+buildings
+bureau of industry and security
+bylaws
+ca
+california consumer privacy act
+canceled
+cares act
+category
+ccpa
+ceo
+certificate of incorporation
+cfo
+chair
+chairman
+chapter
+chf
+chief executive officer
+chief financial officer
+chief human resources officer
+chief operating decision maker
+chief operating officer
+cms
+co
+code
+codm
+commission
+committee of sponsoring organizations
+company
+company s board of directors
+company the
+complying
+congress
+consent of independent registered public accounting firm
+consolidated balance sheets
+construction
+contents
+contents index
+controller
+coo
+copies
+coronavirus aid
+corporation
+coso
+costa rica
+court of chancery
+cpus
+csa
+curtailment
+curtailments
+cuts and jobs act
+czech republic
+december
+delaware court of chancery
+deloitte and touche
+democratic republic of congo
+denominator
+department of justice
+description
+director
+district of columbia
+district of delaware
+district of new jersey
+division
+dodd frank wall street reform and consumer protection act
+doj
+emea
+employee retirement income security act
+employer
+entity list
+ergs
+ernst and young
+esg
+ethernet
+eu
+euro
+european commission
+european union
+european union s general data protection regulation
+euros
+exact
+examples
+exchange act
+excludes
+executive vice president
+exercisable
+exhibit
+facilitation
+fasb
+fcpa
+fda
+february
+federal trade commission
+financial accounting standards board
+financial statements and supplementary data
+finished
+fitch
+fitch ratings
+foreign corrupt practices act
+forfeited
+form
+ftc
+furniture
+gaap
+gan
+gdpr
+gpus
+guarantors
+health insurance portability and accountability act
+hispanic
+holdings
+hpc
+ice
+ics
+idp
+imea
+imputed
+inc
+indenture
+index
+inflation reduction act
+inline xbrl
+inline xbrl instance document
+integrated framework
+interactive data file
+internal revenue code
+internet
+internet of things
+intersegment
+intrinsic
+investor relations
+iot
+itc
+item
+item 1a
+january
+jpmorgan chase bank
+jr
+july
+june
+land
+lapse
+latino
+leasehold
+libor
+lidar
+limited
+logic
+london
+london interbank offered rate
+ltd
+mac
+machinery
+march
+medicaid
+medicare
+medicare and medicaid
+medicare part d
+merger
+middle east and africa
+monte carlo
+moody
+moody s investors service
+morocco
+municipal
+nasdaq
+nasdaq global select market
+nasdaq stock market
+national association
+national highway traffic safety administration
+new york stock exchange
+nhtsa
+ninth circuit
+noncurrent
+none
+north america
+north american
+northern district of california
+note
+notes
+november
+numerator
+nyse
+october
+odms
+oecd
+oems
+office of inspector general
+officer
+on february
+on november
+organisation for economic co operation and development
+overview
+pcs
+people
+people s republic of china
+plc
+poor
+preferred
+prepaid
+president
+president and chief executive officer
+pricewaterhousecoopers
+private securities litigation reform act
+prsus
+psus
+public company accounting oversight board
+puerto rico
+reclassification
+refer
+related stockholder matters and issuer purchases of equity securities
+renewable energy
+retained
+risk factor
+rsas
+rsus
+rule
+rule 10b5 1
+rule 13a 15
+s and p
+saas
+san jose
+sarbanes oxley act
+sars
+saudi
+sec
+sec the
+sec the sec
+section
+sections
+secured overnight financing rate
+securities act
+securities and exchange commission
+securities exchange act
+senior vice president
+senior vice president and chief financial officer
+september
+shanghai
+shipping
+signature
+signatures
+silicon valley
+simplifying the accounting for income taxes
+slovenia
+soc
+socs
+sofr
+south america
+southern district of new york
+spes
+ssds
+standard and poor
+state of new york
+stem
+subtopic
+subtotal
+superfund
+supplemental
+supplementary data
+supreme court
+suvs
+tax act
+tax cuts and jobs act
+tier
+title
+topic
+total
+treadway commission
+treasury
+trustee
+tsr
+uaw
+unallocated
+unamortized
+unanticipated
+united automobile
+united states and canada
+united states and china
+united states and europe
+united states as
+united states court of appeals
+united states district court
+united states in
+united states of america
+united states of america also
+united states our
+united states securities and exchange commission
+united states the
+united states we
+unrealized
+unremitted
+us court of appeals
+us department
+us department of commerce
+us department of justice
+us district court
+us federal trade commission
+us food and drug administration
+us foreign corrupt practices act
+us securities and exchange commission
+us tax cuts and jobs act
+v2x
+vice president
+vice president and chief financial officer
+vice president and general manager
+vies
+wells fargo bank
+wi fi
+xbrl instance document
+xbrl taxonomy extension calculation linkbase document
+xbrl taxonomy extension definition linkbase document
+xbrl taxonomy extension label linkbase document
+xbrl taxonomy extension presentation linkbase document
+xbrl taxonomy extension schema document
+yes

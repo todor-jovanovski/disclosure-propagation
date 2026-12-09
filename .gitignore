@@ -9,7 +9,7 @@
 
 # Downloaded and derived data never goes into git.
 # Data licenses are personal-use and forbid redistribution.
-data/
+/data/
 !.env.example
 
 # Python
