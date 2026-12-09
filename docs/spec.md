@@ -239,7 +239,7 @@ These rules seed the annotation guide.
 
 | Baseline | Construction, as of each date |
 |---|---|
-| Industry | Same SIC three-digit code as of each date, from each filer's latest XBRL filing (Financial Statement Data Sets); four-digit as robustness |
+| Industry | Same SIC three-digit code as of each date, from each filer's latest XBRL filing (Financial Statement Data Sets); four-digit as robustness; read from the Universe's code per session, so it needs no table of its own |
 | Product similarity | Replication of Hoberg and Phillips TNIC: cosine similarity of product vocabulary in 10-K business descriptions, calibrated to SIC three-digit granularity and lagged to filing dates |
 | Return correlation | Each firm's top 10 and top 20 partners by trailing 252-day return correlation as of Day −21 |
 
@@ -311,6 +311,7 @@ Destocking by the Source's customers is typed as Demand down from the Source's p
 
 - 6-K filings that pass the keyword filter are classified by the Research model as earnings releases or not, validated on the Gold set.
 - Item 5.02 filings are classified by the Research model as a CEO or CFO change or not, validated on the Gold set.
+- Each decision quotes the sentence it rests on, and a positive decision counts only when its quote is found in the text the model read: the start of each document, an 8-K's from its first item.
 
 ## 7. Sign matrix
 
