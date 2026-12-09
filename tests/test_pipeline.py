@@ -141,3 +141,24 @@ def test_fetch_keeps_documents_and_remembers_missing_ones(tmp_path: Path) -> Non
     assert context.fetch(source="sec", key="g", url="https://x/gone") is None
     assert context.fetch(source="sec", key="g", url="https://x/gone") is None
     assert requests == ["/a", "/gone"]
+
+
+def test_changed_parameters_make_partitions_stale(tmp_path: Path) -> None:
+    context = make_context(tmp_path)
+    model = {"name": "gpt-oss-20b"}
+    calls: list[str] = []
+    step = Step(
+        "extract",
+        "1",
+        counting(lambda _: pl.DataFrame({"x": [1]}), calls),
+        lambda _: ["p"],
+        parameters=lambda _: dict(model),
+    )
+    runner = Runner(Registry([step]), context)
+
+    runner.run("extract")
+    runner.run("extract")
+    model["name"] = "gemma-3"
+    runner.run("extract")
+
+    assert calls == ["p", "p"]

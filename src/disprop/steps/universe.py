@@ -14,9 +14,13 @@ page's, then the balance sheet's, then the weighted average for earnings per sha
 price per ordinary share among the company's traded classes. That values a company with several
 classes, whose share count is often a total in units of its most valuable class (Berkshire's in
 Class A shares), and an ADS, whose price covers several ordinary shares, at the right scale.
+
+Ordinary shares per traded share come from the cover page's title when it states a ratio, else
+from the company's depositary program (Form F-6) known by then. A company without a program trades
+its ordinary shares, unless its title calls the security a depositary share, which leaves the
+ratio unknown.
 """
 
-import re
 from datetime import UTC, date, datetime, time
 
 import polars as pl
@@ -218,30 +222,39 @@ def as_of(
     )
 
 
-def _ratio_or_nan(title: str, form: str) -> float:
+_DEPOSITARY_TITLE = r"(?i)depositary|\bADSs?\b|\bADRs?\b"
+
+
+def _stated_ratio(title: str) -> float:
+    """The ratio a cover-page title states, or NaN when it states none."""
     ratio = ordinary_shares_per_ads(title)
-    if ratio is not None:
-        return ratio
-    # A 20-F filer's listed security can be an ADS whatever its title says: TSMC tags TSM as
-    # "Common Shares", while each of its ADSs represents five. Without a stated ratio it is unknown.
-    if form.startswith("20-F") or re.search(r"depositary|\bADSs?\b|\bADRs?\b", title, re.I):
-        return float("nan")
-    return 1.0
+    return float("nan") if ratio is None else ratio
 
 
 def ads_ratio_history(cover_pages: pl.DataFrame) -> pl.DataFrame:
-    """Ordinary shares per traded share by company and symbol, from each cover page's title.
+    """Each cover page's title by company and symbol: its stated ratio and whether it names ADSs.
 
-    A stated depositary ratio gives that ratio; an ordinary title on a 10-K or 40-F gives 1;
-    anything else, including any 20-F title without a ratio, gives NaN for unknown.
+    The ratio is NaN where the title states none, which a depositary program may then supply.
     """
     return cover_pages.filter(pl.col("security_title").is_not_null()).select(
         "cik",
         pl.col("trading_symbol").map_elements(normalize_symbol, pl.String).alias("symbol"),
         pl.col("accepted_at").alias("known_at"),
-        pl.struct("security_title", "form")
-        .map_elements(lambda row: _ratio_or_nan(row["security_title"], row["form"]), pl.Float64)
-        .alias("ads_ratio"),
+        pl.col("security_title").map_elements(_stated_ratio, pl.Float64).alias("ads_ratio"),
+        pl.col("security_title").str.contains(_DEPOSITARY_TITLE).alias("depositary_title"),
+    )
+
+
+def program_history(depositary_ratios: pl.DataFrame) -> pl.DataFrame:
+    """Each company's depositary ratio from its F-6 filings; NaN where one states none readably.
+
+    A filing without a readable ratio still shows that a program exists, so it leaves the ratio
+    unknown rather than falling back to one ordinary share.
+    """
+    return depositary_ratios.select(
+        "cik",
+        pl.col("accepted_at").alias("known_at"),
+        pl.col("ratio").fill_null(float("nan")).alias("program_ratio"),
     )
 
 
@@ -283,28 +296,37 @@ def build_universe(
     sic_history: pl.DataFrame,
     shares: pl.DataFrame,
     ads_ratios: pl.DataFrame,
+    programs: pl.DataFrame,
     investment_companies: set[int],
 ) -> pl.DataFrame:
     """One row per company and session for its primary class, with membership and size.
 
     `traded` holds every traded session of every security (security, session, symbol, close,
     volume, ret); `owned` the company of each security's session (security, session, cik);
-    `shares` dated share counts (cik, known_at, shares); `ads_ratios` dated ordinary shares per
-    traded share (cik, symbol, known_at, ads_ratio).
+    `shares` dated share counts (cik, known_at, shares); `ads_ratios` dated cover-page titles
+    (cik, symbol, known_at, ads_ratio, depositary_title); `programs` dated depositary ratios
+    (cik, known_at, program_ratio).
     """
-    holdings = as_of(
+    titled = as_of(
         traded.join(owned, on=["security", "session"]),
         ads_ratios,
         on="known_at",
         by=["cik", "symbol"],
-        value_columns=["ads_ratio"],
+        value_columns=["ads_ratio", "depositary_title"],
+    )
+    stated = pl.col("ads_ratio").is_not_null() & pl.col("ads_ratio").is_not_nan()
+    has_program = pl.col("program_ratio").is_not_null()
+    holdings = as_of(
+        titled, programs, on="known_at", by="cik", value_columns=["program_ratio"]
     ).with_columns(
-        # No title history means an ordinary share; a depositary title without a ratio, unknown.
-        pl.when(pl.col("ads_ratio").is_null())
-        .then(1.0)
-        .when(pl.col("ads_ratio").is_nan())
+        pl.when(stated)
+        .then(pl.col("ads_ratio"))
+        .when(has_program & pl.col("program_ratio").is_not_nan())
+        .then(pl.col("program_ratio"))
+        # A program whose ratio cannot be read, or a depositary title without one: unknown.
+        .when(has_program | pl.col("depositary_title").fill_null(False))
         .then(None)
-        .otherwise(pl.col("ads_ratio"))
+        .otherwise(1.0)
         .alias("ads_ratio")
     )
     per_share = holdings.group_by("cik", "session").agg(
@@ -381,19 +403,21 @@ def _universe(context: Context, _: str) -> pl.DataFrame:
         context.tables.read("sic_history").select("cik", "known_at", "sic"),
         share_history(context.tables.read("xbrl_facts"), filings),
         ads_ratio_history(cover_pages),
+        program_history(context.tables.read("depositary_ratios")),
         investment,
     )
 
 
 UNIVERSE = Step(
     name="universe",
-    version="2",
+    version="3",
     compute=_universe,
     partitions=lambda _: ["all"],
     inputs=(
         "daily_returns",
         "security_owners",
         "cover_pages",
+        "depositary_ratios",
         "archived_tickers",
         "companies",
         "filings",

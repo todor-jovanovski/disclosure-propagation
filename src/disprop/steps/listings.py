@@ -63,8 +63,9 @@ _COMMON_UNITS = re.compile(r"common units", re.IGNORECASE)
 # letters used for preferred shares, warrants, units and rights mark other securities.
 _CLASS_SUFFIX = re.compile(r"^[A-Z]{1,5}\.[A-OQSTV-Z]$")
 _PLAIN = re.compile(r"^[A-Z]{1,5}$")
-# Nasdaq appends W, U or R to a company's four-letter symbol for its warrants, units and rights.
-_NASDAQ_DERIVATIVE = re.compile(r"^[A-Z]{4}[WUR]$")
+# Nasdaq appends letters to a company's symbol for its other securities: W, U and R for warrants,
+# units and rights, P, O, N and M for preferred series and Z for others (GIWWW, NFEGP).
+_DERIVATIVE_SUFFIX = re.compile(r"^[A-Z]?[WURPONMZ]$")
 
 
 def normalize_symbol(symbol: str) -> str:
@@ -75,9 +76,18 @@ def normalize_symbol(symbol: str) -> str:
 def is_common_equity(symbol: str, title: str | None, sibling_symbols: set[str]) -> bool:
     if title and _NOT_COMMON_TITLE.search(title) and not _COMMON_UNITS.search(title):
         return False
-    if _NASDAQ_DERIVATIVE.fullmatch(symbol) and symbol[:4] in sibling_symbols:
+    if is_derivative_symbol(symbol, sibling_symbols):
         return False
     return bool(_PLAIN.fullmatch(symbol) or _CLASS_SUFFIX.fullmatch(symbol))
+
+
+def is_derivative_symbol(symbol: str, sibling_symbols: set[str]) -> bool:
+    """A five-letter symbol extending another symbol of the company by a derivative suffix."""
+    return len(symbol) == 5 and any(
+        symbol.startswith(base) and _DERIVATIVE_SUFFIX.fullmatch(symbol[len(base) :])
+        for base in sibling_symbols
+        if 2 <= len(base) <= 4 and _PLAIN.fullmatch(base)
+    )
 
 
 def build_listings(
@@ -221,7 +231,7 @@ ARCHIVED_TICKERS = Step(
 
 LISTINGS = Step(
     name="listings",
-    version="2",
+    version="3",
     compute=_listings,
     partitions=lambda _: ["all"],
     inputs=("cover_pages", "archived_tickers", "companies", "sec_submissions"),

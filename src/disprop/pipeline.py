@@ -92,6 +92,9 @@ class Step:
     reads: Reads | None = None
     checks: tuple[Check, ...] = ()
     volatile: bool = False
+    # Configuration that changes the output without changing the inputs, such as the language
+    # model and prompt version, so that changing it makes the partitions stale.
+    parameters: Callable[[Context], Mapping[str, object]] | None = None
 
 
 class Registry:
@@ -184,6 +187,8 @@ class Runner:
             payload["inputs"] = {
                 name: self.context.tables.digest(name, reads.get(name)) for name in step.inputs
             }
+        if step.parameters is not None:
+            payload["parameters"] = step.parameters(self.context)
         encoded = json.dumps(payload, sort_keys=True).encode()
         return hashlib.sha256(encoded).hexdigest()
 

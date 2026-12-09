@@ -133,6 +133,10 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   Point-in-time candidates behave as intended: "Cencora" has no candidate in 2022 and resolves exactly from August 2023, "AmerisourceBergen" resolves exactly before the rename and as an alias after it, "Facebook" in 2022 resolves to Meta as a former name, and "Xilinx" in 2023 offers both Xilinx and AMD, whose subsidiary list names it after the acquisition.
   Two-letter acronyms are ambiguous ("GM" matches General Mills and Globus Medical as well as General Motors), so the Research model must choose with the passage in view.
   Of 32,760 distinct names in selected passages, 14% have an exact or alias candidate and 14% only a fuzzy one; the rest are products, places and External entities such as Samsung, Foxconn and Airbus, which file nothing with the SEC.
+- 2026-12-09: The extraction task (version 1) reads windows of up to eight consecutive candidate passages and 6,000 characters, so its instructions are sent once per window: the 23,681 selected passages of the sample make about 3,300 calls.
+  A Link record names its passage, the counterparty as written, its role toward the filer (customer, supplier, competitor) and the attributes of spec 5.1; Unnamed dependencies come out of the same call.
+  A record counts only when its quote (at least 12 characters) and the counterparty's name appear in the passage after normalizing whitespace, quote marks and dashes, which drops paraphrased quotes and names the model expands ("Taiwan Semiconductor" for "TSMC").
+  Lenders, auditors, underwriters, regulators, acquirers and joint venture partners are excluded in the instructions, because spec 2.2 rules those links out and language models over-extract them.
 
 ## 5. Typing disclosure content (RQ2)
 
@@ -150,9 +154,17 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
 - 2026-12-08: Adaptive conformal inference uses the dynamically tuned form of Gibbs and Candès (2024): experts with step sizes 0.001 to 0.128 run in parallel and are weighted by their recent pinball loss, with the paper's settings for intervals of 500 forecasts.
   The first spec fixed one step size on the development sample before the freeze, which would have required joining outcomes to Events before the Pre-registration tag.
   Decaying step sizes (Angelopoulos, Barber and Bates 2024) were rejected because they settle on a stable distribution and react slowly to regime shifts.
+- 2026-12-09: Baseline range half-life: the QLIKE loss of next-day variance forecasts (Patton 2011) on the development sample's days without Events, 2021-2023, is lowest at 20 sessions (-6.678), against -6.665 at 10, -6.677 at 30, -6.655 at 60 and -6.617 at 120; the curve is flat between 15 and 30.
+  The volatility starts from the adjusted exponential average, so a stock's first estimates average the returns it has, and needs 60 returns.
+- 2026-12-09: Baseline ranges over 2017-2026 for the whole Universe (12.0 million company-days without Events in the window): the 80% one-day range covers 79.9% and the 95% range 94.9%, and the five-day ranges 79.9% and 94.9%.
+  By year the 80% one-day coverage stays between 78.2% (2021) and 81.9% (2019), 80.5% in 2020 and 79.4% in 2022, and by size tercile between 79.8% and 80.2%, because each month's multipliers come from the previous 12 months per size tercile.
+  The multipliers average 1.09 (80%) and 1.96 (95%) times the horizon's volatility: below the normal 1.28 and close to the normal 1.96, the fat-tailed shape of daily returns, which a normal model would have missed in both directions.
+  The whole computation over 15.6 million company-days takes 11 seconds.
 
 ## 8. Lookahead and robustness
 
+- 2026-12-09: Deviation record: an exploratory check of Baseline range coverage also printed the coverage on windows that contain the company's own Events (65.8% for the 80% one-day range, 82.7% for the 95% range), which is an aggregate of Source reaction magnitudes before the Pre-registration tag.
+  It joins no content, Link or Target information, it was not used for any decision, and the code that produced it was not kept; the Pre-registration should mention it.
 - 2026-12-05: gpt-oss-20b and gpt-oss-120b have a June 2024 training cutoff and Gemma 3 an August 2024 cutoff, so the Final holdout starts in November 2024 and holds about two years of lookahead-free Events by the end of 2026.
 
 ## 9. The system

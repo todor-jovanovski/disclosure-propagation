@@ -89,7 +89,7 @@ All data is free ([ADR-0003](adr/0003-data-sources.md)).
 
 | Source | Content used | Coverage | Purpose |
 |---|---|---|---|
-| SEC EDGAR | 10-K, 20-F, 40-F, 8-K, 6-K and exhibits, including Exhibit 21; acceptance timestamps; company names with former names; Form 25 delisting notices | Filings accepted from 2015 | Events, Links, Shock cards, entity master, listing end dates |
+| SEC EDGAR | 10-K, 20-F, 40-F, 8-K, 6-K and exhibits, including Exhibit 21; acceptance timestamps; company names with former names; Form 25 delisting notices; Form F-6 depositary registrations | Filings accepted from 2015; F-6 of any date | Events, Links, Shock cards, entity master, listing end dates, depositary ratios |
 | SEC Financial Statement Data Sets | Each XBRL filing's SIC code as of its filing date, filer status and countries | Filings accepted from 2015 | Industry history, Universe exclusions |
 | SEC XBRL data | Quarterly revenue and EPS; cover-page shares outstanding, trading symbols and exchanges; concentration facts with named members | 2009 onward | Surprise measures, market capitalization, ticker history, H1 fundamentals, figure checks, an external check of Supply links |
 | Alpaca Basic (free) | Consolidated raw daily bars, including stocks later delisted, and corporate actions (splits, dividends, spin-offs, mergers, renames); SPY | 2016 onward | Returns, Universe filters, market capitalization with XBRL shares |
@@ -108,6 +108,7 @@ Context feeds never feed a model; headlines only remove Targets with their own n
 - Blank-check companies (SIC 6770), funds, ETFs, closed-end funds and over-the-counter stocks are excluded.
 - Listing periods come from a point-in-time ticker map built from XBRL cover-page symbols, archived SEC ticker files and SEC's current ticker list, with end dates from Form 25 notices, joined to Alpaca bars by symbol and date.
 - Subsidiaries are merged into their listed parent.
+- Market capitalization multiplies the latest share count known before the session by the price per ordinary share; a depositary share's ratio comes from its cover-page title when stated, else from its program's Form F-6 registrations, and a foreign issuer without a program lists its ordinary shares.
 - A Target qualifies for an Event if its price was at least $5 at the close before Day 0 and it traded on Day 0.
 - A Target with its own Event inside the window is excluded from Transfer estimation and kept with a flag.
 - A Target that delists inside a Drift horizon receives its final return; performance-related delistings without one receive an exchange-specific replacement return estimated from the sample's own performance delistings with known final prices, following Shumway (1997).
@@ -429,7 +430,7 @@ Quantiles at 5, 10, 25, 50, 75, 90 and 95% of the outcome predicted at each Pred
 - Adaptive conformal inference updates the miscoverage level online through each walk-forward year in its dynamically tuned form (Gibbs and Candès 2024), which weights a grid of step sizes by their recent loss, so no step size is fixed in advance (section 21).
 - The product shows the Expected impact with 80% Impact ranges and 95% stress ranges.
 - Research reports coverage at 50, 80, 90 and 95% per group, interval width, the interval score and pinball loss.
-- Baseline ranges for each holding and the portfolio over the next 1 and 5 trading days come from an exponentially weighted volatility model, conformally calibrated on days without Events.
+- Baseline ranges for each holding and the portfolio over the next 1 and 5 trading days come from an exponentially weighted volatility model, conformally calibrated on days without Events: the multiplier of the horizon's volatility is the conformal quantile of standardized absolute returns resolved in the 12 months before each month, per size tercile.
 - Portfolio Impact ranges add a joint bootstrap of whole-Event residual vectors across Targets, drawn from historical Events of the same class, Source size tercile and regime.
 - The Network event calendar sums Pre-event forecasts over the coming five trading days on top of the Baseline range and resamples whole Day 0 dates' residual matrices to keep same-day correlation.
 - Portfolio coverage is evaluated on random, sector-concentrated and index-like synthetic portfolios.
@@ -586,5 +587,5 @@ Notes for writing accumulate in [docs/thesis/notes.md](thesis/notes.md).
 | Equivalence margin | One tenth of the mean absolute estimate across predicted-nonzero cells of the same role |
 | Conformal calibration window | The most recent 12 months of resolved forecasts in the training period |
 | Adaptive conformal step sizes | The grid 0.001, 0.002, 0.004, ..., 0.128, with weights and mixing set for intervals of 500 forecasts per Calibration group, as in Gibbs and Candès (2024) |
-| Baseline range volatility half-life | Fixed on the development sample before the freeze |
+| Baseline range volatility half-life | 20 sessions: the lowest QLIKE loss of next-day variance forecasts among 10 to 120 sessions on the development sample's days without Events, 2021-2023 |
 | Notification defaults (product only) | Holding Expected impact of at least 1% or 80% range width of at least 4%; portfolio Expected impact of at least 0.25% |

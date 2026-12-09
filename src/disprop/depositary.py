@@ -83,6 +83,49 @@ def _number(text: str) -> float | None:
     return None
 
 
+# A depositary agreement's statement of its ratio: "each American Depositary Share representing
+# four (4) ordinary shares", "(Each American Depositary Share represents one deposited Share)",
+# "Each ADS represents two (2) Shares". The count must be a number and be followed by shares, so
+# "a specified number of shares" and "an integral number of Deposited Securities" do not count.
+_COUNT = (
+    r"(?:\d[\d,]*(?:\.\d+)?|\d+/\d+|"
+    r"(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|"
+    r"forty|fifty|sixty|hundred)(?:[- ](?:half|third|fourth|quarter|fifth|tenth|hundred)s?)?)"
+)
+_STATEMENT = re.compile(
+    r"(?:(?:each|one)\s+(?:american\s+depositary\s+share|depositary\s+share|ADS)|"
+    r"(?:american\s+depositary\s+shares|ADSs)\s*(?:\([^)]{0,40}\))?,?\s+each)\s+"
+    rf"represent(?:s|ing)\s+(?P<count>{_COUNT})(?:\s*\(\s*[\d.,/]+\s*\))?(?:\s+of\s+(?:one|an?))?"
+    r"(?:\s+[\w-]+){0,4}?\s+shares?\b",
+    re.IGNORECASE,
+)
+_EFFECTIVE = re.compile(r"\beffective\b|overstamp", re.IGNORECASE)
+
+
+def ratio_statements(text: str) -> list[tuple[float, bool]]:
+    """Ratios stated in a depositary document, each flagged when it announces a change."""
+    found = []
+    text = re.sub(r"\s+", " ", text)
+    for match in _STATEMENT.finditer(text):
+        count = _number(re.sub(r"\s+of\s+(?:one|an?)$", "", match.group("count")))
+        if count:
+            context = text[max(0, match.start() - 120) : match.start()]
+            found.append((count, bool(_EFFECTIVE.search(context))))
+    return found
+
+
+def depositary_ratio(texts: list[str]) -> float | None:
+    """The ratio a depositary filing states: its latest announced change, else its usual one."""
+    statements = [statement for text in texts for statement in ratio_statements(text)]
+    if not statements:
+        return None
+    changes = [count for count, effective in statements if effective]
+    if changes:
+        return changes[-1]
+    counts = [count for count, _ in statements]
+    return max(dict.fromkeys(counts), key=counts.count)
+
+
 def ordinary_shares_per_ads(title: str | None) -> float | None:
     """The ratio stated in a depositary-share title, or None if the title states none."""
     if not title or not _IS_DEPOSITARY.search(title):

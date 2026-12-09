@@ -6,6 +6,7 @@ import pytest
 from disprop.steps.universe import (
     ads_ratio_history,
     build_universe,
+    program_history,
     session_owners,
     share_history,
 )
@@ -139,6 +140,7 @@ def test_universe_sizes_dual_class_and_depositary_shares_and_excludes_blank_chec
         sic,
         share_history(facts, filings),
         ads_ratio_history(cover_pages),
+        program_history(depositary_ratios()),
         investment_companies=set(),
     )
     last = {
@@ -154,16 +156,70 @@ def test_universe_sizes_dual_class_and_depositary_shares_and_excludes_blank_chec
     assert last[1]["in_universe"] and last[2]["in_universe"]
 
 
-def test_a_20f_title_without_a_ratio_leaves_the_ratio_unknown() -> None:
+def depositary_ratios(*rows: tuple[int, int, float | None]) -> pl.DataFrame:
+    return pl.DataFrame(
+        [{"cik": cik, "accepted_at": at(index), "ratio": ratio} for cik, index, ratio in rows],
+        schema={"cik": pl.Int64, "accepted_at": pl.Datetime("us", "UTC"), "ratio": pl.Float64},
+    )
+
+
+def test_a_title_without_a_ratio_takes_the_depositary_program_ratio_or_one() -> None:
+    names = {"tsm": 1, "asml": 2, "noah": 3, "abc": 4}
+    sessions = pl.concat(
+        [
+            traded("tsm", "TSM", range(3), 100.0),
+            traded("asml", "ASML", range(3), 600.0),
+            traded("noah", "NOAH", range(3), 15.0),
+            traded("abc", "ABC", range(3), 15.0),
+        ]
+    )
+    owned = sessions.select(
+        "security", "session", pl.col("security").replace_strict(names).alias("cik")
+    )
     cover_pages = pl.DataFrame(
         {
-            "cik": [1, 2],
-            "form": ["20-F", "10-K"],
-            "trading_symbol": ["TSM", "AAPL"],
-            "accepted_at": [at(0), at(0)],
-            "security_title": ["Common Shares", "Common Stock"],
+            "cik": [1, 2, 3, 4],
+            "form": ["20-F"] * 4,
+            # TSMC titles its ADS "Common Shares"; NOAH's title is cut before its ratio.
+            "trading_symbol": ["TSM", "ASML", "NOAH", "ABC"],
+            "accepted_at": [at(-10)] * 4,
+            "security_title": [
+                "Common Shares",
+                "Ordinary Shares",
+                "American depositary shares, two of which represent",
+                "American Depositary Shares",
+            ],
         }
     )
-    ratios = dict(ads_ratio_history(cover_pages).select("symbol", "ads_ratio").rows())
-    assert ratios["AAPL"] == 1.0
-    assert ratios["TSM"] != ratios["TSM"]  # NaN: unknown
+    facts = pl.DataFrame(
+        {
+            "cik": [1, 2, 3, 4],
+            "concept": ["EntityCommonStockSharesOutstanding"] * 4,
+            "unit": ["shares"] * 4,
+            "value": [25.0, 4.0, 60.0, 10.0],
+            "period_end": [day(-20)] * 4,
+            "accession": ["a1", "a2", "a3", "a4"],
+            "filed": [day(-20)] * 4,
+        }
+    )
+    filings = pl.DataFrame(
+        {"accession": ["a1", "a2", "a3", "a4"], "accepted_at": [at(-20)] * 4},
+        schema={"accession": pl.String, "accepted_at": pl.Datetime("us", "UTC")},
+    )
+    sic = pl.DataFrame(
+        {"cik": [1, 2, 3, 4], "known_at": [at(-100)] * 4, "sic": ["3674", "3559", "6282", "1000"]},
+        schema={"cik": pl.Int64, "known_at": pl.Datetime("us", "UTC"), "sic": pl.String},
+    )
+    universe = build_universe(
+        sessions,
+        owned,
+        sic,
+        share_history(facts, filings),
+        ads_ratio_history(cover_pages),
+        # TSMC's 2007 amendment states five shares per ADS; NOAH's program states none readably.
+        program_history(depositary_ratios((1, -4000, 5.0), (3, -3000, None))),
+        investment_companies=set(),
+    )
+    ratios = dict(universe.filter(pl.col("session") == day(2)).select("cik", "ads_ratio").rows())
+
+    assert ratios == {1: 5.0, 2: 1.0, 3: None, 4: None}

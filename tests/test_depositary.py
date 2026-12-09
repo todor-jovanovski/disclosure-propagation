@@ -43,3 +43,26 @@ from disprop.depositary import ordinary_shares_per_ads
 )
 def test_ordinary_shares_per_ads(title: str | None, ratio: float | None) -> None:
     assert ordinary_shares_per_ads(title) == ratio
+
+
+def test_depositary_filings_state_their_ratio_in_sentences_with_shares() -> None:
+    from disprop.depositary import depositary_ratio, ratio_statements
+
+    assert ratio_statements(
+        "each American Depositary Share representing one-third of one preference share"
+    ) == [(1 / 3, False)]
+    receipt_face = "(Each American Depositary Share represents four deposited Shares)"
+    assert ratio_statements(receipt_face) == [(4.0, False)]
+    assert ratio_statements("American Depositary Shares, each representing two (2) Class A shares")
+    # Placeholders and counts of other things are not ratios.
+    assert ratio_statements("each ADS representing a specified number of ordinary shares") == []
+    assert ratio_statements("ADSs representing an integral number of Deposited Securities") == []
+    # An announced change wins over the receipt's original ratio.
+    receipt = (
+        "(Each American Depositary Share represents 1,000 deposited preferred Shares) "
+        "OVERSTAMP: Effective August 23, 2005, each American Depositary Share represents one "
+        "deposited Share."
+    )
+    assert depositary_ratio([receipt]) == 1.0
+    assert depositary_ratio(["Each ADS represents two (2) Shares.", "No ratio here."]) == 2.0
+    assert depositary_ratio(["No ratio here."]) is None

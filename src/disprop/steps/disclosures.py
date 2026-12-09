@@ -1,0 +1,267 @@
+"""Event disclosures of the corpus: 8-K Events and 6-K reports, their documents and screens.
+
+Each filing is its own partition. An 8-K's documents are its body and its press-release exhibits
+(Exhibit 99), and a 6-K's are its cover and every text exhibit, since a foreign issuer's earnings
+release is usually an exhibit. Two keyword screens shrink the Research model's classification
+work at high recall (spec 4.1 and 6.6): a 6-K is a candidate earnings release when it states a
+fiscal period and reports financial results, and an 8-K is a candidate CEO or CFO change when it
+names one of those offices, which matters for the 8-Ks whose only material item is 5.02.
+"""
+
+import hashlib
+import logging
+import re
+from typing import Any
+
+import polars as pl
+
+from disprop import checks, development_sample
+from disprop.documents import decode, document_blocks
+from disprop.pipeline import Context, Step
+from disprop.sources import edgar
+from disprop.steps.annual_reports import TEXT_EXTENSIONS
+
+log = logging.getLogger(__name__)
+
+DISCLOSURES_SCHEMA: dict[str, pl.DataType] = {
+    "cik": pl.Int64(),
+    "accession": pl.String(),
+    "form": pl.String(),
+    "accepted_at": pl.Datetime("us", "UTC"),
+    # "earnings" or "material" for an 8-K Event; null for a 6-K until it is classified.
+    "event_class": pl.String(),
+    "needs_classification": pl.Boolean(),
+}
+
+DOCUMENTS_SCHEMA: dict[str, pl.DataType] = {
+    "cik": pl.Int64(),
+    "accession": pl.String(),
+    "form": pl.String(),
+    "accepted_at": pl.Datetime("us", "UTC"),
+    "sequence": pl.Int32(),
+    "document": pl.String(),
+    "type": pl.String(),
+    "description": pl.String(),
+    "size": pl.Int64(),
+    "sha256": pl.String(),
+}
+
+SCREENS_SCHEMA: dict[str, pl.DataType] = {
+    "cik": pl.Int64(),
+    "accession": pl.String(),
+    "form": pl.String(),
+    "accepted_at": pl.Datetime("us", "UTC"),
+    # "earnings_release" for a 6-K, "officer_change" for an 8-K.
+    "screen": pl.String(),
+    "passed": pl.Boolean(),
+    "matches": pl.List(pl.String()),
+}
+
+SIX_K_FORMS = ("6-K", "6-K/A")
+_EXHIBIT = re.compile(r"^EX-99", re.IGNORECASE)
+PERIOD = re.compile(
+    r"\b(?:(?:first|second|third|fourth|1st|2nd|3rd|4th)[- ]quarter|Q[1-4]|[1-4]Q\s?\d{2}|"
+    r"(?:full|fiscal|financial)[- ]year|half[- ]year|first half|second half|interim|"
+    r"(?:three|six|nine|twelve) months ended|quarter ended|year ended|H[12])\b",
+    re.IGNORECASE,
+)
+RESULTS = re.compile(
+    r"\b(?:net (?:income|revenue|revenues|sales|profit|loss|earnings)|revenues?|net sales|"
+    r"earnings per (?:share|ADS|ordinary share)|EPS|gross (?:margin|profit)|"
+    r"operating (?:income|profit|margin|result)|EBIT(?:DA)?|financial results|results)\b",
+    re.IGNORECASE,
+)
+OFFICER = re.compile(
+    r"\b(?:chief executive officer|chief financial officer|principal executive officer|"
+    r"principal financial officer|CEO|CFO|co-chief executive|interim chief)\b",
+    re.IGNORECASE,
+)
+
+
+def corpus_disclosures(
+    events: pl.DataFrame, filings: pl.DataFrame, corpus: str, listed: set[int] | None
+) -> pl.DataFrame:
+    """The corpus's 8-K Events and 6-K reports, with the year before its Events for context."""
+    six_k = filings.filter(pl.col("form").is_in(SIX_K_FORMS)).select(
+        "cik",
+        "accession",
+        "form",
+        "accepted_at",
+        pl.lit(None, pl.String).alias("event_class"),
+        pl.lit(True).alias("needs_classification"),
+    )
+    eight_k = events.select(
+        "cik",
+        "accession",
+        pl.lit("8-K").alias("form"),
+        "accepted_at",
+        "event_class",
+        "needs_classification",
+    )
+    disclosures = pl.concat([eight_k, six_k])
+    if corpus == "development":
+        disclosures = disclosures.filter(
+            pl.col("cik").is_in(list(development_sample.FIRMS)),
+            pl.col("accepted_at")
+            .dt.year()
+            .is_between(
+                development_sample.FIRST_DISCLOSURE_YEAR, development_sample.LAST_EVENT_YEAR
+            ),
+        )
+    else:
+        disclosures = disclosures.filter(pl.col("cik").is_in(sorted(listed or ())))
+    return (
+        disclosures.unique("accession", keep="first")
+        .sort("accepted_at", "accession")
+        .cast(pl.Schema(DISCLOSURES_SCHEMA))
+    )
+
+
+def _disclosures(context: Context, corpus: str) -> pl.DataFrame:
+    listed = None
+    if corpus == "full":
+        listed = set(
+            pl.scan_parquet(context.tables.glob("universe"))
+            .filter(pl.col("in_universe"))
+            .select("cik")
+            .unique()
+            .collect()
+            .get_column("cik")
+            .to_list()
+        )
+    return corpus_disclosures(
+        context.tables.read("events"), context.tables.read("filings"), corpus, listed
+    )
+
+
+def _accessions(context: Context) -> list[str]:
+    disclosures = context.tables.read("disclosures", [context.settings.corpus])
+    return disclosures.get_column("accession").to_list()
+
+
+def wanted(form: str, document_type: str | None, name: str) -> bool:
+    """An 8-K's body and press releases; a 6-K's cover and every text exhibit."""
+    if document_type is None or not name.lower().endswith(TEXT_EXTENSIONS):
+        return False
+    kind = document_type.upper()
+    if kind == form or kind.startswith(form):
+        return True
+    if form in SIX_K_FORMS:
+        return kind.startswith("EX-") and not kind.startswith("EX-101")
+    return bool(_EXHIBIT.match(kind))
+
+
+def _documents(context: Context, accession: str) -> pl.DataFrame:
+    disclosures = context.tables.read("disclosures", [context.settings.corpus])
+    filing = disclosures.filter(pl.col("accession") == accession).row(0, named=True)
+    cik, form = filing["cik"], filing["form"]
+    index = context.fetch(
+        source="sec",
+        key=f"{accession}/{accession}-index.htm",
+        url=edgar.filing_index_url(cik, accession),
+    )
+    if index is None:
+        raise RuntimeError(f"{accession} has no index page")
+    rows: list[dict[str, Any]] = []
+    for listed in edgar.parse_filing_index(decode(index)):
+        if not wanted(form, listed["type"], listed["document"]):
+            continue
+        content = context.fetch(
+            source="sec",
+            key=f"{accession}/{listed['document']}",
+            url=edgar.filing_folder_url(cik, accession) + listed["document"],
+        )
+        if content is None:
+            continue
+        rows.append(
+            {
+                "cik": cik,
+                "accession": accession,
+                "form": form,
+                "accepted_at": filing["accepted_at"],
+                **listed,
+                "size": len(content),
+                "sha256": hashlib.sha256(content).hexdigest(),
+            }
+        )
+    return pl.DataFrame(rows, schema=DOCUMENTS_SCHEMA).sort("sequence")
+
+
+def screen(form: str, text: str) -> tuple[str, bool, list[str]]:
+    """The keyword screen of a disclosure that needs classification, with its matches."""
+    if form in SIX_K_FORMS:
+        periods = sorted({match.group().lower() for match in PERIOD.finditer(text)})
+        results = sorted({match.group().lower() for match in RESULTS.finditer(text)})
+        return "earnings_release", bool(periods and results), periods + results
+    offices = sorted({match.group().lower() for match in OFFICER.finditer(text)})
+    return "officer_change", bool(offices), offices
+
+
+def _screens(context: Context, accession: str) -> pl.DataFrame:
+    documents = context.tables.read("disclosure_documents", [accession]).sort("sequence")
+    if documents.is_empty():
+        return pl.DataFrame(schema=SCREENS_SCHEMA)
+    text = "\n".join(
+        block.text
+        for document in documents.iter_rows(named=True)
+        for block in document_blocks(
+            context.raw.read_bytes(document["sha256"]), document["document"]
+        )
+    )
+    filing = documents.row(0, named=True)
+    kind, passed, matches = screen(filing["form"], text)
+    row = {
+        "cik": filing["cik"],
+        "accession": accession,
+        "form": filing["form"],
+        "accepted_at": filing["accepted_at"],
+        "screen": kind,
+        "passed": passed,
+        "matches": matches,
+    }
+    return pl.DataFrame([row], schema=SCREENS_SCHEMA)
+
+
+DISCLOSURES = Step(
+    name="disclosures",
+    version="1",
+    compute=_disclosures,
+    partitions=lambda context: [context.settings.corpus],
+    inputs=("events", "filings"),
+    checks=(
+        checks.schema(DISCLOSURES_SCHEMA),
+        checks.not_null("cik", "accession", "form", "accepted_at"),
+        checks.unique("accession"),
+    ),
+)
+
+DISCLOSURE_DOCUMENTS = Step(
+    name="disclosure_documents",
+    version="1",
+    compute=_documents,
+    partitions=_accessions,
+    # Volatile: filed documents never change, so a filing is fetched once; the input orders runs.
+    inputs=("disclosures",),
+    volatile=True,
+    checks=(
+        checks.schema(DOCUMENTS_SCHEMA),
+        checks.not_null("accession", "document", "sha256"),
+        checks.unique("accession", "document"),
+    ),
+)
+
+DISCLOSURE_SCREENS = Step(
+    name="disclosure_screens",
+    # Bump when a screen's keywords change.
+    version="1",
+    compute=_screens,
+    partitions=_accessions,
+    inputs=("disclosure_documents",),
+    reads=lambda _, accession: {"disclosure_documents": [accession]},
+    checks=(
+        checks.schema(SCREENS_SCHEMA),
+        checks.not_null("accession", "screen", "passed"),
+    ),
+)
+
+STEPS = (DISCLOSURES, DISCLOSURE_DOCUMENTS, DISCLOSURE_SCREENS)

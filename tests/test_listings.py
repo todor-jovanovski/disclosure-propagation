@@ -30,6 +30,12 @@ from disprop.steps.sec import COMPANIES_SCHEMA, COVER_PAGES_SCHEMA
         ("EPD", "Common Units representing limited partner interests", set(), True),
         ("ABCDW", None, {"ABCD", "ABCDW"}, False),
         ("ABCDW", None, {"ABCDW"}, True),
+        # Double-W warrants and a preferred series of a three-letter company.
+        ("GIWWW", None, {"GIW", "GIWWW"}, False),
+        ("NFEGP", None, {"NFE", "NFEGP"}, False),
+        # Share classes extend their siblings with other letters.
+        ("GOOGL", None, {"GOOG", "GOOGL"}, True),
+        ("FOXA", None, {"FOX", "FOXA"}, True),
         ("TSM", "American Depositary Shares, each representing five ordinary shares", set(), True),
         ("XYZ.WS", None, set(), False),
         ("SHLD", None, set(), True),

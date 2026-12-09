@@ -35,3 +35,7 @@ Hypotheses that belonged to deferred parts of the design (Market nodes, two-hop 
 Every hypothesis above is reported whatever its result.
 Anything added after the freeze is labeled post hoc.
 Headline claims require t > 3.
+
+## Data seen before the freeze
+
+- 9 December 2026: a coverage check of Baseline ranges printed their coverage on windows containing the company's own Events (65.8% for the 80% one-day range, 82.7% for the 95% range), an aggregate of Source reaction magnitudes without any content, Link or Target information; it informed no decision.

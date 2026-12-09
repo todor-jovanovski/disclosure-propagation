@@ -63,6 +63,8 @@ FORMS = frozenset(
 )  # fmt: skip
 FIRST_FILING_DATE = date(2015, 1, 1)
 ANNUAL_REPORT_FORMS = ("10-K", "10-KT", "20-F", "40-F")
+# Registrations of depositary shares and their amendments, which state the depositary ratio.
+DEPOSITARY_FORMS = frozenset({"F-6", "F-6EF", "F-6 POS", "F-6/A"})
 
 # Cover-page facts that identify a listed security, by their XBRL concept in rendered reports.
 _COVER_FIELDS = {
@@ -176,6 +178,22 @@ def filing_rows(cik: int, columns: Mapping[str, list[Any]]) -> Iterator[dict[str
             "size": sizes[index],
             "is_xbrl": bool(xbrl[index]),
             "is_inline_xbrl": bool(inline_xbrl[index]),
+        }
+
+
+def depositary_rows(cik: int, columns: Mapping[str, list[Any]]) -> Iterator[dict[str, Any]]:
+    """A filer's depositary share registrations, of any date, since a ratio set long ago holds."""
+    forms = columns.get("form", [])
+    documents = columns.get("primaryDocument") or [""] * len(forms)
+    for index, form in enumerate(forms):
+        if form not in DEPOSITARY_FORMS:
+            continue
+        yield {
+            "cik": cik,
+            "accession": columns["accessionNumber"][index],
+            "form": form,
+            "accepted_at": _timestamp(columns["acceptanceDateTime"][index]),
+            "primary_document": documents[index] or None,
         }
 
 

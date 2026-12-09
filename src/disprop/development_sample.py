@@ -11,8 +11,10 @@ filer (Magna), an acquisition (Xilinx, 2022), a bankruptcy (Bed Bath & Beyond, 2
 
 FIRST_EVENT_YEAR = 2021
 LAST_EVENT_YEAR = 2023
-# Links for the first Events come from the annual reports of the year before.
+# Links for the first Events come from the annual reports of the year before, and their Novelty
+# from the disclosures of the year before.
 FIRST_ANNUAL_REPORT_YEAR = 2020
+FIRST_DISCLOSURE_YEAR = 2020
 
 # CIK: (ticker in the sample years, supply chain).
 FIRMS: dict[int, tuple[str, str]] = {
