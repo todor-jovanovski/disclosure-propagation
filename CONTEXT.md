@@ -7,15 +7,19 @@ How the content of a company's disclosure reaches other companies through econom
 ### Events
 
 **Event**:
-A dated corporate disclosure filed with the SEC that serves as the unit of analysis, either an Earnings Event or a Material Event.
+The unit of analysis: a Source's disclosure filed with the SEC, or several whose Announcement windows overlap, either an Earnings Event or a Material Event.
 _Avoid_: News, announcement, corporate event
 
 **Earnings Event**:
-The first disclosure of a fiscal period's results, flagged as scheduled or preliminary.
+An Event that includes a disclosure of results for a completed period or of guidance: a Form 8-K under Item 2.02, or a 6-K that releases new results or guidance; a firm can have several per fiscal period, such as a preliminary release before the scheduled one.
 _Avoid_: Earnings announcement, earnings release, EA
 
+**Release kind**:
+Whether an Earnings Event's disclosure is the scheduled release of its fiscal period's results, a preliminary release of them ahead of it, or an update, such as guidance, monthly or delivery figures, or a recast.
+_Avoid_: Release type, announcement type
+
 **Material Event**:
-An unscheduled disclosure of a kind that is material by definition, such as a bankruptcy, a restatement or a change of chief executive.
+An Event whose disclosures are all unscheduled ones of a kind that is material by definition, such as a bankruptcy, a restatement or a change of chief executive.
 _Avoid_: 8-K event, corporate action
 
 **Event date**:
@@ -23,7 +27,7 @@ The date on which the filer states the underlying occurrence took place.
 _Avoid_: Report date, period of report
 
 **Filing lag**:
-The number of business days between an Event date and the filing of the disclosure.
+The number of trading days between an Event date and the filing of the disclosure.
 _Avoid_: Filing gap, filing delay
 
 **Day 0**:
@@ -60,7 +64,7 @@ _Avoid_: Sentiment, polarity
 Whether a Shock statement concerns only the Source, a whole market, or the whole economy.
 
 **Novelty**:
-Whether a Shock statement is new, changed or merely reiterated relative to the Source's previous disclosure.
+Whether a Shock statement is new, changed or merely reiterated relative to the Source's earlier statements since its previous scheduled release.
 
 **Sign matrix**:
 The pre-registered predicted sign of Transfer for each combination of Channel, Quantity direction, Scope and Target role.

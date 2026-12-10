@@ -1,15 +1,24 @@
 # Event scope: SEC-filed Earnings Events and item-defined Material Events, in daily windows
 
 Events come only from SEC filings.
-An Earnings Event is the first 8-K Item 2.02 or 6-K disclosure of a fiscal period's results, flagged as scheduled or preliminary; any 8-K containing Item 2.02 is an Earnings Event and its other items are part of its content.
-Foreign private issuers' 6-K earnings releases are included because otherwise foreign supply-chain hubs, such as TSMC and ASML, never act as Sources.
+Every 8-K containing Item 2.02 is an Earnings Event, and so is every 6-K that releases new results for a completed period, monthly figures included, or new guidance; an 8-K's other items are part of its content.
+A firm can therefore have several Earnings Events in one fiscal period, each flagged by kind as the scheduled release, a preliminary release or an update, and Novelty against the Source's earlier statements discounts what an earlier one already said.
+Foreign private issuers' 6-K releases are included because otherwise foreign supply-chain hubs, such as TSMC and ASML, never act as Sources.
+A 6-K has no items, so its content decides: re-furnished results, board resolutions approving statements already released, presentations of results already released and notices carry nothing new and are not Events, while an 8-K filer marks a results disclosure itself by choosing Item 2.02.
 A Material Event is an 8-K reporting an occurrence that is material by definition: bankruptcy or receivership (Item 1.03), a material cybersecurity incident (1.05), exit or disposal costs (2.05), a material impairment (2.06), non-reliance on previously issued financial statements (4.02), or the departure or appointment of the CEO or CFO (5.02).
 A Material Event's Day 0 is derived from the filer-stated Event date rather than the filing date, because most price discovery precedes the filing (Ben-Rephael, Da, Easton and Israelsen 2021; Callen, Kaniel and Segal), and its Filing lag is a model input because negative news is filed later.
 Earnings Events whose Event date is one to four trading days before acceptance, within the Form 8-K deadline, were released before they were filed and are timed the same way; this applies to about 11% of them, while later Event dates are filer errors and fall back to acceptance.
 Reactions are measured in daily Announcement windows.
+A Source's disclosures whose Announcement windows overlap form one Event, an Earnings Event if any of them is one, so that no reaction is counted twice and no disclosure's content is dropped.
 
 ## Considered Options
 
+- Only the first disclosure of each fiscal period's results, as first specified: rejected on 10 December 2026.
+  Item 2.02 covers any release of a completed period's results "including any update", so Tesla's quarterly delivery reports would have left none of its earnings releases an Event, and Super Micro's preliminary releases would have dropped the full releases that carry its guidance; the rule also needed each filing's fiscal period, one more point of failure.
+  In the development sample, 56 of 765 earnings 8-Ks (7%) follow the same firm's previous one within 45 days.
+- Merging only disclosures that share a Day 0, or flagging overlapping Events instead of merging them: rejected on 10 December 2026, because a reaction day would still count in two Events with different content (a Tuesday earnings release inside the Monday-to-Thursday window of an officer change dated Monday and filed Thursday), and flagged Events would have to be dropped from estimation.
+- 6-K Earnings Events limited to a completed fiscal period's results: rejected on 10 December 2026, because it left out TSMC's monthly revenue reports (12 a year) and Chinese carmakers' monthly deliveries while Tesla's quarterly deliveries under Item 2.02 are Events.
+- Only scheduled releases: rejected because it drops preliminary releases, such as NVIDIA's August 2022 revenue of $6.70 billion against an outlook of $8.10 billion.
 - Earnings only: rejected because it drops the canonical contagion cases (bankruptcies, restatements) and the firm-specific negative controls (CEO changes), which item-defined Material Events bring back without a materiality classifier.
 - Classifying materiality across all candidate items (1.01, 1.02, 7.01, 8.01 and 6-K material events): deferred by [ADR-0022](0022-lean-scope.md); these items are frequent and mostly routine, so they need a classifier, a Gold set component and many times the language-model compute.
 - Narrow intraday windows: deferred by ADR-0022; Alpaca's free minute bars and quotes make them possible later, but they add onset detection, Priced-window rules and an Early reaction moment.

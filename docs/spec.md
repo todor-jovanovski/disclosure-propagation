@@ -50,7 +50,7 @@ Three course projects are separable parts of the system, delivered in this order
 
 ### 2.1 In scope
 
-- Earnings Events from 8-K Item 2.02 and from foreign private issuers' 6-K earnings releases, and Material Events of item-defined kinds ([ADR-0002](adr/0002-event-scope.md)).
+- Earnings Events from 8-K Item 2.02 and from foreign private issuers' 6-K releases of results or guidance, and Material Events of item-defined kinds ([ADR-0002](adr/0002-event-scope.md)).
 - Daily Announcement windows.
 - Supply and Competition links, direct Links only ([ADR-0005](adr/0005-link-types.md)).
 - An Explanatory track and a Predictive track ([ADR-0013](adr/0013-two-modeling-tracks.md)).
@@ -133,9 +133,12 @@ Context feeds never feed a model; headlines only remove Targets with their own n
 
 ### 4.1 Event definitions
 
-- An Earnings Event is the first 8-K Item 2.02 or 6-K disclosure of a fiscal period's results, flagged as scheduled or preliminary.
-- Any 8-K containing Item 2.02 is an Earnings Event, and its other items are part of its content.
-- 6-K earnings releases are found by a keyword filter and confirmed by the Research model, validated on the Gold set.
+- Every 8-K containing Item 2.02 is an Earnings Event, and so is every 6-K that releases new results for a completed period, monthly figures such as TSMC's revenue reports included, or new guidance; an 8-K's other items are part of its content.
+- Item 2.02 covers any release of a completed period's results, including updates, so a firm can have several Earnings Events in one fiscal period: a preliminary release, the scheduled release, a guidance update or operating figures such as Tesla's quarterly deliveries.
+  Each has a Release kind (scheduled release, preliminary release or update), and Novelty discounts what an earlier one already said.
+- The Reported figures task decides each disclosure's Release kind from a sentence it quotes (6.2); a kind whose quote is not found is unknown and counts as unscheduled, so its Event gets no Pre-event moment and never starts a Novelty span.
+  An Event takes the strongest kind among its disclosures: a scheduled release, then a preliminary release, then an update.
+- Such 6-Ks are found by a keyword filter and confirmed by the Research model, validated on the Gold set; re-furnished results, board resolutions approving statements already released, presentations of results already released and notices are not Events, because a 6-K has no item by which the filer marks a results disclosure.
 - A Material Event is an 8-K without Item 2.02 that reports bankruptcy or receivership (1.03), a material cybersecurity incident (1.05, required from December 2023), exit or disposal costs (2.05), a material impairment (2.06), non-reliance on previously issued financial statements (4.02), or the departure or appointment of the CEO or CFO (5.02, identified by the Research model and validated on the Gold set).
 - Other filings are not Events.
 
@@ -149,6 +152,8 @@ Context feeds never feed a model; headlines only remove Targets with their own n
 - An Event date more than four trading days before acceptance, beyond the Form 8-K deadline, is unreliable (filers sometimes enter the fiscal period's end), so Day 0 falls back to the first session that could react after acceptance.
 - The Filing lag counts trading days from the Event date to the acceptance date.
 - A foreign private issuer's Day 0 is the first US trading session after the earlier of its home-market release time, when the 6-K states it, and its EDGAR acceptance.
+- Each disclosure is timed by these rules, and a Source's disclosures whose Announcement windows overlap form one Event, so no reaction is counted twice: its Day 0 is the earliest, its window runs through the latest end, it is an Earnings Event if any of its disclosures is one, and its content is all of theirs.
+  Only disclosures that are Events on their own count, so the 5.02 and 6-K classifications come first, and at each Prediction moment an Event holds only the disclosures accepted by then.
 
 ### 4.3 Abnormal returns and windows
 
@@ -247,17 +252,20 @@ These rules seed the annotation guide.
 
 ### 6.1 Inputs and Masking
 
-- The disclosure: the 8-K body and all exhibits, or the 6-K.
-- The Source's previous comparable disclosure: the previous earnings release, or the latest earnings release as context for Material Events.
-- The Source's prior guidance values from its previous Shock card.
+- The Event's disclosures: each 8-K's body and all its exhibits, or each 6-K.
+- For Novelty, the Source's earlier Shock statements, from its Events since and including its previous scheduled release.
+- For the guidance change, the Source's latest earlier guidance for each item and horizon, from its earlier Reported figures.
 - The Source's name, ticker and brand names are masked in all inputs, and counterparty names stay visible.
+- Names and tickers come from the dated aliases (5.4); brand and product-line names come from a Research model task that lists them from the opening of the business description of each of the Source's annual reports, each name quoted and verified, and used from that report's Knowledge time.
 
 ### 6.2 Pipeline
 
 1. Parse the disclosure into narrative and tables.
-2. Extract Reported figures (EPS, revenue, guidance) from tables, each confirmed to appear verbatim; their accuracy is checked automatically against the XBRL facts filed later for the same period.
-3. Split the narrative into Shock statements, each with a Verified quote.
-4. Type each statement, with the previous disclosure in context for Novelty.
+2. The Research model extracts Reported figures from the disclosure's tables and text: GAAP diluted EPS and adjusted EPS, labeled apart, revenue, and guidance per item and horizon, each with its period and a quote (the table row or sentence) that must appear in the disclosure and contain the value.
+   The same call decides the disclosure's Release kind, quoting the sentence it rests on, such as the headline.
+   The figures' accuracy is measured automatically against the XBRL facts filed later for the same period: a quarter against the 10-Q, and a fourth quarter through the release's full-year figures against the 10-K, because few filers tag a three-month fourth quarter; foreign private issuers tag only the full year.
+3. The Research model splits each window of the masked narrative into Shock statements and types them in the same call, each with its Verified quote ahead of its fields (6.3), as Link extraction does; long disclosures span several windows.
+4. A second, short call per Event judges Novelty by comparing its statements with the Source's earlier statements, and a statement judged changed or reiterated must name the earlier statement it matches.
 5. Resolve counterparties (5.4).
 
 ### 6.3 Shock statement fields
@@ -269,7 +277,7 @@ These rules seed the annotation guide.
 | Tone | Positive or negative for the Source | How the statement bears on the Source's value |
 | Scope | Firm-specific, market-wide, economy-wide | Market-wide only if the statement attributes the cause to the industry, the end market, customers' markets or a named input market; economy-wide only if it attributes it to macro conditions; otherwise firm-specific |
 | Timing | Realized or forward-looking | Forward-looking if it concerns future periods, including guidance |
-| Novelty | New, changed, reiterated | Against the previous disclosure: new if it had no statement on the same Channel and subject; changed if it did with a different direction, magnitude or value; otherwise reiterated |
+| Novelty | New, changed, reiterated | Against the Source's earlier statements since and including its previous scheduled release: new if none is on the same Channel and subject; changed if the latest such statement differs in direction, magnitude or value; otherwise reiterated |
 | Magnitude | Minor, moderate, major, plus stated numbers | Major if a stated change is at least 10% or a guidance midpoint moves at least 5%, or the statement calls it significant or material; moderate if a stated change is 3-10%; otherwise minor |
 | Counterparties | Firms with roles | Resolved through 5.4 |
 | Evidence | Verified quote | Required |
@@ -294,9 +302,9 @@ Destocking by the Source's customers is typed as Demand down from the Source's p
 
 ### 6.4 Surprise measures
 
-- SUE is the change in EPS from the same quarter a year earlier, divided by the standard deviation of that change over the prior eight quarters, requiring at least six of them (Bernard and Thomas 1990; Livnat and Mendenhall 2006).
+- SUE is the change in GAAP diluted EPS, the measure XBRL tags, from the same quarter a year earlier, divided by the standard deviation of that change over the prior eight quarters, requiring at least six of them (Bernard and Thomas 1990; Livnat and Mendenhall 2006).
 - Revenue surprise uses the same construction on revenue (Jegadeesh and Livnat 2006).
-- The current quarter's EPS and revenue come from the Reported figures, and earlier quarters from the XBRL facts of earlier filings, as of each Knowledge time.
+- The current quarter's EPS and revenue come from the Reported figures, and earlier quarters from the XBRL facts of earlier filings, as of each Knowledge time; a fourth quarter that XBRL does not tag comes from the Reported figures of its own release.
 - Guidance change is the new guidance midpoint minus the prior midpoint, divided by the absolute prior midpoint, per item and horizon, with flags for initiated and withdrawn guidance (Hand, Laurion, Lawrence and Martin 2022).
 
 ### 6.5 Event-level features
@@ -309,7 +317,7 @@ Destocking by the Source's customers is typed as Demand down from the Source's p
 
 ### 6.6 Event classification
 
-- 6-K filings that pass the keyword filter are classified by the Research model as earnings releases or not, validated on the Gold set.
+- 6-K filings that pass the keyword filter are classified by the Research model as releases of new results or guidance or not, validated on the Gold set.
 - Item 5.02 filings are classified by the Research model as a CEO or CFO change or not, validated on the Gold set.
 - Each decision quotes the sentence it rests on, and a positive decision counts only when its quote is found in the text the model read: the start of each document, an 8-K's from its first item.
 
@@ -364,9 +372,9 @@ Economy-wide statements carry no Link-specific prediction, because the market mo
 |---|---|---|
 | Annual reports | Every relationship in the candidate sections, pooled from both models and the author's review | 50 |
 | Link precision audit | Extracted Link records | 300 |
-| Shock cards | Events labeled per Channel with Quantity direction, Scope, timing and Novelty | 100 |
+| Shock cards | Events labeled per Channel with Quantity direction, Scope, timing and Novelty, and with their Release kind | 100 |
 | Statement audit | Extracted Shock statements | 300 |
-| 6-K classification | 6-K filings, earnings release or not | 200 |
+| 6-K classification | 6-K filings, release of new results or guidance or not | 200 |
 | CEO and CFO changes | Item 5.02 filings | 100 |
 
 - Sampling is stratified by era (2015-2019, 2020-2022, 2023 to the Training cutoff, holdout period), sector, size tercile and filer type, and the audit samples also by Link type ([ADR-0012](adr/0012-gold-set.md)).
