@@ -267,7 +267,9 @@ These rules seed the annotation guide.
    The same call decides the disclosure's Release kind, quoting the sentence it rests on, such as the headline.
    The figures' accuracy is measured automatically against the XBRL facts filed later for the same period: a quarter against the 10-Q, and a fourth quarter through the release's full-year figures against the 10-K, because few filers tag a three-month fourth quarter; foreign private issuers tag only the full year.
 3. The Research model splits each window of the masked narrative into Shock statements and types them in the same call, each with its Verified quote ahead of its fields (6.3), as Link extraction does; long disclosures span several windows.
-4. A second, short call per Event judges Novelty by comparing its statements with the Source's earlier statements, and a statement judged changed or reiterated must name the earlier statement it matches.
+4. A second, short call per Event and Channel judges Novelty by comparing the Event's statements with the Source's earlier verified statements of that Channel, from its Events since and including its previous scheduled release and at most 400 days back; a Channel without earlier statements is new without a call.
+   A statement judged changed or reiterated must name the earlier statement it matches, and one that names none counts as new, since nothing shows an earlier statement on its subject.
+   An Event's Release kind is the strongest verified kind among its disclosures.
 5. Resolve counterparties (5.4).
 
 ### 6.3 Shock statement fields
