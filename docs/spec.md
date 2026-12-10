@@ -151,7 +151,7 @@ Context feeds never feed a model; headlines only remove Targets with their own n
 - An Earnings Event whose Event date is one to four trading days before acceptance was released before it was filed, so it is timed like a Material Event; this applies to about 11% of Earnings Events.
 - An Event date more than four trading days before acceptance, beyond the Form 8-K deadline, is unreliable (filers sometimes enter the fiscal period's end), so Day 0 falls back to the first session that could react after acceptance.
 - The Filing lag counts trading days from the Event date to the acceptance date.
-- A foreign private issuer's Day 0 is the first US trading session after the earlier of its home-market release time, when the 6-K states it, and its EDGAR acceptance.
+- A foreign private issuer's 6-K is timed like an 8-K, with the date its release's dateline states ("HSINCHU, Taiwan, R.O.C. - March 10, 2022 -") as its Event date: a dateline one to four trading days before acceptance means the release reached the market before the filing, so Day 0 is that date; otherwise Day 0 is the first session that could react after acceptance.
 - Each disclosure is timed by these rules, and a Source's disclosures whose Announcement windows overlap form one Event, so no reaction is counted twice: its Day 0 is the earliest, its window runs through the latest end, it is an Earnings Event if any of its disclosures is one, and its content is all of theirs.
   Only disclosures that are Events on their own count, so the 5.02 and 6-K classifications come first, and at each Prediction moment an Event holds only the disclosures accepted by then.
 

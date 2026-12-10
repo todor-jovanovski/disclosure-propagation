@@ -1,8 +1,9 @@
 from datetime import UTC, date, datetime, timedelta
 
 import polars as pl
+import pytest
 
-from disprop.steps.events import find_events
+from disprop.steps.events import event_disclosures, find_event_filings, merge_events
 from disprop.steps.sec import FILINGS_SCHEMA
 
 
@@ -30,9 +31,10 @@ def filing(
     *,
     form: str = "8-K",
     filed: date | None = None,
+    cik: int = 1,
 ) -> dict:
     return {
-        "cik": 1,
+        "cik": cik,
         "accession": accession,
         "form": form,
         "filed": filed or accepted.date(),
@@ -81,7 +83,7 @@ FILINGS = [
 
 def events() -> dict[str, dict]:
     filings = pl.DataFrame(FILINGS, schema=FILINGS_SCHEMA)
-    found = find_events(filings, november_2026_sessions())
+    found = find_event_filings(filings, november_2026_sessions())
     return {row["accession"]: row for row in found.iter_rows(named=True)}
 
 
@@ -137,3 +139,148 @@ def test_report_dates_after_the_filing_fall_back_to_the_acceptance_date() -> Non
     future = events()["future-report"]
     assert future["event_date"] == date(2026, 11, 24)
     assert timing("future-report") == (date(2026, 11, 24), date(2026, 11, 24), "event_date", 0)
+
+
+SIX_K_SCHEMA = {
+    "cik": pl.Int64(),
+    "accession": pl.String(),
+    "accepted_at": pl.Datetime("us", "UTC"),
+    "stated_date": pl.Date(),
+}
+CLASSES_SCHEMA = {"accession": pl.String(), "is_event": pl.Boolean()}
+
+
+def six_ks(*rows: tuple[str, datetime, date | None]) -> pl.DataFrame:
+    return pl.DataFrame(
+        [{"cik": 2, "accession": a, "accepted_at": t, "stated_date": d} for a, t, d in rows],
+        schema=SIX_K_SCHEMA,
+    )
+
+
+def classes(**decisions: bool) -> pl.DataFrame:
+    return pl.DataFrame(
+        {"accession": list(decisions), "is_event": list(decisions.values())},
+        schema=CLASSES_SCHEMA,
+    )
+
+
+def event_filings(*rows: dict) -> pl.DataFrame:
+    return find_event_filings(
+        pl.DataFrame(list(rows), schema=FILINGS_SCHEMA), november_2026_sessions()
+    )
+
+
+def test_6ks_are_timed_from_their_dateline_as_8ks_from_their_event_date() -> None:
+    found = event_disclosures(
+        event_filings(),
+        six_ks(
+            # Released at home and filed before the US open on the same day.
+            ("same-day", utc(24, 11), date(2026, 11, 24)),
+            # Released at home on the 24th and filed the next morning.
+            ("filed-next-day", utc(25, 11), date(2026, 11, 24)),
+            # No dateline: filed after the close, so the next session reacts.
+            ("no-dateline", utc(24, 22), None),
+            # Dated by an Asian calendar day that has not yet begun in New York.
+            ("dated-ahead", utc(24, 23, 30), date(2026, 11, 25)),
+            ("not-a-release", utc(24, 11), None),
+        ),
+        classes(
+            **{
+                "same-day": True,
+                "filed-next-day": True,
+                "no-dateline": True,
+                "dated-ahead": True,
+                "not-a-release": False,
+            }
+        ),
+        november_2026_sessions(),
+    )
+    timings = {
+        row["accession"]: (row["day0"], row["window_end"], row["day0_basis"], row["filing_lag"])
+        for row in found.iter_rows(named=True)
+    }
+    nov = lambda day: date(2026, 11, day)  # noqa: E731
+    assert timings == {
+        "same-day": (nov(24), nov(24), "acceptance", 0),
+        "filed-next-day": (nov(24), nov(25), "event_date", 1),
+        "no-dateline": (nov(25), nov(25), "acceptance", 0),
+        "dated-ahead": (nov(25), nov(25), "acceptance", 0),
+    }
+    assert set(found.get_column("event_class")) == {"earnings"}
+
+
+def test_officer_changes_and_6ks_count_only_when_classified_as_events() -> None:
+    filings = event_filings(
+        filing("confirmed", ["5.02"], utc(10, 15)),
+        filing("director-only", ["5.02"], utc(12, 15)),
+        filing("earnings", ["2.02"], utc(17, 15)),
+    )
+    found = event_disclosures(
+        filings,
+        six_ks(("release", utc(18, 11), None)),
+        classes(confirmed=True, **{"director-only": False}, release=True),
+        november_2026_sessions(),
+    )
+    assert sorted(found.get_column("accession")) == ["confirmed", "earnings", "release"]
+    with pytest.raises(RuntimeError, match="2 disclosures await classification"):
+        event_disclosures(
+            filings,
+            six_ks(("release", utc(18, 11), None)),
+            classes(**{"director-only": False}),
+            november_2026_sessions(),
+        )
+
+
+def test_a_sources_overlapping_windows_form_one_event() -> None:
+    sessions = november_2026_sessions()
+    filings = event_filings(
+        # A restatement decided on the 24th and filed on the 27th: its window runs to the 30th.
+        filing("restatement", ["4.02"], utc(27, 18, 30), date(2026, 11, 24)),
+        # Earnings on the 25th, inside that window.
+        filing("earnings", ["2.02", "9.01"], utc(25, 15)),
+        # Earlier earnings of the same Source, and another Source on the 25th, stay apart.
+        filing("earlier", ["2.02"], utc(3, 15)),
+        filing("other-source", ["2.02"], utc(25, 15), cik=3),
+    )
+    merged = merge_events(event_disclosures(filings, six_ks(), classes(), sessions), sessions).sort(
+        "event_id"
+    )
+
+    assert merged.get_column("event_id").to_list() == ["earlier", "earnings", "other-source"]
+    event = merged.row(1, named=True)
+    assert event["event_class"] == "earnings"
+    assert event["material_kinds"] == ["non_reliance"]
+    assert event["accessions"] == ["earnings", "restatement"]
+    assert (event["event_date"], event["day0"], event["window_end"]) == (
+        date(2026, 11, 24),
+        date(2026, 11, 24),
+        date(2026, 11, 30),
+    )
+    assert event["day0_basis"] == "event_date"
+    assert event["first_accepted_at"] == utc(25, 15)
+    # The market could react on the 24th, a session before the first filing.
+    assert event["filing_lag"] == 1
+    alone = merged.row(0, named=True)
+    assert (alone["accessions"], alone["filing_lag"]) == (["earlier"], 0)
+
+
+def test_6ks_filed_before_the_close_join_the_mornings_release() -> None:
+    sessions = november_2026_sessions()
+    merged = merge_events(
+        event_disclosures(
+            event_filings(),
+            six_ks(
+                ("release", utc(6, 12), date(2026, 11, 6)),
+                ("statements", utc(6, 20), date(2026, 11, 6)),
+                # Filed after the close: the market can react only on the 9th.
+                ("analysis", utc(6, 23), date(2026, 11, 6)),
+            ),
+            classes(release=True, statements=True, analysis=True),
+            sessions,
+        ),
+        sessions,
+    )
+    assert merged.select("event_id", "accessions", "day0", "window_end").rows() == [
+        ("release", ["release", "statements"], date(2026, 11, 6), date(2026, 11, 6)),
+        ("analysis", ["analysis"], date(2026, 11, 9), date(2026, 11, 9)),
+    ]

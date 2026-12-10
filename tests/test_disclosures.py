@@ -1,8 +1,9 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 import polars as pl
+import pytest
 
-from disprop.steps.disclosures import corpus_disclosures, screen, wanted
+from disprop.steps.disclosures import corpus_disclosures, screen, stated_date, wanted
 
 
 def test_documents_are_the_body_and_press_releases_or_every_6k_exhibit() -> None:
@@ -33,6 +34,36 @@ def test_screens_keep_candidate_earnings_events_and_officer_changes() -> None:
     assert screen("8-K", departure) == ("officer_change", True, ["chief financial officer"])
     director = "The Board elected Jane Roe as a director, effective May 1."
     assert screen("8-K", director)[1] is False
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "TSMC February 2022 Revenue Report HSINCHU, Taiwan, R.O.C. \u2013 March 10, 2022 - "
+            "TSMC (TWSE: 2330, NYSE: TSM) today announced",
+            date(2022, 3, 10),
+        ),
+        ("AURORA, Ontario, Nov. 4, 2022 /PRNewswire/ - Magna International", date(2022, 11, 4)),
+        (
+            "SAN JOSE, Calif. \u2013 January 18, 2023 (BUSINESS WIRE) -- Supermicro",
+            date(2023, 1, 18),
+        ),
+        ("Veldhoven, the Netherlands, 18 January 2023 \u2013 ASML", date(2023, 1, 18)),
+        # A cover page's month, its signature date and a table cell are not datelines.
+        ("Common Shares [issued: 300,614,178; December 31, 2020 \u2013 300,527,416]", None),
+        ("For the month of March 2022 ... Date: March 10, 2022\nBy: /s/ Wendell Huang", None),
+        # An impossible date is skipped for the next dateline.
+        (
+            "Somewhere, September 31, 2022 - typo. Later, October 3, 2022 - the release",
+            date(2022, 10, 3),
+        ),
+    ],
+)
+def test_a_6ks_stated_date_comes_from_its_releases_dateline(
+    text: str, expected: date | None
+) -> None:
+    assert stated_date(text) == expected
 
 
 def test_the_development_corpus_holds_the_sample_disclosures_from_the_year_before() -> None:

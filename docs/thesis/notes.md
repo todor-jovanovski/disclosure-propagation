@@ -133,6 +133,11 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   Among all filers' 8-K Events since 2017, counting every 5.02-only 8-K before classification (so an upper bound), 21,776 of 297,977 (7%) overlap another of the same Source and would form 10,587 Events; only 6,966 share an exact Day 0, and the rest overlap because a Material Event's window runs from its Event date to the first session after acceptance.
   Merging only an exact shared Day 0 would still count a Tuesday earnings release twice when an officer change dated Monday is filed on Thursday.
   Magna files its earnings release, statements and MD&A as separate 6-Ks on the same afternoon: 54 of the 60 sample 6-Ks that pass the earnings screen and share a filer and day with another are Magna's.
+  Built as the `events` table per corpus, after classification; the per-filing table of every filer's 8-Ks with Event items, used for the Baseline ranges and the corpus selection, is now `event_filings`.
+  A document filed after the close is its own Event on the next session unless an earlier window still covers that session, so Magna's companion 6-Ks merge with the morning release only when accepted before the close, as most are (19:55 UTC in February is 14:55 Eastern).
+- 2026-12-10: 6-K timing: spec 4.2 first timed a 6-K from the earlier of its home-market release time, when stated, and its acceptance, but releases state a date, not a time, so a 6-K is timed like an 8-K with its release's dateline ("HSINCHU, Taiwan, R.O.C. - March 10, 2022 -") as its Event date.
+  Acceptance rarely lags the home release: of the sample's 230 6-Ks that pass the earnings screen, 136 have a dateline, 5 are timed from it because they were filed one to four sessions later (TSMC's October 2023 revenue report, released on Friday 10 November and filed on Monday), and 1 dateline lies beyond four sessions (ASML's AGM results) and falls back to acceptance; TSMC accepts 98 of its 103 screened 6-Ks before 9:00 Eastern.
+  A dateline must follow a place name's comma or a dash: without that rule, balance-sheet cells such as "[issued: 300,614,178; December 31, 2020 - 300,527,416]" in Magna's statements were read as datelines.
 
 ## 4. Measuring the company network (RQ1)
 

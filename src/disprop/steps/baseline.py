@@ -55,7 +55,7 @@ def _baseline_ranges(context: Context, _: str) -> pl.DataFrame:
         .select("cik", "session", "security", "ret", "market_cap")
         .collect()
     )
-    events = context.tables.read("events").select("cik", "day0", "window_end")
+    events = context.tables.read("event_filings").select("cik", "day0", "window_end")
     return baseline_ranges(universe, events).sort("session", "cik")
 
 
@@ -64,7 +64,7 @@ BASELINE_RANGES = Step(
     version="1",
     compute=_baseline_ranges,
     partitions=lambda _: ["all"],
-    inputs=("universe", "events"),
+    inputs=("universe", "event_filings"),
     checks=(
         checks.schema(BASELINE_SCHEMA),
         checks.not_null("cik", "session", "size_group"),

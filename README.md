@@ -20,7 +20,7 @@ The language-model steps (Link extraction, entity resolution, and the 6-K Earnin
 cp .env.example .env   # then fill in the SEC contact and API keys
 uv sync
 uv run disprop steps                    # list steps in dependency order
-uv run disprop run events --upstream    # build a step and everything it needs
+uv run disprop run event_filings --upstream  # build a step and everything it needs
 uv run pytest                           # tests, including the leakage checks
 ```
 

@@ -6,9 +6,12 @@ release is usually an exhibit. Two keyword screens shrink the Research model's c
 work at high recall (spec 4.1 and 6.6): a 6-K is a candidate Earnings Event when it names a
 period, a month included, or guidance, and reports results such as revenue, earnings or
 deliveries; an 8-K is a candidate CEO or CFO change when it names one of those offices, which
-matters for the 8-Ks whose only material item is 5.02.
+matters for the 8-Ks whose only material item is 5.02. The screens also record the date a 6-K's
+release states in its dateline ("HSINCHU, Taiwan, R.O.C. - March 10, 2022 -"), which times it as an
+8-K's Event date does.
 """
 
+import datetime as dt
 import hashlib
 import logging
 import re
@@ -56,6 +59,8 @@ SCREENS_SCHEMA: dict[str, pl.DataType] = {
     "screen": pl.String(),
     "passed": pl.Boolean(),
     "matches": pl.List(pl.String()),
+    # The date a 6-K's release states in its dateline; null for an 8-K, whose cover page gives it.
+    "stated_date": pl.Date(),
 }
 
 SIX_K_FORMS = ("6-K", "6-K/A")
@@ -78,6 +83,32 @@ MONTHLY = re.compile(
     re.IGNORECASE,
 )
 GUIDANCE = re.compile(r"\b(?:guidance|outlook|forecast)\b", re.IGNORECASE)
+_MONTH_NUMBERS = {
+    name: number
+    for number, names in enumerate(
+        (
+            ("january", "jan"), ("february", "feb"), ("march", "mar"), ("april", "apr"),
+            ("may",), ("june", "jun"), ("july", "jul"), ("august", "aug"),
+            ("september", "sept", "sep"), ("october", "oct"), ("november", "nov"),
+            ("december", "dec"),
+        ),
+        start=1,
+    )
+    for name in names
+}  # fmt: skip
+_MONTH_NAME = "|".join(sorted(_MONTH_NUMBERS, key=len, reverse=True))
+# A press release's dateline: a date after a place name's comma or a dash and followed by a dash,
+# optionally after a wire service, as in "VELDHOVEN, the Netherlands, April 20, 2022 -" or
+# "AURORA, Ontario, Nov. 4, 2022 /PRNewswire/ -"; a table cell such as "[issued: 300,614,178;
+# December 31, 2020 - 300,527,416]" is not one.
+DATELINE = re.compile(
+    r"(?<=[,\u2013\u2014-] )"
+    rf"(?:(?P<month>{_MONTH_NAME})\.? (?P<day>\d{{1,2}}),? (?P<year>(?:19|20)\d{{2}})|"
+    rf"(?P<day_first>\d{{1,2}}) (?P<month_second>{_MONTH_NAME})\.? "
+    rf"(?P<year_second>(?:19|20)\d{{2}}))"
+    r"\s*(?:\([^)\n]{0,40}\)\s*|/[^/\n]{0,40}/\s*)?[-\u2013\u2014]",
+    re.IGNORECASE,
+)
 RESULTS = re.compile(
     r"\b(?:net (?:income|revenue|revenues|sales|profit|loss|earnings)|revenues?|net sales|"
     r"earnings per (?:share|ADS|ordinary share)|EPS|gross (?:margin|profit)|"
@@ -93,7 +124,7 @@ OFFICER = re.compile(
 
 
 def corpus_disclosures(
-    events: pl.DataFrame, filings: pl.DataFrame, corpus: str, listed: set[int] | None
+    event_filings: pl.DataFrame, filings: pl.DataFrame, corpus: str, listed: set[int] | None
 ) -> pl.DataFrame:
     """The corpus's 8-K Events and 6-K reports, with the year before its Events for context."""
     six_k = filings.filter(pl.col("form").is_in(SIX_K_FORMS)).select(
@@ -104,7 +135,7 @@ def corpus_disclosures(
         pl.lit(None, pl.String).alias("event_class"),
         pl.lit(True).alias("needs_classification"),
     )
-    eight_k = events.select(
+    eight_k = event_filings.select(
         "cik",
         "accession",
         pl.lit("8-K").alias("form"),
@@ -131,6 +162,19 @@ def corpus_disclosures(
     )
 
 
+def stated_date(text: str) -> dt.date | None:
+    """The date of the first dateline in a disclosure's text, if any."""
+    for match in DATELINE.finditer(text):
+        month = match.group("month") or match.group("month_second")
+        day = match.group("day") or match.group("day_first")
+        year = match.group("year") or match.group("year_second")
+        try:
+            return dt.date(int(year), _MONTH_NUMBERS[month.lower()], int(day))
+        except ValueError:
+            continue
+    return None
+
+
 def _disclosures(context: Context, corpus: str) -> pl.DataFrame:
     listed = None
     if corpus == "full":
@@ -144,7 +188,7 @@ def _disclosures(context: Context, corpus: str) -> pl.DataFrame:
             .to_list()
         )
     return corpus_disclosures(
-        context.tables.read("events"), context.tables.read("filings"), corpus, listed
+        context.tables.read("event_filings"), context.tables.read("filings"), corpus, listed
     )
 
 
@@ -232,6 +276,7 @@ def _screens(context: Context, accession: str) -> pl.DataFrame:
     )
     filing = documents.row(0, named=True)
     kind, passed, matches = screen(filing["form"], text)
+    is_six_k = filing["form"] in SIX_K_FORMS
     row = {
         "cik": filing["cik"],
         "accession": accession,
@@ -240,6 +285,7 @@ def _screens(context: Context, accession: str) -> pl.DataFrame:
         "screen": kind,
         "passed": passed,
         "matches": matches,
+        "stated_date": stated_date(text) if is_six_k else None,
     }
     return pl.DataFrame([row], schema=SCREENS_SCHEMA)
 
@@ -249,7 +295,7 @@ DISCLOSURES = Step(
     version="1",
     compute=_disclosures,
     partitions=lambda context: [context.settings.corpus],
-    inputs=("events", "filings"),
+    inputs=("event_filings", "filings"),
     checks=(
         checks.schema(DISCLOSURES_SCHEMA),
         checks.not_null("cik", "accession", "form", "accepted_at"),
@@ -274,8 +320,8 @@ DISCLOSURE_DOCUMENTS = Step(
 
 DISCLOSURE_SCREENS = Step(
     name="disclosure_screens",
-    # Bump when a screen's keywords change.
-    version="2",
+    # Bump when a screen's keywords or the dateline rule change.
+    version="4",
     compute=_screens,
     partitions=_accessions,
     inputs=("disclosure_documents",),

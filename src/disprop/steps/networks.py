@@ -60,7 +60,7 @@ def _correlation_partners(context: Context, _: str) -> pl.DataFrame:
         .select("cik", "session", "ret")
         .collect()
     )
-    events = context.tables.read("events").select("cik", "day0")
+    events = context.tables.read("event_filings").select("cik", "day0")
     return correlation_partners(returns, events).sort("cik", "as_of", "rank")
 
 
@@ -69,7 +69,7 @@ CORRELATION_PARTNERS = Step(
     version="1",
     compute=_correlation_partners,
     partitions=lambda _: ["all"],
-    inputs=("universe", "events"),
+    inputs=("universe", "event_filings"),
     checks=(
         checks.schema(CORRELATION_PARTNERS_SCHEMA),
         checks.not_null("cik", "as_of", "partner", "rank", "correlation"),
