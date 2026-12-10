@@ -129,6 +129,7 @@ def test_the_output_schema_is_strict_and_names_the_match_before_judging() -> Non
 def test_the_step_judges_each_channel_against_the_span_and_skips_channels_without_history(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # q2late joined the earlier Event but was accepted after q3, so q3 cannot be compared with it.
     context = Context(
         settings=Settings(data_dir=tmp_path, sec_user_agent=""),
         tables=Tables(tmp_path / "tables"),
@@ -136,7 +137,12 @@ def test_the_step_judges_each_channel_against_the_span_and_skips_channels_withou
     )
     events = pl.DataFrame(
         [
-            {"event_id": "q2", "cik": 1, "first_accepted_at": at(7, 28), "accessions": ["q2"]},
+            {
+                "event_id": "q2",
+                "cik": 1,
+                "first_accepted_at": at(7, 28),
+                "accessions": ["q2", "q2late"],
+            },
             {"event_id": "q3", "cik": 1, "first_accepted_at": at(10, 27), "accessions": ["q3"]},
         ]
     ).with_columns(
@@ -154,7 +160,22 @@ def test_the_step_judges_each_channel_against_the_span_and_skips_channels_withou
         events.select(EVENTS_SCHEMA.keys()).cast(pl.Schema(EVENTS_SCHEMA)),
         "x",
     )
-    for accession, moment in (("q2", at(7, 28)), ("q3", at(10, 27))):
+    for accession, moment in (("q2", at(7, 28)), ("q3", at(10, 27)), ("q2late", at(10, 28))):
+        channels = {"q2": ["demand"], "q3": ["demand", "regulation"], "q2late": ["regulation"]}
+        rows = [
+            {"cik": 1, "accession": accession, "accepted_at": moment, "window": 0, "statement": n,
+             "quote": f"{channel} quote", "channel": channel, "subject": f"{channel} subject",
+             "quantity_direction": "up", "tone": "positive", "scope": "firm_specific",
+             "timing": "realized", "magnitude": "minor", "stated_change": "",
+             "control_subtype": "not_applicable", "counterparties": [],
+             "quote_verified": True, "counterparties_found": True}
+            for n, channel in enumerate(channels[accession])
+        ]  # fmt: skip
+        context.tables.write(
+            "shock_statements", accession, pl.DataFrame(rows, schema=SHOCK_STATEMENTS_SCHEMA), "x"
+        )
+        if accession == "q2late":
+            continue
         kind = {
             "cik": 1,
             "accession": accession,
@@ -165,19 +186,6 @@ def test_the_step_judges_each_channel_against_the_span_and_skips_channels_withou
         }
         context.tables.write(
             "release_kinds", accession, pl.DataFrame([kind], schema=RELEASE_KINDS_SCHEMA), "x"
-        )
-        channels = ["demand"] if accession == "q2" else ["demand", "regulation"]
-        rows = [
-            {"cik": 1, "accession": accession, "accepted_at": moment, "window": 0, "statement": n,
-             "quote": f"{channel} quote", "channel": channel, "subject": f"{channel} subject",
-             "quantity_direction": "up", "tone": "positive", "scope": "firm_specific",
-             "timing": "realized", "magnitude": "minor", "stated_change": "",
-             "control_subtype": "not_applicable", "counterparties": [],
-             "quote_verified": True, "counterparties_found": True}
-            for n, channel in enumerate(channels)
-        ]  # fmt: skip
-        context.tables.write(
-            "shock_statements", accession, pl.DataFrame(rows, schema=SHOCK_STATEMENTS_SCHEMA), "x"
         )
 
     messages: list[str] = []
@@ -200,5 +208,5 @@ def test_the_step_judges_each_channel_against_the_span_and_skips_channels_withou
     assert _reads(context, "q3") == {
         "events": ["development"],
         "release_kinds": ["q2", "q3"],
-        "shock_statements": ["q3", "q2"],
+        "shock_statements": ["q3", "q2", "q2late"],
     }

@@ -160,6 +160,7 @@ class Alias:
 class Candidate:
     cik: int
     alias: str
+    # The alias's kind as known at the moment: a former name valid then is a "name".
     kind: str
     # "exact" for a company's name valid then, "alias" for any other alias known then, "fuzzy"
     # for a similar name or alias known then.
@@ -216,8 +217,9 @@ class Resolver:
             alias = self._aliases[position]
             if not alias.known_by(moment):
                 continue
-            exact = alias.kind in NAME_KINDS and alias.valid_at(moment)
-            offer(Candidate(alias.cik, alias.name, alias.kind, "exact" if exact else "alias", 1.0))
+            exact = _is_name_then(alias, moment)
+            kind = _kind_then(alias, moment)
+            offer(Candidate(alias.cik, alias.name, kind, "exact" if exact else "alias", 1.0))
         grams = _trigrams(key)
         shared: dict[int, int] = {}
         for gram in grams:
@@ -227,11 +229,25 @@ class Resolver:
             score = count / (len(grams) + self._trigram_counts[position] - count)
             alias = self._aliases[position]
             if score >= MIN_FUZZY_SCORE and alias.known_by(moment):
-                offer(Candidate(alias.cik, alias.name, alias.kind, "fuzzy", round(score, 3)))
+                kind = _kind_then(alias, moment)
+                offer(Candidate(alias.cik, alias.name, kind, "fuzzy", round(score, 3)))
         ranked = sorted(best.values(), key=_rank)
         matched = [candidate for candidate in ranked if candidate.match != "fuzzy"]
         fuzzy = [candidate for candidate in ranked if candidate.match == "fuzzy"]
         return (matched + fuzzy[:fuzzy_limit])[:limit]
+
+
+def _is_name_then(alias: Alias, moment: datetime) -> bool:
+    return alias.kind in NAME_KINDS and alias.valid_at(moment)
+
+
+def _kind_then(alias: Alias, moment: datetime) -> str:
+    """The alias's kind as known at the moment: a name the company still had then is its name.
+
+    A name it later gave up is a former name only from the rename, so a filing made before then
+    learns nothing of the rename.
+    """
+    return "name" if _is_name_then(alias, moment) else alias.kind
 
 
 def _rank(candidate: Candidate) -> tuple[int, float]:

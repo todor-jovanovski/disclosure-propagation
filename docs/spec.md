@@ -253,7 +253,7 @@ These rules seed the annotation guide.
 ### 6.1 Inputs and Masking
 
 - The Event's disclosures: each 8-K's body and all its exhibits, or each 6-K.
-- For Novelty, the Source's earlier Shock statements, from its Events since and including its previous scheduled release.
+- For Novelty, the Source's earlier Shock statements, from its Events since and including its previous scheduled release, of disclosures accepted before the Event.
 - For the guidance change, the Source's latest earlier guidance for each item and horizon, from its earlier Reported figures.
 - The Source's name, ticker and brand names are masked in all inputs, and counterparty names stay visible.
 - Names and tickers come from the dated aliases (5.4); brand and product-line names come from a Research model task that lists them from the opening of the business description of each of the Source's annual reports, each name quoted and verified, and used from that report's Knowledge time.
@@ -267,7 +267,7 @@ These rules seed the annotation guide.
    The same call decides the disclosure's Release kind, quoting the sentence it rests on, such as the headline.
    The figures' accuracy is measured automatically against the XBRL facts filed later for the same period: a quarter against the 10-Q, and a fourth quarter through the release's full-year figures against the 10-K, because few filers tag a three-month fourth quarter; foreign private issuers tag only the full year.
 3. The Research model splits each window of the masked narrative into Shock statements and types them in the same call, each with its Verified quote ahead of its fields (6.3), as Link extraction does; long disclosures span several windows.
-4. A second, short call per Event and Channel judges Novelty by comparing the Event's statements with the Source's earlier verified statements of that Channel, from its Events since and including its previous scheduled release and at most 400 days back; a Channel without earlier statements is new without a call.
+4. A second, short call per Event and Channel judges Novelty by comparing the Event's statements with the Source's earlier verified statements of that Channel, from its Events since and including its previous scheduled release and at most 400 days back, of disclosures accepted before the Event; a Channel without earlier statements is new without a call.
    A statement judged changed or reiterated must name the earlier statement it matches, and one that names none counts as new, since nothing shows an earlier statement on its subject.
    An Event's Release kind is the strongest verified kind among its disclosures.
 5. Resolve counterparties (5.4), each name once per disclosure from the masked quotes that use it; the Source is never a candidate.

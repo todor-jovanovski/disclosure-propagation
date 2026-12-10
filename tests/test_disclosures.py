@@ -1,9 +1,31 @@
 from datetime import UTC, date, datetime
+from pathlib import Path
 
 import polars as pl
 import pytest
 
-from disprop.steps.disclosures import corpus_disclosures, screen, stated_date, wanted
+from disprop.config import Settings
+from disprop.pipeline import Context
+from disprop.raw import RawStore
+from disprop.steps.disclosures import (
+    DOCUMENTS_SCHEMA,
+    INDEX_TYPE,
+    corpus_disclosures,
+    disclosure_blocks,
+    filer_name,
+    screen,
+    stated_date,
+    wanted,
+)
+from disprop.tables import Tables
+
+INDEX = """
+<div class="companyInfo">
+  <span class="companyName">AMERISOURCEBERGEN CORP (Filer)
+ <acronym title="Central Index Key">CIK</acronym>:
+ <a href="/cgi-bin/browse-edgar?CIK=0001140859&amp;action=getcompany">0001140859</a></span>
+</div>
+"""
 
 
 def test_documents_are_the_body_and_press_releases_or_every_6k_exhibit() -> None:
@@ -13,6 +35,35 @@ def test_documents_are_the_body_and_press_releases_or_every_6k_exhibit() -> None
     assert wanted("6-K", "EX-1", "release.htm")
     assert not wanted("6-K", "EX-101.INS", "x.htm")
     assert not wanted("6-K", "GRAPHIC", "logo.jpg")
+
+
+def test_the_filer_is_named_as_of_the_filing_and_its_index_page_is_no_content(
+    tmp_path: Path,
+) -> None:
+    context = Context(
+        settings=Settings(data_dir=tmp_path, sec_user_agent=""),
+        tables=Tables(tmp_path / "tables"),
+        raw=RawStore(tmp_path / "raw"),
+    )
+    body = b"<html><body><p>Item 5.02 Departure of Certain Officers.</p></body></html>"
+    rows = []
+    for sequence, name, kind, content in (
+        (0, "a-index.htm", INDEX_TYPE, INDEX.encode()),
+        (1, "body.htm", "8-K", body),
+    ):
+        stored = context.raw.put_bytes(source="sec", key=f"a/{name}", url="u", content=content)
+        rows.append(
+            {"cik": 1140859, "accession": "a", "form": "8-K",
+             "accepted_at": datetime(2021, 8, 18, tzinfo=UTC), "sequence": sequence,
+             "document": name, "type": kind, "description": None, "size": len(content),
+             "sha256": stored.sha256}
+        )  # fmt: skip
+    documents = pl.DataFrame(rows, schema=DOCUMENTS_SCHEMA)
+    context.tables.write("disclosure_documents", "a", documents, "x")
+
+    # SEC's current data calls this company Cencora, the name it took in 2023.
+    assert filer_name(context, "a", 1140859) == "AMERISOURCEBERGEN CORP"
+    assert [description for description, _ in disclosure_blocks(context, "a")] == ["8-K"]
 
 
 def test_screens_keep_candidate_earnings_events_and_officer_changes() -> None:

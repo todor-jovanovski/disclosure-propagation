@@ -3,12 +3,14 @@
 An Event's Release kind is the strongest verified kind among its disclosures: a scheduled release,
 then a preliminary release, then an update. The earlier statements of an Event are the Source's
 verified statements from its Events since and including its previous scheduled release, within
-the longest span; one call per Channel compares them with the Event's own.
+the longest span, of disclosures accepted before the Event: a late filing that joined an earlier
+Event after this one began is not compared. One call per Channel compares them with the Event's
+own.
 """
 
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 import polars as pl
@@ -71,15 +73,17 @@ def _existing(context: Context, dataset: str, accessions: Sequence[str]) -> list
     return [accession for accession in accessions if accession in available]
 
 
-def _statements(context: Context, accessions: Sequence[str]) -> list[Statement]:
+def _statements(
+    context: Context, accessions: Sequence[str], before: datetime | None = None
+) -> list[Statement]:
+    """The verified statements of these disclosures, only those accepted before a moment if set."""
     present = _existing(context, "shock_statements", accessions)
     if not present:
         return []
-    frame = (
-        context.tables.read("shock_statements", present)
-        .filter(pl.col("quote_verified"))
-        .sort("accepted_at", "accession", "statement")
-    )
+    frame = context.tables.read("shock_statements", present).filter(pl.col("quote_verified"))
+    if before is not None:
+        frame = frame.filter(pl.col("accepted_at") < before)
+    frame = frame.sort("accepted_at", "accession", "statement")
     return [
         Statement(
             accession=row["accession"],
@@ -120,7 +124,11 @@ def _context_for(context: Context, event_id: str) -> tuple[dict[str, Any], pl.Da
 def _novelty(context: Context, event_id: str) -> pl.DataFrame:
     event, earlier_events, _ = _context_for(context, event_id)
     current = _statements(context, event["accessions"])
-    earlier = _statements(context, earlier_events.get_column("accessions").explode().to_list())
+    earlier = _statements(
+        context,
+        earlier_events.get_column("accessions").explode().to_list(),
+        before=event["first_accepted_at"],
+    )
     client = research_model.client(context)
 
     def judge(channel: str) -> tuple[list[Judged], int]:

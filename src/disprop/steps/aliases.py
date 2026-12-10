@@ -3,7 +3,9 @@
 A company's SEC name is valid from its last rename and its former names over their recorded
 periods; short forms ("Micron" for Micron Technology) and acronyms ("AMD") share their validity.
 Subsidiaries are known from the first annual report listing them, until a later report of the same
-parent with a subsidiary list omits them. Tickers are known from their first sighting.
+parent with a subsidiary list omits them. Tickers are known from their first sighting, and one that
+SEC's current company data still lists stays valid, so the Source's ticker is masked in filings
+accepted after the latest snapshot too.
 """
 
 from datetime import UTC, date, datetime, time
@@ -110,7 +112,7 @@ def ticker_aliases(listings: pl.DataFrame) -> pl.DataFrame:
         pl.col("symbol").str.to_lowercase().alias("key"),
         pl.lit("ticker").alias("kind"),
         pl.col("first_seen").alias("valid_from"),
-        pl.col("last_seen").alias("valid_to"),
+        pl.when(pl.col("from_current")).then(None).otherwise(pl.col("last_seen")).alias("valid_to"),
         pl.col("first_seen").alias("known_at"),
     )
 
@@ -130,7 +132,7 @@ def _aliases(context: Context, _: str) -> pl.DataFrame:
 
 ALIASES = Step(
     name="aliases",
-    version="1",
+    version="2",
     compute=_aliases,
     partitions=lambda _: ["all"],
     inputs=("companies", "listings", "annual_report_subsidiaries"),

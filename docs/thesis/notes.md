@@ -138,6 +138,10 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
 - 2026-12-10: 6-K timing: spec 4.2 first timed a 6-K from the earlier of its home-market release time, when stated, and its acceptance, but releases state a date, not a time, so a 6-K is timed like an 8-K with its release's dateline ("HSINCHU, Taiwan, R.O.C. - March 10, 2022 -") as its Event date.
   Acceptance rarely lags the home release: of the sample's 230 6-Ks that pass the earnings screen, 136 have a dateline, 5 are timed from it because they were filed one to four sessions later (TSMC's October 2023 revenue report, released on Friday 10 November and filed on Monday), and 1 dateline lies beyond four sessions (ASML's AGM results) and falls back to acceptance; TSMC accepts 98 of its 103 screened 6-Ks before 9:00 Eastern.
   A dateline must follow a place name's comma or a dash: without that rule, balance-sheet cells such as "[issued: 300,614,178; December 31, 2020 - 300,527,416]" in Magna's statements were read as datelines.
+- 2026-12-10: Every per-filing step goes stale with each SEC snapshot, because its fingerprint covers whole tables (the corpus's disclosures or annual reports, companies, aliases, Universe) that change daily, though it reads only its own filing's row, its Source's rows and data as of its acceptance.
+  The full corpus would have 599,639 disclosures (321,164 8-Ks and 278,475 6-Ks) and 64,281 annual reports of 8,876 Listed firms.
+  Reading the corpus's disclosures table to find one filing's row takes 11 ms at that size, so one pass of a step's per-partition reads takes about 1.9 hours before anything is computed.
+  Recomputing a stale partition whose model calls are cached costs CPU only, but it adds up: preparing a disclosure's masked excerpt and statement windows takes 87 ms, and the passage filter 0.25 seconds per report, 4.5 hours over the full corpus's reports.
 
 ## 4. Measuring the company network (RQ1)
 
@@ -269,6 +273,12 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   Every symbol after an exchange's name is masked, because a home-market code names a company as surely as its ticker ("TWSE: 2330" is TSMC), and so are web and e-mail addresses ("investor.tesla.com").
   A release takes 0.01-0.1 seconds to mask once the aliases are loaded (0.5 seconds).
   The brand task reads the first 16,000 characters of the business description: a 10-K's Item 1 or a 20-F's Item 4, otherwise from the first heading that is a whole business heading ("Our Products", "4. Our Business & Strategy"; table-of-contents rows such as "Our Products | 17" do not count); 6 of the sample's 190 reports have no such heading (GE in every year, Intel's 2020 10-K and Magna's 2022 40-F) and are read from their start.
+- 2026-12-10: Four lookahead leaks, found while measuring why per-filing steps go stale with every SEC snapshot, and fixed before any model ran:
+  Entity resolution described a name the company still had at the filing as its "former name" whenever it was renamed later ("Facebook" in February 2021, AmerisourceBergen before August 2023), which tells the model a rename is coming; a name valid at the filing is now described as its name.
+  The CEO and CFO classification put SEC's current name into the prompt, so AmerisourceBergen's seven 5.02 8-Ks of 2020-2023 would have reached the model as "Cencora, Inc."; the filer's name now comes from the filing's EDGAR index page, kept with each disclosure's documents as with annual reports.
+  Novelty compared an Event with every disclosure of the Source's earlier Events, including one accepted after the Event that joined an earlier Event through its Event date (an officer change filed days late); only disclosures accepted before the Event now count.
+  A ticker's alias ended at its last sighting, which for the 7,715 tickers in SEC's current company data is the snapshot date, so a Source's ticker would have stayed unmasked in every live filing accepted after the latest snapshot; those tickers are now open-ended.
+- 2026-12-10: 11,408 of the 20,310 companies' current names have no Knowledge time, because SEC records no start for a name never changed, and the Resolver treats them as always known; 3,755 of those companies first appear among the filings in 2021 or later, so they can be offered as candidates for the sample's 2020 filings.
 
 ## 9. The system
 

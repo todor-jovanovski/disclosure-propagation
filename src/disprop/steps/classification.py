@@ -3,8 +3,8 @@
 A 6-K is an Earnings Event only if it releases new results for a completed period or new guidance,
 and an 8-K whose only Event item is 5.02 is a Material Event only if it changes the CEO or CFO.
 Disclosures that fail the keyword screen are not sent to the Research model; the others are
-classified from the start of each of their documents, and a positive decision counts only when its
-quote is found in what the model read.
+classified from the start of each of their documents, under the filer's name as of the filing, and a
+positive decision counts only when its quote is found in what the model read.
 """
 
 import polars as pl
@@ -20,7 +20,7 @@ from disprop.classification import (
 )
 from disprop.extraction import verified
 from disprop.pipeline import Context, Step
-from disprop.steps.disclosures import SIX_K_FORMS, _accessions, disclosure_blocks
+from disprop.steps.disclosures import SIX_K_FORMS, _accessions, disclosure_blocks, filer_name
 
 CLASSES_SCHEMA: dict[str, pl.DataType] = {
     "cik": pl.Int64(),
@@ -72,9 +72,8 @@ def _disclosure_classes(context: Context, accession: str) -> pl.DataFrame:
                 for description, blocks in disclosure_blocks(context, accession)
             ]
         )
-        names = context.tables.read("companies").filter(pl.col("cik") == filing["cik"])
-        filer = names.get_column("name").first() if names.height else str(filing["cik"])
-        message = render(str(filer), filing["form"], filing["accepted_at"].date().isoformat(), text)
+        filer = filer_name(context, accession, filing["cik"])
+        message = render(filer, filing["form"], filing["accepted_at"].date().isoformat(), text)
         client = research_model.client(context)
         if is_six_k:
             release: EarningsEvent = client.run(EARNINGS_EVENT_TASK, message)
@@ -92,7 +91,7 @@ DISCLOSURE_CLASSES = Step(
     version="2",
     compute=_disclosure_classes,
     partitions=_accessions,
-    inputs=("disclosures", "disclosure_documents", "disclosure_screens", "companies"),
+    inputs=("disclosures", "disclosure_documents", "disclosure_screens"),
     reads=lambda _, accession: {
         "disclosure_documents": [accession],
         "disclosure_screens": [accession],

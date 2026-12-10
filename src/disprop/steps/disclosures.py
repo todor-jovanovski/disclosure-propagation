@@ -2,11 +2,14 @@
 
 Each filing is its own partition. An 8-K's documents are its body and its press-release exhibits
 (Exhibit 99), and a 6-K's are its cover and every text exhibit, since a foreign issuer's earnings
-release is usually an exhibit. Two keyword screens shrink the Research model's classification
-work at high recall (spec 4.1 and 6.6): a 6-K is a candidate Earnings Event when it names a
-period, a month included, or guidance, and reports results such as revenue, earnings or
-deliveries; an 8-K is a candidate CEO or CFO change when it names one of those offices, which
-matters for the 8-Ks whose only material item is 5.02. The screens also record the date a 6-K's
+release is usually an exhibit. The filing's index page is kept as a document too, because it names
+the filer as it was called when it filed, which SEC's current company data does not.
+
+Two keyword screens shrink the Research model's classification work at high recall (spec 4.1 and
+6.6): a 6-K is a candidate Earnings Event when it names a period, a month included, or guidance,
+and reports results such as revenue, earnings or deliveries; an 8-K is a candidate CEO or CFO
+change when it names one of those offices, which matters for the 8-Ks whose only material item is
+5.02. The screens also record the date a 6-K's
 release states in its dateline ("HSINCHU, Taiwan, R.O.C. - March 10, 2022 -"), which times it as an
 8-K's Event date does.
 """
@@ -67,6 +70,8 @@ SCREENS_SCHEMA: dict[str, pl.DataType] = {
 
 SIX_K_FORMS = ("6-K", "6-K/A")
 _EXHIBIT = re.compile(r"^EX-99", re.IGNORECASE)
+# The document type of a filing's EDGAR index page among its documents.
+INDEX_TYPE = "INDEX"
 PERIOD = re.compile(
     r"\b(?:(?:first|second|third|fourth|1st|2nd|3rd|4th)[- ]quarter|Q[1-4]|[1-4]Q\s?\d{2}|"
     r"(?:full|fiscal|financial)[- ]year|half[- ]year|first half|second half|interim|"
@@ -217,14 +222,26 @@ def _documents(context: Context, accession: str) -> pl.DataFrame:
     disclosures = context.tables.read("disclosures", [context.settings.corpus])
     filing = disclosures.filter(pl.col("accession") == accession).row(0, named=True)
     cik, form = filing["cik"], filing["form"]
+    index_name = f"{accession}-index.htm"
     index = context.fetch(
-        source="sec",
-        key=f"{accession}/{accession}-index.htm",
-        url=edgar.filing_index_url(cik, accession),
+        source="sec", key=f"{accession}/{index_name}", url=edgar.filing_index_url(cik, accession)
     )
     if index is None:
         raise RuntimeError(f"{accession} has no index page")
-    rows: list[dict[str, Any]] = []
+    rows: list[dict[str, Any]] = [
+        {
+            "cik": cik,
+            "accession": accession,
+            "form": form,
+            "accepted_at": filing["accepted_at"],
+            "sequence": 0,
+            "document": index_name,
+            "type": INDEX_TYPE,
+            "description": "EDGAR filing index",
+            "size": len(index),
+            "sha256": hashlib.sha256(index).hexdigest(),
+        }
+    ]
     for listed in edgar.parse_filing_index(decode(index)):
         if not wanted(form, listed["type"], listed["document"]):
             continue
@@ -267,9 +284,25 @@ def screen(form: str, text: str) -> tuple[str, bool, list[str]]:
     return "officer_change", bool(offices), offices
 
 
+def filer_name(context: Context, accession: str, cik: int) -> str:
+    """The filer's name as of the filing, from the filing's index page."""
+    documents = context.tables.read("disclosure_documents", [accession])
+    filers = [
+        (name, filer)
+        for row in documents.filter(pl.col("type") == INDEX_TYPE).iter_rows(named=True)
+        for name, filer in edgar.parse_filing_filers(decode(context.raw.read_bytes(row["sha256"])))
+    ]
+    named = [name for name, filer in filers if filer == cik] or [name for name, _ in filers]
+    return named[0] if named else str(cik)
+
+
+def _content(documents: pl.DataFrame) -> pl.DataFrame:
+    return documents.filter(pl.col("type") != INDEX_TYPE)
+
+
 def disclosure_blocks(context: Context, accession: str) -> list[tuple[str, list[Block]]]:
-    """Each document of a disclosure in filing order: its description and its blocks."""
-    documents = context.tables.read("disclosure_documents", [accession]).sort("sequence")
+    """Each document of a disclosure in filing order, the index page aside: description, blocks."""
+    documents = _content(context.tables.read("disclosure_documents", [accession])).sort("sequence")
     return [
         (
             document["description"] or document["type"] or document["document"],
@@ -280,7 +313,7 @@ def disclosure_blocks(context: Context, accession: str) -> list[tuple[str, list[
 
 
 def _screens(context: Context, accession: str) -> pl.DataFrame:
-    documents = context.tables.read("disclosure_documents", [accession]).sort("sequence")
+    documents = _content(context.tables.read("disclosure_documents", [accession])).sort("sequence")
     if documents.is_empty():
         return pl.DataFrame(schema=SCREENS_SCHEMA)
     text = "\n".join(
@@ -317,7 +350,7 @@ DISCLOSURES = Step(
 
 DISCLOSURE_DOCUMENTS = Step(
     name="disclosure_documents",
-    version="1",
+    version="2",
     compute=_documents,
     partitions=_accessions,
     # Volatile: filed documents never change, so a filing is fetched once; the input orders runs.

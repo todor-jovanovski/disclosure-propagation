@@ -81,8 +81,11 @@ def test_candidates_are_dated_exact_alias_and_fuzzy_matches() -> None:
         return [(c.cik, c.match) for c in resolver.candidates(name, moment)]
 
     assert found("AmerisourceBergen Corporation", at(2022)) == [(1, "exact")]
+    # Before the rename the name is the company's name, not yet a former one.
+    assert [c.kind for c in resolver.candidates("AmerisourceBergen", at(2022))] == ["name"]
     # A former name still matches, as an alias, after the rename.
     assert found("AmerisourceBergen", at(2024)) == [(1, "alias")]
+    assert [c.kind for c in resolver.candidates("AmerisourceBergen", at(2024))] == ["former_name"]
     # A name is no candidate before it was known.
     assert found("Cencora", at(2022)) == []
     assert found("Cencora", at(2024)) == [(1, "exact")]
