@@ -263,6 +263,7 @@ These rules seed the annotation guide.
 
 1. Parse the disclosure into narrative and tables.
 2. The Research model extracts Reported figures from the disclosure's tables and text: GAAP diluted EPS and adjusted EPS, labeled apart, revenue, and guidance per item and horizon, each with its period and a quote (the table row or sentence) that must appear in the disclosure and contain the value.
+   It reads a masked excerpt of at most 24,000 characters: the opening of each document, paragraphs that guide, the tables whose rows report earnings per share, revenue or an outlook, and other text that states them, as in releases without table markup.
    The same call decides the disclosure's Release kind, quoting the sentence it rests on, such as the headline.
    The figures' accuracy is measured automatically against the XBRL facts filed later for the same period: a quarter against the 10-Q, and a fourth quarter through the release's full-year figures against the 10-K, because few filers tag a three-month fourth quarter; foreign private issuers tag only the full year.
 3. The Research model splits each window of the masked narrative into Shock statements and types them in the same call, each with its Verified quote ahead of its fields (6.3), as Link extraction does; long disclosures span several windows.

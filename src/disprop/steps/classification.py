@@ -18,10 +18,9 @@ from disprop.classification import (
     excerpt,
     render,
 )
-from disprop.documents import document_blocks
 from disprop.extraction import verified
 from disprop.pipeline import Context, Step
-from disprop.steps.disclosures import SIX_K_FORMS, _accessions
+from disprop.steps.disclosures import SIX_K_FORMS, _accessions, disclosure_blocks
 
 CLASSES_SCHEMA: dict[str, pl.DataType] = {
     "cik": pl.Int64(),
@@ -67,19 +66,10 @@ def _disclosure_classes(context: Context, accession: str) -> pl.DataFrame:
         "is_event": False,
     }
     if passed:
-        documents = context.tables.read("disclosure_documents", [accession]).sort("sequence")
         text = excerpt(
             [
-                (
-                    document["description"] or document["type"] or document["document"],
-                    "\n".join(
-                        block.text
-                        for block in document_blocks(
-                            context.raw.read_bytes(document["sha256"]), document["document"]
-                        )
-                    ),
-                )
-                for document in documents.iter_rows(named=True)
+                (description, "\n".join(block.text for block in blocks))
+                for description, blocks in disclosure_blocks(context, accession)
             ]
         )
         names = context.tables.read("companies").filter(pl.col("cik") == filing["cik"])

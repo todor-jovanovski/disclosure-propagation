@@ -16,8 +16,8 @@ from disprop.llm import Task
 MAX_DOCUMENT_CHARACTERS = 6_000
 MAX_CHARACTERS = 20_000
 MAX_OUTPUT_TOKENS = 2_048
-# An 8-K's first item heading, after the cover page's boilerplate.
-_FIRST_ITEM = re.compile(r"^Item\s*\d+\.\d{2}\b", re.MULTILINE | re.IGNORECASE)
+# An 8-K's first item heading, after the cover page's boilerplate; "Item 2.02Results" happens.
+_FIRST_ITEM = re.compile(r"^Item\s*\d+\.\d{2}(?!\d)", re.MULTILINE | re.IGNORECASE)
 
 
 class EarningsEvent(BaseModel):

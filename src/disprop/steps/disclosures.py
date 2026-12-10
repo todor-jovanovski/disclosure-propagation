@@ -20,7 +20,7 @@ from typing import Any
 import polars as pl
 
 from disprop import checks, development_sample
-from disprop.documents import decode, document_blocks
+from disprop.documents import Block, decode, document_blocks
 from disprop.pipeline import Context, Step
 from disprop.sources import edgar
 from disprop.steps.annual_reports import TEXT_EXTENSIONS
@@ -263,16 +263,24 @@ def screen(form: str, text: str) -> tuple[str, bool, list[str]]:
     return "officer_change", bool(offices), offices
 
 
+def disclosure_blocks(context: Context, accession: str) -> list[tuple[str, list[Block]]]:
+    """Each document of a disclosure in filing order: its description and its blocks."""
+    documents = context.tables.read("disclosure_documents", [accession]).sort("sequence")
+    return [
+        (
+            document["description"] or document["type"] or document["document"],
+            document_blocks(context.raw.read_bytes(document["sha256"]), document["document"]),
+        )
+        for document in documents.iter_rows(named=True)
+    ]
+
+
 def _screens(context: Context, accession: str) -> pl.DataFrame:
     documents = context.tables.read("disclosure_documents", [accession]).sort("sequence")
     if documents.is_empty():
         return pl.DataFrame(schema=SCREENS_SCHEMA)
     text = "\n".join(
-        block.text
-        for document in documents.iter_rows(named=True)
-        for block in document_blocks(
-            context.raw.read_bytes(document["sha256"]), document["document"]
-        )
+        block.text for _, blocks in disclosure_blocks(context, accession) for block in blocks
     )
     filing = documents.row(0, named=True)
     kind, passed, matches = screen(filing["form"], text)
