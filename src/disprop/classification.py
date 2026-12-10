@@ -1,4 +1,4 @@
-"""The Event classification tasks: 6-K earnings releases and CEO or CFO changes (spec 6.6).
+"""The Event classification tasks: 6-K Earnings Events and CEO or CFO changes (spec 4.1 and 6.6).
 
 A keyword screen keeps the disclosures that could be either (`disclosure_screens`), and the
 Research model decides, quoting the sentence it decides from. The quote must appear in the
@@ -20,12 +20,13 @@ MAX_OUTPUT_TOKENS = 2_048
 _FIRST_ITEM = re.compile(r"^Item\s*\d+\.\d{2}\b", re.MULTILINE | re.IGNORECASE)
 
 
-class EarningsRelease(BaseModel):
+class EarningsEvent(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    # The sentence that reports the results, copied from the filing; empty when there is none.
+    # The sentence that releases the results or guidance, copied from the filing; empty when
+    # there is none.
     quote: str
-    earnings_release: bool
+    releases_results_or_guidance: bool
 
 
 class OfficerChange(BaseModel):
@@ -36,18 +37,20 @@ class OfficerChange(BaseModel):
     officer_change: bool
 
 
-EARNINGS_RELEASE_SYSTEM = """You classify reports that foreign companies file with the SEC on \
+EARNINGS_EVENT_SYSTEM = """You classify reports that foreign companies file with the SEC on \
 Form 6-K.
-Decide whether the filing reports the filer's own financial results for a completed fiscal \
-period: a quarter, a half-year or a full year, as in an earnings release, an interim report or \
-annual results with figures such as revenue, profit or earnings per share.
-These are not earnings releases: monthly or weekly sales or delivery figures, notices of a coming \
-results date or call, transcripts and presentations of results released before, resolutions of a \
-board or a shareholders' meeting that approve financial statements, dividend or meeting notices, \
-and other companies' results.
-Copy into quote, character for character, the sentence of the filing that reports the results \
-(as "TSMC Reports Third Quarter EPS of NT$5.30"), or leave it empty when the filing is not an \
-earnings release."""
+Decide whether the filing releases new information about the filer's own results or outlook:
+- financial or operating results for a completed period, a quarter, a half-year, a full year or \
+a month, such as revenue, profit, earnings per share, monthly revenue or vehicle deliveries, \
+including preliminary results; or
+- new or changed guidance for a coming period, such as expected revenue, margins or earnings.
+These do not count: results the filing says were released before and now furnishes again, such \
+as presentations or transcripts of an earlier release; resolutions of a board or a shareholders' \
+meeting that approve financial statements already released; notices of a coming results date, \
+call or meeting; dividend, share buyback or governance notices; and other companies' results.
+Copy into quote, character for character, the sentence of the filing that releases the results \
+or the guidance (as "TSMC Reports Third Quarter EPS of NT$5.30" or "revenue for February 2022 \
+was approximately NT$146.93 billion"), or leave it empty when the filing releases neither."""
 
 OFFICER_CHANGE_SYSTEM = """You classify current reports that US companies file with the SEC on \
 Form 8-K under Item 5.02.
@@ -61,11 +64,12 @@ Copy into quote, character for character, the sentence of the filing that report
 (as "On March 3, 2022, John Smith resigned as Chief Financial Officer"), or leave it empty when \
 the filing reports no such change."""
 
-EARNINGS_RELEASE_TASK = Task(
-    name="earnings_release",
-    version="1",
-    system=EARNINGS_RELEASE_SYSTEM,
-    output=EarningsRelease,
+EARNINGS_EVENT_TASK = Task(
+    name="earnings_event",
+    # Version 1, named earnings_release, accepted only a completed fiscal period's results.
+    version="2",
+    system=EARNINGS_EVENT_SYSTEM,
+    output=EarningsEvent,
     max_tokens=MAX_OUTPUT_TOKENS,
 )
 

@@ -14,11 +14,21 @@ def test_documents_are_the_body_and_press_releases_or_every_6k_exhibit() -> None
     assert not wanted("6-K", "GRAPHIC", "logo.jpg")
 
 
-def test_screens_keep_candidate_earnings_releases_and_officer_changes() -> None:
+def test_screens_keep_candidate_earnings_events_and_officer_changes() -> None:
     release = "TSMC Reports Fourth Quarter EPS of NT$11.41. Net revenue rose 42.8%."
-    assert screen("6-K", release)[:2] == ("earnings_release", True)
-    monthly = "TSMC November 2022 revenue report."
-    assert screen("6-K", monthly)[:2] == ("earnings_release", False)
+    assert screen("6-K", release)[:2] == ("earnings_event", True)
+    monthly = "TSMC February 2022 Revenue Report. Revenue for February 2022 was NT$146.93 billion."
+    assert screen("6-K", monthly)[:2] == ("earnings_event", True)
+    for deliveries in (
+        "NIO delivered 9,985 vehicles in March 2022, up 39.3% year-over-year.",
+        "Li Auto Inc. March 2022 Delivery Update",
+        "XPeng Reports Vehicle Delivery Results for March 2022",
+    ):
+        assert screen("6-K", deliveries)[1] is True
+    guidance = "The company raised its outlook and now expects revenue growth of 10%."
+    assert screen("6-K", guidance)[1] is True
+    dividend = "The Board of Directors approved a cash dividend of NT$2.75 per share."
+    assert screen("6-K", dividend)[1] is False
     departure = "On May 1, John Doe resigned as Chief Financial Officer."
     assert screen("8-K", departure) == ("officer_change", True, ["chief financial officer"])
     director = "The Board elected Jane Roe as a director, effective May 1."

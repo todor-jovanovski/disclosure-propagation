@@ -3,9 +3,10 @@
 Each filing is its own partition. An 8-K's documents are its body and its press-release exhibits
 (Exhibit 99), and a 6-K's are its cover and every text exhibit, since a foreign issuer's earnings
 release is usually an exhibit. Two keyword screens shrink the Research model's classification
-work at high recall (spec 4.1 and 6.6): a 6-K is a candidate earnings release when it states a
-fiscal period and reports financial results, and an 8-K is a candidate CEO or CFO change when it
-names one of those offices, which matters for the 8-Ks whose only material item is 5.02.
+work at high recall (spec 4.1 and 6.6): a 6-K is a candidate Earnings Event when it names a
+period, a month included, or guidance, and reports results such as revenue, earnings or
+deliveries; an 8-K is a candidate CEO or CFO change when it names one of those offices, which
+matters for the 8-Ks whose only material item is 5.02.
 """
 
 import hashlib
@@ -51,7 +52,7 @@ SCREENS_SCHEMA: dict[str, pl.DataType] = {
     "accession": pl.String(),
     "form": pl.String(),
     "accepted_at": pl.Datetime("us", "UTC"),
-    # "earnings_release" for a 6-K, "officer_change" for an 8-K.
+    # "earnings_event" for a 6-K, "officer_change" for an 8-K.
     "screen": pl.String(),
     "passed": pl.Boolean(),
     "matches": pl.List(pl.String()),
@@ -65,10 +66,23 @@ PERIOD = re.compile(
     r"(?:three|six|nine|twelve) months ended|quarter ended|year ended|H[12])\b",
     re.IGNORECASE,
 )
+_MONTH = (
+    r"(?:January|February|March|April|May|June|July|August|September|October|November|December)"
+)
+# Monthly figures, as TSMC's "February 2022 Revenue Report" and "revenue for February 2022" or
+# "delivered 9,985 vehicles in March 2022".
+MONTHLY = re.compile(
+    rf"\b(?:{_MONTH}(?: and {_MONTH})? \d{{4}} (?:net )?(?:revenue|sales|deliver(?:y|ies))|"
+    rf"(?:revenue|sales|deliver(?:y|ies|ed)|results)\b[^.]{{0,60}}?\b(?:for|in) "
+    rf"(?:the month of )?{_MONTH}|monthly)\b",
+    re.IGNORECASE,
+)
+GUIDANCE = re.compile(r"\b(?:guidance|outlook|forecast)\b", re.IGNORECASE)
 RESULTS = re.compile(
     r"\b(?:net (?:income|revenue|revenues|sales|profit|loss|earnings)|revenues?|net sales|"
     r"earnings per (?:share|ADS|ordinary share)|EPS|gross (?:margin|profit)|"
-    r"operating (?:income|profit|margin|result)|EBIT(?:DA)?|financial results|results)\b",
+    r"operating (?:income|profit|margin|result)|EBIT(?:DA)?|financial results|results|"
+    r"deliver(?:y|ies|ed))\b",
     re.IGNORECASE,
 )
 OFFICER = re.compile(
@@ -190,9 +204,17 @@ def _documents(context: Context, accession: str) -> pl.DataFrame:
 def screen(form: str, text: str) -> tuple[str, bool, list[str]]:
     """The keyword screen of a disclosure that needs classification, with its matches."""
     if form in SIX_K_FORMS:
-        periods = sorted({match.group().lower() for match in PERIOD.finditer(text)})
+        periods = sorted(
+            {
+                match.group().lower()
+                for pattern in (PERIOD, MONTHLY)
+                for match in pattern.finditer(text)
+            }
+        )
+        guidance = sorted({match.group().lower() for match in GUIDANCE.finditer(text)})
         results = sorted({match.group().lower() for match in RESULTS.finditer(text)})
-        return "earnings_release", bool(periods and results), periods + results
+        passed = bool((periods or guidance) and results)
+        return "earnings_event", passed, periods + guidance + results
     offices = sorted({match.group().lower() for match in OFFICER.finditer(text)})
     return "officer_change", bool(offices), offices
 
@@ -253,7 +275,7 @@ DISCLOSURE_DOCUMENTS = Step(
 DISCLOSURE_SCREENS = Step(
     name="disclosure_screens",
     # Bump when a screen's keywords change.
-    version="1",
+    version="2",
     compute=_screens,
     partitions=_accessions,
     inputs=("disclosure_documents",),

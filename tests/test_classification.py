@@ -1,7 +1,7 @@
 import pytest
 
 from disprop.classification import (
-    EARNINGS_RELEASE_TASK,
+    EARNINGS_EVENT_TASK,
     MAX_CHARACTERS,
     MAX_DOCUMENT_CHARACTERS,
     OFFICER_CHANGE_TASK,
@@ -63,7 +63,7 @@ def test_the_message_names_the_filer_and_form() -> None:
 
 def test_the_output_schemas_are_strict_and_quote_before_deciding() -> None:
     for task, field in (
-        (EARNINGS_RELEASE_TASK, "earnings_release"),
+        (EARNINGS_EVENT_TASK, "releases_results_or_guidance"),
         (OFFICER_CHANGE_TASK, "officer_change"),
     ):
         schema = task.output.model_json_schema()
