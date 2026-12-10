@@ -270,7 +270,8 @@ These rules seed the annotation guide.
 4. A second, short call per Event and Channel judges Novelty by comparing the Event's statements with the Source's earlier verified statements of that Channel, from its Events since and including its previous scheduled release and at most 400 days back; a Channel without earlier statements is new without a call.
    A statement judged changed or reiterated must name the earlier statement it matches, and one that names none counts as new, since nothing shows an earlier statement on its subject.
    An Event's Release kind is the strongest verified kind among its disclosures.
-5. Resolve counterparties (5.4).
+5. Resolve counterparties (5.4), each name once per disclosure from the masked quotes that use it; the Source is never a candidate.
+6. Assemble each Event's Shock card: its verified statements with their Novelty and resolved counterparties, its Reported figures and guidance, and its Release kind.
 
 ### 6.3 Shock statement fields
 

@@ -12,7 +12,7 @@ The scope was locked on 5 December 2026: lean scope, free data only, one low-end
 Phases 1 (scaffolding) and 2 (the point-in-time foundation) are done: filings, companies, XBRL facts, the trading calendar, Events with Day 0, the ticker history, raw prices with corporate actions, securities, daily total and abnormal returns, SIC history, factors, the Universe with market capitalization, and the survivorship measurement (96% of delisted companies recovered from 2016) are built.
 The development sample is chosen (`src/disprop/development_sample.py`).
 Phase 3 (network and Shock cards on the development sample) is in progress: the sample's annual reports are fetched, sectioned and filtered into candidate passages, and dated aliases, depositary ratios, Baseline ranges and the return-correlation baseline network are built.
-The language-model steps (Link extraction, entity resolution, and the 6-K Earnings Event and CEO or CFO classifications) and the aggregation of Links into Validity periods are written and wait for the in-house GPU; the Shock card design is settled and its pipeline is being built.
+The language-model steps are written and wait for the in-house GPU: Link extraction and entity resolution, the 6-K Earnings Event and CEO or CFO classifications, and the Shock card tasks (brand names for Masking, Reported figures with the Release kind, Shock statements, Novelty and statement counterparties); so are the CPU steps around them: Links with Validity periods, Events merged from classified disclosures, Masking, the XBRL check of Reported figures and the Shock card assembly.
 
 ## Running the pipeline
 

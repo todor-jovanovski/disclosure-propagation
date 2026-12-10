@@ -1,10 +1,11 @@
 """The entity-resolution task: which company a counterparty's name refers to (spec 5.4).
 
-For each counterparty that an annual report's Link records name, the Resolver proposes the companies
-whose names or aliases, known when the report was filed, match the name exactly, as an alias or by
-similar spelling. The Research model reads the passages that use the name and each candidate's
-description as of the filing, and chooses one candidate or none. A name without candidates is an
-External entity under its normalized name, and needs no call.
+For each counterparty that a filing names, in an annual report's Link records or a disclosure's
+Shock statements, the Resolver proposes the companies whose names or aliases, known when the filing
+was accepted, match the name exactly, as an alias or by similar spelling. The Research model reads
+the passages that use the name and each candidate's description as of the filing, and chooses one
+candidate or none. A name without candidates is an External entity under its normalized name, and
+needs no call.
 """
 
 from collections.abc import Sequence
@@ -27,11 +28,12 @@ class Resolution(BaseModel):
     candidate: int | None
 
 
-SYSTEM = """You identify which company a name in an annual report refers to.
-You get the filer of the report, the name as the report writes it, the passages that use it, and \
-numbered candidates: companies registered with the SEC whose names or aliases match the name, each \
-described as of the report's filing. Answer with the number of the candidate that the passages \
-refer to, or null if none of them is that organization.
+SYSTEM = """You identify which company a name in a filing with the SEC refers to.
+You get the filer, the name as the filing writes it, the passages that use it, and numbered \
+candidates: companies registered with the SEC whose names or aliases match the name, each \
+described as of the filing. The filer may be shown as [Company] and its brands as [Brand 1] and \
+so on. Answer with the number of the candidate that the passages refer to, or null if none of \
+them is that organization.
 - A candidate is the organization if the name is its name, a former name, a short form or an \
 acronym of its name, its ticker, or a subsidiary or brand it owns; for a subsidiary that a \
 candidate's annual report lists, answer with that candidate.
@@ -47,7 +49,8 @@ itself or to one of its units."""
 
 RESOLUTION_TASK = Task(
     name="entity_resolution",
-    version="1",
+    # Version 1 spoke of annual reports only.
+    version="2",
     system=SYSTEM,
     output=Resolution,
     max_tokens=MAX_OUTPUT_TOKENS,
@@ -66,7 +69,7 @@ _MATCHED = {
 
 @dataclass(frozen=True)
 class CandidateCompany:
-    """A candidate as the model sees it: facts known when the report was filed."""
+    """A candidate as the model sees it: facts known when the filing was accepted."""
 
     cik: int
     # The company's name at the filing.
