@@ -257,6 +257,7 @@ These rules seed the annotation guide.
 - For the guidance change, the Source's latest earlier guidance for each item and horizon, from its earlier Reported figures.
 - The Source's name, ticker and brand names are masked in all inputs, and counterparty names stay visible.
 - Names and tickers come from the dated aliases (5.4); brand and product-line names come from a Research model task that lists them from the opening of the business description of each of the Source's annual reports, each name quoted and verified, and used from that report's Knowledge time.
+- They become the placeholders [Company], [Ticker] and [Brand n], numbered per Source in order of first listing; a name counts only where it is capitalized, web and e-mail addresses and every symbol after an exchange's name are masked too, and so is the first word of a multi-word name unless the text also uses it as an ordinary lower-case word ("Ford" for Ford Motor, not "General" for General Motors).
 
 ### 6.2 Pipeline
 
