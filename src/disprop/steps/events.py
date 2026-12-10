@@ -262,6 +262,34 @@ def _event_filings(context: Context, _: str) -> pl.DataFrame:
     return find_event_filings(context.tables.read("filings"), context.tables.read("sessions"))
 
 
+def event_disclosure_accessions(context: Context, *, earnings_only: bool = False) -> list[str]:
+    """The corpus's disclosures that are Events on their own, as far as they are classified.
+
+    An 8-K with Item 2.02 or another item material by definition is one, and an 8-K whose only
+    Event item is 5.02 or a 6-K is one once its classification confirms it.
+    """
+    disclosures = context.tables.read("disclosures", [context.settings.corpus])
+    if earnings_only:
+        disclosures = disclosures.filter(
+            (pl.col("event_class") == "earnings") | pl.col("form").is_in(SIX_K_FORMS)
+        )
+    unconditional = disclosures.filter(~pl.col("needs_classification")).get_column("accession")
+    awaiting = set(disclosures.filter(pl.col("needs_classification")).get_column("accession"))
+    classified = [
+        accession for accession in context.tables.partitions("disclosure_classes")
+        if accession in awaiting
+    ]  # fmt: skip
+    confirmed = (
+        context.tables.read("disclosure_classes", classified)
+        .filter(pl.col("is_event"))
+        .get_column("accession")
+        .to_list()
+        if classified
+        else []
+    )
+    return sorted(unconditional.to_list() + confirmed)
+
+
 def _read_some(
     context: Context, dataset: str, partitions: list[str], schema: dict[str, pl.DataType]
 ) -> pl.DataFrame:

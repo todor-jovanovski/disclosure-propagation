@@ -164,7 +164,8 @@ FIGURES_TASK = Task(
 )
 
 
-def _body_start(blocks: Sequence[Block]) -> int:
+def body_start(blocks: Sequence[Block]) -> int:
+    """Where a document's own text starts, after its cover page's boilerplate."""
     for index, block in enumerate(blocks):
         if _FIRST_ITEM.match(block.text):
             return index
@@ -235,7 +236,7 @@ def excerpt(documents: Sequence[tuple[str, Sequence[Block]]]) -> str:
     candidates: list[tuple[int, int, int]] = []
     for number, (_, blocks) in enumerate(documents):
         candidates.extend(
-            (priority, number, index) for priority, index in _selected(blocks, _body_start(blocks))
+            (priority, number, index) for priority, index in _selected(blocks, body_start(blocks))
         )
     kept: set[tuple[int, int]] = set()
     size = 0

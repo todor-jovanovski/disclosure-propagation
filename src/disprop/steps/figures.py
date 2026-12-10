@@ -27,7 +27,8 @@ from disprop.figures import (
     value_in_quote,
 )
 from disprop.pipeline import Context, Step
-from disprop.steps.disclosures import SIX_K_FORMS, disclosure_blocks
+from disprop.steps.disclosures import disclosure_blocks
+from disprop.steps.events import event_disclosure_accessions
 from disprop.steps.masking import source_mask, source_report_accessions
 
 _KEYS: dict[str, pl.DataType] = {
@@ -96,23 +97,7 @@ FIGURE_CHECKS_SCHEMA: dict[str, pl.DataType] = {
 
 
 def _earnings_accessions(context: Context) -> list[str]:
-    """The corpus's Earnings Event disclosures: 8-Ks with Item 2.02 and classified 6-Ks."""
-    disclosures = context.tables.read("disclosures", [context.settings.corpus])
-    eight_ks = disclosures.filter(pl.col("form") == "8-K", pl.col("event_class") == "earnings")
-    six_ks = set(disclosures.filter(pl.col("form").is_in(SIX_K_FORMS)).get_column("accession"))
-    classified = [
-        accession for accession in context.tables.partitions("disclosure_classes")
-        if accession in six_ks
-    ]  # fmt: skip
-    confirmed = (
-        context.tables.read("disclosure_classes", classified)
-        .filter(pl.col("is_event"))
-        .get_column("accession")
-        .to_list()
-        if classified
-        else []
-    )
-    return sorted(eight_ks.get_column("accession").to_list() + confirmed)
+    return event_disclosure_accessions(context, earnings_only=True)
 
 
 def _filing(context: Context, accession: str) -> dict[str, Any]:
@@ -269,10 +254,7 @@ def _reads(context: Context, accession: str) -> dict[str, list[str]]:
             if report in set(context.tables.partitions("brand_names"))
         ],
     }
-    if filing["form"] in SIX_K_FORMS:
-        reads["disclosure_classes"] = [accession]
-    else:
-        reads["disclosure_classes"] = []
+    reads["disclosure_classes"] = [accession] if filing["needs_classification"] else []
     return reads
 
 

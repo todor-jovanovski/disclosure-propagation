@@ -35,6 +35,8 @@ DISCLOSURES_SCHEMA: dict[str, pl.DataType] = {
     # "earnings" or "material" for an 8-K Event; null for a 6-K until it is classified.
     "event_class": pl.String(),
     "needs_classification": pl.Boolean(),
+    # An 8-K's items; null for a 6-K, which has none.
+    "items": pl.List(pl.String()),
 }
 
 DOCUMENTS_SCHEMA: dict[str, pl.DataType] = {
@@ -134,6 +136,7 @@ def corpus_disclosures(
         "accepted_at",
         pl.lit(None, pl.String).alias("event_class"),
         pl.lit(True).alias("needs_classification"),
+        pl.lit(None, pl.List(pl.String)).alias("items"),
     )
     eight_k = event_filings.select(
         "cik",
@@ -142,6 +145,7 @@ def corpus_disclosures(
         "accepted_at",
         "event_class",
         "needs_classification",
+        "items",
     )
     disclosures = pl.concat([eight_k, six_k])
     if corpus == "development":
@@ -300,7 +304,7 @@ def _screens(context: Context, accession: str) -> pl.DataFrame:
 
 DISCLOSURES = Step(
     name="disclosures",
-    version="1",
+    version="2",
     compute=_disclosures,
     partitions=lambda context: [context.settings.corpus],
     inputs=("event_filings", "filings"),

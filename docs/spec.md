@@ -275,6 +275,7 @@ These rules seed the annotation guide.
 | Field | Values | Rule |
 |---|---|---|
 | Channel | One of eleven (below) | The economic quantity the statement is about |
+| Subject | A few words, as "[Brand 1] demand" | What the statement concerns, so that statements of different disclosures about the same thing can be matched for Novelty |
 | Quantity direction | Up, down, or not applicable | Movement of the Channel's quantity, independent of whether it is good for the Source |
 | Tone | Positive or negative for the Source | How the statement bears on the Source's value |
 | Scope | Firm-specific, market-wide, economy-wide | Market-wide only if the statement attributes the cause to the industry, the end market, customers' markets or a named input market; economy-wide only if it attributes it to macro conditions; otherwise firm-specific |

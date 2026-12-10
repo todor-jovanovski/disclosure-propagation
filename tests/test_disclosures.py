@@ -77,6 +77,7 @@ def test_the_development_corpus_holds_the_sample_disclosures_from_the_year_befor
             "accepted_at": [at(2020), at(2019), at(2021)],
             "event_class": ["earnings"] * 3,
             "needs_classification": [False] * 3,
+            "items": [["2.02", "9.01"]] * 3,
         }
     )
     filings = pl.DataFrame(
@@ -90,4 +91,7 @@ def test_the_development_corpus_holds_the_sample_disclosures_from_the_year_befor
 
     disclosures = corpus_disclosures(events, filings, "development", None)
 
-    assert disclosures.select("accession", "form").rows() == [("e1", "8-K"), ("k1", "6-K")]
+    assert disclosures.select("accession", "form", "items").rows() == [
+        ("e1", "8-K", ["2.02", "9.01"]),
+        ("k1", "6-K", None),
+    ]

@@ -25,6 +25,7 @@ from disprop.steps import (
     returns,
     sec,
     securities,
+    statements,
     universe,
 )
 
@@ -50,6 +51,7 @@ def build_registry() -> Registry:
             *disclosures.STEPS,
             *classification.STEPS,
             *figures.STEPS,
+            *statements.STEPS,
             *links.STEPS,
             *masking.STEPS,
             *resolution.STEPS,
