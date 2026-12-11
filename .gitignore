@@ -9,7 +9,8 @@
 
 # Downloaded and derived data never goes into git.
 # Data licenses are personal-use and forbid redistribution.
-/data/
+# Without a trailing slash, so a worktree's link to the main checkout's data is ignored too.
+/data
 !.env.example
 
 # Python

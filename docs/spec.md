@@ -552,18 +552,20 @@ This section is the Ambient Intelligence course component.
 
 ## 18. Build order
 
-Phases are ordered by dependency and by the course delivery order.
+Phases are ordered by dependency; the courses' deadlines add no constraint.
+Work that depends on no earlier phase runs in parallel with it: the app on its own branch, and the Ambient Intelligence component and the forecasting feature tables while the full-corpus model runs hold the GPU.
 
 1. Repository scaffolding: the Python workspace, tooling, the step runner, checks and the leakage-test harness.
 2. Point-in-time foundation: EDGAR and XBRL ingestion, the ticker map, Alpaca prices, entity master, Universe, Events with Day 0, daily abnormal returns, the development sample.
 3. Network and Shock card pipelines on the development sample: sectioning, passage filter, extraction, entity resolution, Links, baseline networks, Reported figures, Shock statements and typing.
-4. The TypeScript workspace, API and mobile app on the network, Events, Shock cards and Baseline ranges, with live polling and notifications (Smart Mobile Applications).
+4. The TypeScript workspace, API and mobile app on the network, Events, Shock cards and Baseline ranges, with live polling and notifications (Smart Mobile Applications), built alongside phases 3 to 6 on the tables that exist, the model steps' tables filling in as their GPU runs land.
 5. Gold set tooling and labels; Research model comparison.
 6. Full-corpus network and Shock cards; surprise measures; intrinsic RQ1 and RQ2 evaluation.
 7. Pre-registration completed and frozen.
 8. Outcomes joined to Events; H1 and the Explanatory track.
-9. Context-aware delivery and its field study (Ambient Intelligence).
+9. Context-aware delivery and its field study (Ambient Intelligence), built alongside phase 6; the field study runs in the first earnings season once it and the app's live polling work.
 10. Predictive track walk-forward, calibration and portfolio aggregation (Applied Machine Learning); the app switches to Impact ranges and the Prospective forecast log starts.
+    Its feature tables hold no outcomes, so they are built alongside phase 6; its models wait for phase 8, since outcomes join Events only after the Pre-registration.
 11. Final holdout opened once; thesis written.
 
 ## 19. Thesis outline
