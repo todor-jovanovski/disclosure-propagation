@@ -19,6 +19,8 @@ from disprop.llm import Task
 MAX_OUTPUT_TOKENS = 2_048
 # Passages shown per name, so a name used throughout a report does not crowd out the candidates.
 MAX_PASSAGES = 3
+# Candidates offered per name, the best ranked: a short name such as "CF" can match dozens.
+MAX_CANDIDATES = 20
 
 
 class Resolution(BaseModel):
@@ -128,9 +130,12 @@ def render(
 
 
 def ranked(candidates: Sequence[CandidateCompany]) -> list[CandidateCompany]:
-    """Exact matches first, then aliases, then similar spellings; listed and larger first."""
+    """The candidates offered for a name, at most `MAX_CANDIDATES`.
+
+    Exact matches first, then aliases, then similar spellings; listed and larger first.
+    """
     order = {"exact": 0, "alias": 1, "fuzzy": 2}
-    return sorted(
+    ordered = sorted(
         candidates,
         key=lambda candidate: (
             order[candidate.match],
@@ -139,6 +144,7 @@ def ranked(candidates: Sequence[CandidateCompany]) -> list[CandidateCompany]:
             candidate.cik,
         ),
     )
+    return ordered[:MAX_CANDIDATES]
 
 
 def chosen(

@@ -213,10 +213,8 @@ class Resolver:
             for gram in grams:
                 self._postings.setdefault(gram, []).append(position)
 
-    def candidates(
-        self, name: str, moment: datetime, *, fuzzy_limit: int = 5, limit: int = 20
-    ) -> list[Candidate]:
-        """Every exact and alias match, then the best fuzzy ones, up to `limit` companies."""
+    def candidates(self, name: str, moment: datetime, *, fuzzy_limit: int = 5) -> list[Candidate]:
+        """Every exact and alias match, then the best fuzzy ones; callers rank and cut them."""
         key = normalize_name(name)
         if not key:
             return []
@@ -250,7 +248,7 @@ class Resolver:
         ranked = sorted(best.values(), key=_rank)
         matched = [candidate for candidate in ranked if candidate.match != "fuzzy"]
         fuzzy = [candidate for candidate in ranked if candidate.match == "fuzzy"]
-        return (matched + fuzzy[:fuzzy_limit])[:limit]
+        return matched + fuzzy[:fuzzy_limit]
 
 
 def _is_name_then(alias: Alias, moment: datetime) -> bool:

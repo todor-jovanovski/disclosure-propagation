@@ -4,6 +4,7 @@ import polars as pl
 import pytest
 
 from disprop.resolution import (
+    MAX_CANDIDATES,
     RESOLUTION_TASK,
     CandidateCompany,
     Resolution,
@@ -82,6 +83,17 @@ def test_candidates_rank_exact_then_alias_then_fuzzy_and_listed_and_larger_first
         ]
     )
     assert [candidate.cik for candidate in order] == [4, 5, 3, 2, 1]
+
+
+def test_a_name_with_many_matches_offers_the_best_ranked_ones() -> None:
+    # Unlisted companies with low CIKs come first by alias order, before the listed ones.
+    unlisted = [company(cik, "alias") for cik in range(1, MAX_CANDIDATES + 1)]
+    listed = [company(1000 + cik, "alias", f"T{cik}", cik * 1e9) for cik in range(1, 4)]
+
+    offered = ranked([*unlisted, *listed])
+
+    assert len(offered) == MAX_CANDIDATES
+    assert [candidate.cik for candidate in offered[:3]] == [1003, 1002, 1001]
 
 
 def test_the_message_numbers_candidates_and_describes_them_as_of_the_filing() -> None:

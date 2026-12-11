@@ -224,7 +224,7 @@ These rules seed the annotation guide.
 - A company's first name is known from its first EDGAR filing and each later one from the rename into it, so a company is no candidate for filings made before it filed anything; an acronym names a company only while it is listed, from its first ticker sighting.
 - A subsidiary is an alias from the first report that lists it until a later report of the same parent omits it, and the filer's own name as of each filing comes from the filing's EDGAR index page.
 - Matching normalizes names, generates candidates known by the disclosure's Knowledge time by exact (a company's name valid then), alias and fuzzy (character trigram) lookup, and lets the Research model choose among the candidates or answer "none".
-- Each distinct name in a filing is resolved once, from the passages that use it and each candidate's name, industry, listing and size as of the filing, ranked exact, alias and fuzzy, listed and larger first.
+- Each distinct name in a filing is resolved once, from the passages that use it and each candidate's name, industry, listing and size as of the filing, ranked exact, alias and fuzzy, listed and larger first, of which the best 20 are offered.
 - A counterparty without a candidate is kept as an External entity under its normalized name.
 - Self-links are dropped, and Links are never inherited through mergers.
 
