@@ -1,6 +1,7 @@
 """A small pipeline store for the API's tests: three companies over 2021-2022.
 
-Alpha (cik 1) reports each quarter and holds a full history. Beta (cik 2) is renamed and changes its
+Alpha (cik 1) reports each quarter and holds a full history; the morning after its July 2022
+release it files exit costs, which join the release's Event. Beta (cik 2) is renamed and changes its
 ticker on 1 June 2022, files a Material Event, and an officer change that still awaits
 classification. Gamma (cik 3) lists on 1 March 2022, so its history is short.
 """
@@ -15,14 +16,19 @@ from disprop.steps.events import EVENT_FILINGS_SCHEMA
 from disprop.tables import Tables
 
 FIRST, LAST = date(2021, 1, 4), date(2022, 12, 30)
+# The exchange calendar runs a year past the prices, as the real one does.
+CALENDAR_END = date(2023, 12, 29)
 GAMMA_LISTED = date(2022, 3, 1)
 BETA_RENAMED = date(2022, 6, 1)
 SIGMA = 0.02
 MULTIPLIERS = {"q80_1d": 1.2, "q95_1d": 1.9, "q80_5d": 1.25, "q95_5d": 2.0}
+ALPHA_EXIT_COSTS = "0000000001-90"
+BETA_EXIT_COSTS = "0000000002-90"
+BETA_OFFICER_CHANGE = "0000000002-91"
 
 
-def sessions() -> list[date]:
-    days = (FIRST + timedelta(days=offset) for offset in range((LAST - FIRST).days + 1))
+def sessions(last: date = LAST) -> list[date]:
+    days = (FIRST + timedelta(days=offset) for offset in range((last - FIRST).days + 1))
     return [day for day in days if day.weekday() < 5]
 
 
@@ -39,7 +45,7 @@ def next_session(day: date) -> date:
 
 
 def _sessions() -> pl.DataFrame:
-    days = sessions()
+    days = sessions(CALENDAR_END)
     return pl.DataFrame(
         {
             "session": days,
@@ -131,8 +137,17 @@ def _event_filings() -> pl.DataFrame:
             rows.append(_filing(cik, f"000000000{cik}-{number:02d}", at(released, 21, 5)))
     rows.append(
         _filing(
+            1,
+            ALPHA_EXIT_COSTS,
+            at(date(2022, 7, 28), 12),
+            event_class="material",
+            material_kinds=("exit_costs",),
+        )
+    )
+    rows.append(
+        _filing(
             2,
-            "0000000002-90",
+            BETA_EXIT_COSTS,
             at(date(2022, 9, 15), 12),
             event_class="material",
             material_kinds=("exit_costs",),
@@ -141,7 +156,7 @@ def _event_filings() -> pl.DataFrame:
     rows.append(
         _filing(
             2,
-            "0000000002-91",
+            BETA_OFFICER_CHANGE,
             at(date(2022, 9, 20), 12),
             event_class="material",
             material_kinds=("officer_change",),

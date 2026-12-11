@@ -21,14 +21,454 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/companies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search Companies */
+        get: operations["search_companies"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/companies/{cik}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Company */
+        get: operations["get_company"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/holdings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Holdings */
+        get: operations["get_holdings"];
+        /** Put Holdings */
+        put: operations["put_holdings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/portfolio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Portfolio */
+        get: operations["get_portfolio"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Calendar */
+        get: operations["get_calendar"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Events */
+        get: operations["list_events"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/events/{event_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Event */
+        get: operations["get_event"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/updates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Updates */
+        get: operations["list_updates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** Calendar */
+        Calendar: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Sessions */
+            sessions: string[];
+            /** Entries */
+            entries: components["schemas"]["CalendarEntry"][];
+            /** Ranges */
+            ranges: components["schemas"]["Range"][];
+            /** Range Note */
+            range_note: string | null;
+        };
+        /** CalendarEntry */
+        CalendarEntry: {
+            event: components["schemas"]["UpcomingEvent"];
+            /**
+             * Relation
+             * @enum {string}
+             */
+            relation: "holding" | "watchlist" | "moves_with";
+            via?: components["schemas"]["Company"] | null;
+        };
+        /** Company */
+        Company: {
+            /** Cik */
+            cik: number;
+            /** Symbol */
+            symbol: string | null;
+            /** Name */
+            name: string | null;
+        };
+        /** CompanyDetail */
+        CompanyDetail: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            company: components["schemas"]["Company"];
+            /** Industry */
+            industry: string | null;
+            price: components["schemas"]["Price"] | null;
+            /** Ranges */
+            ranges: components["schemas"]["Range"][];
+            /** Range Note */
+            range_note: string | null;
+            next_event: components["schemas"]["UpcomingEvent"] | null;
+            /** Recent Events */
+            recent_events: components["schemas"]["Event"][];
+            /** Moves With */
+            moves_with: components["schemas"]["Partner"][];
+        };
+        /** Disclosure */
+        Disclosure: {
+            /** Accession */
+            accession: string;
+            /**
+             * Accepted At
+             * Format: date-time
+             */
+            accepted_at: string;
+            /** Items */
+            items: string[];
+            /** Url */
+            url: string;
+        };
+        /** Event */
+        Event: {
+            /** Event Id */
+            event_id: string;
+            company: components["schemas"]["Company"];
+            /**
+             * Event Class
+             * @enum {string}
+             */
+            event_class: "earnings" | "material";
+            /** Material Kinds */
+            material_kinds: string[];
+            /**
+             * Event Date
+             * Format: date
+             */
+            event_date: string;
+            /**
+             * Day0
+             * Format: date
+             */
+            day0: string;
+            /**
+             * Window End
+             * Format: date
+             */
+            window_end: string;
+            /**
+             * First Accepted At
+             * Format: date-time
+             */
+            first_accepted_at: string;
+            /** Disclosures */
+            disclosures: components["schemas"]["Disclosure"][];
+        };
+        /** EventDetail */
+        EventDetail: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            event: components["schemas"]["Event"];
+            /** Moves With */
+            moves_with: components["schemas"]["Partner"][];
+        };
+        /** HTTPValidationError */
+        HTTPValidationError: {
+            /** Detail */
+            detail?: components["schemas"]["ValidationError"][];
+        };
+        /**
+         * Holdings
+         * @description The user's holdings with share counts and the watched companies.
+         */
+        Holdings: {
+            /** Holdings */
+            holdings: components["schemas"]["Position"][];
+            /** Watchlist */
+            watchlist: number[];
+        };
+        /**
+         * Partner
+         * @description A firm whose returns move with another's: the return-correlation baseline network, which
+         *     says nothing about how a disclosure spreads.
+         */
+        Partner: {
+            company: components["schemas"]["Company"];
+            /** Correlation */
+            correlation: number;
+            /**
+             * Measured On
+             * Format: date
+             */
+            measured_on: string;
+        };
+        /** Portfolio */
+        Portfolio: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Session */
+            session: string | null;
+            /** Value */
+            value: number | null;
+            /** Entries */
+            entries: components["schemas"]["PortfolioEntry"][];
+            /** Ranges */
+            ranges: components["schemas"]["Range"][];
+            /** Range Note */
+            range_note: string | null;
+        };
+        /** PortfolioEntry */
+        PortfolioEntry: {
+            company: components["schemas"]["Company"];
+            /**
+             * Relation
+             * @enum {string}
+             */
+            relation: "holding" | "watchlist";
+            /** Shares */
+            shares: number | null;
+            price: components["schemas"]["Price"] | null;
+            /** Value */
+            value: number | null;
+            /** Weight */
+            weight: number | null;
+            /** Ranges */
+            ranges: components["schemas"]["Range"][];
+            /** Range Note */
+            range_note: string | null;
+            next_event: components["schemas"]["UpcomingEvent"] | null;
+        };
+        /** Position */
+        Position: {
+            /** Cik */
+            cik: number;
+            /** Shares */
+            shares: number;
+        };
+        /** Price */
+        Price: {
+            /**
+             * Session
+             * Format: date
+             */
+            session: string;
+            /** Close */
+            close: number;
+        };
+        /**
+         * Range
+         * @description A two-sided range for the return over the coming trading days.
+         */
+        Range: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "baseline" | "impact";
+            /** Horizon Days */
+            horizon_days: number;
+            /** Coverage */
+            coverage: number;
+            /** Lower */
+            lower: number;
+            /** Upper */
+            upper: number;
+            /** Expected */
+            expected?: number | null;
+        };
+        /** Serving */
+        Serving: {
+            /**
+             * Published At
+             * Format: date-time
+             */
+            published_at: string;
+            /** Code Commit */
+            code_commit: string | null;
+            /** Code Dirty */
+            code_dirty: boolean;
+        };
         /** Status */
         Status: {
             /** Api Version */
             api_version: string;
+            serving: components["schemas"]["Serving"];
+            /** Prices Through */
+            prices_through: string | null;
+            /** Filings Through */
+            filings_through: string | null;
+            /** Notes */
+            notes: string[];
+        };
+        /**
+         * UpcomingEvent
+         * @description A Source's next Earnings Event.
+         */
+        UpcomingEvent: {
+            company: components["schemas"]["Company"];
+            /**
+             * Release Date
+             * Format: date
+             */
+            release_date: string;
+            /** Estimated */
+            estimated: boolean;
+        };
+        /**
+         * Update
+         * @description Something new for the user: for now a Release at a held or watched company.
+         */
+        Update: {
+            /** Update Id */
+            update_id: string;
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "release";
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * Relation
+             * @enum {string}
+             */
+            relation: "holding" | "watchlist";
+            event: components["schemas"]["Event"];
+        };
+        /** Updates */
+        Updates: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Updates */
+            updates: components["schemas"]["Update"][];
+        };
+        /** ValidationError */
+        ValidationError: {
+            /** Location */
+            loc: (string | number)[];
+            /** Message */
+            msg: string;
+            /** Error Type */
+            type: string;
+            /** Input */
+            input?: unknown;
+            /** Context */
+            ctx?: Record<string, never>;
         };
     };
     responses: never;
@@ -55,6 +495,307 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Status"];
+                };
+            };
+        };
+    };
+    search_companies: {
+        parameters: {
+            query: {
+                /** @description A ticker or part of a name. */
+                query: string;
+                /** @description The moment to answer as of, by default now; without a zone, UTC. */
+                as_of?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Company"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_company: {
+        parameters: {
+            query?: {
+                /** @description The moment to answer as of, by default now; without a zone, UTC. */
+                as_of?: string | null;
+            };
+            header?: never;
+            path: {
+                cik: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyDetail"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_holdings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Holdings"];
+                };
+            };
+        };
+    };
+    put_holdings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Holdings"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Holdings"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_portfolio: {
+        parameters: {
+            query?: {
+                /** @description The moment to answer as of, by default now; without a zone, UTC. */
+                as_of?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Portfolio"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_calendar: {
+        parameters: {
+            query?: {
+                /** @description The moment to answer as of, by default now; without a zone, UTC. */
+                as_of?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Calendar"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_events: {
+        parameters: {
+            query?: {
+                /** @description The companies, by default the held and watched ones. */
+                cik?: number[] | null;
+                limit?: number;
+                /** @description The moment to answer as of, by default now; without a zone, UTC. */
+                as_of?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Event"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_event: {
+        parameters: {
+            query?: {
+                /** @description The moment to answer as of, by default now; without a zone, UTC. */
+                as_of?: string | null;
+            };
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventDetail"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_updates: {
+        parameters: {
+            query?: {
+                /** @description Only what became known after this, by default the past day. */
+                since?: string | null;
+                limit?: number;
+                /** @description The moment to answer as of, by default now; without a zone, UTC. */
+                as_of?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Updates"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

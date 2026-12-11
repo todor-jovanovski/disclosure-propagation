@@ -48,4 +48,5 @@ def serve(
 
     settings = ApiSettings()
     token = settings.api_token.get_secret_value() if settings.api_token else ""
-    uvicorn.run(create_app(token=token), host=host, port=port)
+    app = create_app(token=token, serving=settings.serving_path, state=settings.state_path)
+    uvicorn.run(app, host=host, port=port)

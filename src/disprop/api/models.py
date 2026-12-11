@@ -1,0 +1,179 @@
+"""The API's response and request bodies, from which the TypeScript client's types are generated.
+
+Names follow the glossary in CONTEXT.md. Returns are fractions (0.012 is 1.2%).
+"""
+
+from datetime import date, datetime
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+EventClass = Literal["earnings", "material"]
+Membership = Literal["holding", "watchlist"]
+# How a company on the calendar relates to the user's: held, watched, or moving with one of those.
+Relation = Literal["holding", "watchlist", "moves_with"]
+
+
+class Company(BaseModel):
+    cik: int
+    # As of the response's moment: tickers and names change.
+    symbol: str | None
+    name: str | None
+
+
+class Range(BaseModel):
+    """A two-sided range for the return over the coming trading days."""
+
+    # Baseline ranges until the Predictive track is frozen, Impact ranges after (spec 16.3).
+    kind: Literal["baseline", "impact"]
+    horizon_days: int
+    coverage: float
+    lower: float
+    upper: float
+    # The Expected impact; a Baseline range has none.
+    expected: float | None = None
+
+
+class Price(BaseModel):
+    session: date
+    close: float
+
+
+class UpcomingEvent(BaseModel):
+    """A Source's next Earnings Event."""
+
+    company: Company
+    # The day the disclosure is expected, before or after that session.
+    release_date: date
+    # Estimated from the firm's reporting history rather than taken from a calendar (ADR-0019).
+    estimated: bool
+
+
+class Disclosure(BaseModel):
+    accession: str
+    accepted_at: datetime
+    items: list[str]
+    url: str
+
+
+class Event(BaseModel):
+    event_id: str
+    company: Company
+    event_class: EventClass
+    material_kinds: list[str]
+    event_date: date
+    day0: date
+    window_end: date
+    # The first disclosure's acceptance, the Event's Knowledge time.
+    first_accepted_at: datetime
+    # The disclosures known at the response's moment, in order of acceptance.
+    disclosures: list[Disclosure]
+
+
+class Partner(BaseModel):
+    """A firm whose returns move with another's: the return-correlation baseline network, which
+    says nothing about how a disclosure spreads."""
+
+    company: Company
+    correlation: float
+    # The session whose trailing returns the correlation was measured on.
+    measured_on: date
+
+
+class Position(BaseModel):
+    cik: int
+    shares: float = Field(gt=0)
+
+
+class Holdings(BaseModel):
+    """The user's holdings with share counts and the watched companies."""
+
+    holdings: list[Position]
+    watchlist: list[int]
+
+
+class PortfolioEntry(BaseModel):
+    company: Company
+    relation: Membership
+    shares: float | None
+    price: Price | None
+    value: float | None
+    weight: float | None
+    ranges: list[Range]
+    # Why a range is missing, when it is.
+    range_note: str | None
+    next_event: UpcomingEvent | None
+
+
+class Portfolio(BaseModel):
+    as_of: datetime
+    # The latest session closed at the moment, whose prices the values use.
+    session: date | None
+    value: float | None
+    entries: list[PortfolioEntry]
+    ranges: list[Range]
+    range_note: str | None
+
+
+class CalendarEntry(BaseModel):
+    event: UpcomingEvent
+    relation: Relation
+    # For "moves_with", the holding or watched company it moves with.
+    via: Company | None = None
+
+
+class Calendar(BaseModel):
+    as_of: datetime
+    sessions: list[date]
+    entries: list[CalendarEntry]
+    # The portfolio's range over the calendar's sessions.
+    ranges: list[Range]
+    range_note: str | None
+
+
+class CompanyDetail(BaseModel):
+    as_of: datetime
+    company: Company
+    industry: str | None
+    price: Price | None
+    ranges: list[Range]
+    range_note: str | None
+    next_event: UpcomingEvent | None
+    recent_events: list[Event]
+    moves_with: list[Partner]
+
+
+class EventDetail(BaseModel):
+    as_of: datetime
+    event: Event
+    moves_with: list[Partner]
+
+
+class Update(BaseModel):
+    """Something new for the user: for now a Release at a held or watched company."""
+
+    update_id: str
+    kind: Literal["release"]
+    at: datetime
+    relation: Membership
+    event: Event
+
+
+class Updates(BaseModel):
+    as_of: datetime
+    updates: list[Update]
+
+
+class Serving(BaseModel):
+    published_at: datetime
+    code_commit: str | None
+    code_dirty: bool
+
+
+class Status(BaseModel):
+    api_version: str
+    serving: Serving
+    # The latest session with prices and the latest filing acceptance in the published data.
+    prices_through: date | None
+    filings_through: datetime | None
+    notes: list[str]

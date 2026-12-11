@@ -76,6 +76,17 @@ SERVING_TABLES = (
         ORDER BY cik, accepted_at, accession
         """,
     ),
+    # Every Event filing's Announcement window, known at acceptance, including officer changes
+    # awaiting classification: the days a portfolio's Baseline range is calibrated without, the
+    # same days the companies' own ranges leave out.
+    ServingTable(
+        "event_windows",
+        ("event_filings",),
+        """
+        SELECT cik, accepted_at, day0, window_end FROM {event_filings}
+        ORDER BY cik, accepted_at
+        """,
+    ),
     # The return-correlation baseline network, known at the close of each `as_of` session.
     ServingTable(
         "correlation_partners",

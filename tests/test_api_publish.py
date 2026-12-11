@@ -44,8 +44,8 @@ def test_officer_changes_wait_for_their_classification(tables: Tables, tmp_path:
         accessions = {
             row[0] for row in con.execute("SELECT accession FROM event_disclosures").fetchall()
         }
-    assert "0000000002-90" in accessions
-    assert "0000000002-91" not in accessions
+    assert serving_store.BETA_EXIT_COSTS in accessions
+    assert serving_store.BETA_OFFICER_CHANGE not in accessions
 
 
 def test_only_names_are_published_as_names(tables: Tables, tmp_path: Path) -> None:
