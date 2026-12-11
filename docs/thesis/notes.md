@@ -150,6 +150,29 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   Read as open before its date, such an end changes only the views of later moments, whereas partitioning the reference tables by Knowledge time would rewrite the row's old partition and restale every partition since.
   Per-filing metadata partitions would add one file per filing, about 664,000 files and 2 GB at 3 KB and 0.46 milliseconds each, rewritten with every snapshot, and could not hold the whole-table views that resolution, statement counterparties and the passage filter read (87,665 aliases for each of 64,281 reports).
   170 alias rows from SEC's former-name records, all ended between 1994 and 2002, start after they end.
+- 2026-12-11: Decision: a partition's fingerprint covers what it reads as known at its Knowledge time, and while its step computes it can read nothing else.
+  A step declares, per partition and input, some partitions, some rows or the whole dataset; rows are its own filing's row, its Source's rows known by its moment, or a whole table as known then, with ends after the moment (a name's or ticker's end) read as open, since an end is learnt only when it comes.
+  The digest of a selection hashes exactly the rows that the step is handed, so what the fingerprint covers and what the step reads cannot drift apart, and a guard rejects any other read during the computation.
+  The one exception is a whole table declared as known at a moment, which the Resolver reads whole and filters to the moment itself, because it is built once per run for all reports.
+  Rejected, with the measurements above: prefix sums over rows sorted by Knowledge time, partitioning the reference tables by Knowledge time, and per-filing metadata partitions.
+- 2026-12-11: The guard's first findings: the full corpus's disclosures and annual reports tables read the Universe (to keep Listed firms) without declaring it, so they would not have gone stale when it changed; they now declare it, and `--upstream` for a disclosure step therefore refreshes the price chain too.
+  Cover pages are now computed per year from that year's annual reports only, so a new snapshot recomputes the current year's partition instead of all twelve, and SEC's description of each SIC code is a table of its own, so that resolution no longer depends on the companies table's daily changes.
+- 2026-12-11: Dry run of every model step under the guard, with a stand-in model that returns valid, quoted outputs drawn from each prompt: 11,513 partitions on the sample, no undeclared read.
+  A staleness pass over all of them takes 6.7 seconds, 0.06 to 1.75 milliseconds per partition, the most for the passage filter, resolution and statement counterparties, whose views span whole tables.
+  Changing the acronym rule restaled exactly the whole-table readers (190 passage filters, 190 resolutions and 1,341 statement counterparties, and 8 Link record partitions whose passages changed), and none of the 4,326 masked Reported figures and Shock statement partitions.
+- 2026-12-11: Snapshot test: the dry run's store moved from SEC's 5 December 2026 bulk files to those of 11 December.
+  Current afterwards: 1,600 disclosure classifications, 190 brand-name lists, 1,278 Novelty partitions, 190 Link record and 190 Unnamed dependency partitions, and the screens, blocks and subsidiary lists.
+  Stale: all 190 passage filters, 190 resolutions and 1,341 statement counterparties, because facts dated before them changed in their whole-table views: aliases, the SIC history, and the Universe in 918 of the counterparties' ten-day windows.
+  The Universe changed in 3,559 rows before 2024, 3,358 of them `in_universe` flips, nearly all of two municipal bond trusts (Franklin Managed Municipal Income Trust, PMM, CIK 844790, and Franklin Municipal Opportunities Trust, PMO, CIK 900422, 1,679 sessions each).
+  GE's 83 masked partitions (18 in each of the Release kind, Reported figures and guidance steps, and 29 Shock statements) went stale too, because only the newer file spells GE's past name "GENERAL ELECTRIC Co"; a Mask now reads only its aliases' keys, kinds and dates, and at all 30 of GE's disclosure moments that view is equal across the two snapshots, while the full view differs at every one.
+- 2026-12-11: SEC's bulk submissions file is not append-only, so Knowledge times taken from its latest copy can move.
+  The 11 December file adds 53,751 filings, 52,311 of them accepted before 5 December and 49,007 under 73 CIKs absent before.
+  It moves the acceptance times of 3,392 filings of 26 filers earlier by exactly the Eastern offset (4 or 5 hours), among them Lloyds Banking Group (1,207), Teradyne, Raymond James, Medpace and Procter & Gamble (none of P&G's sample filings).
+  EDGAR's index pages confirm the 5 December values (P&G's 0000080424-15-000003 shows "Accepted 2015-01-13 16:16:45", Eastern, and the newer file gives 16:16:45 as UTC), so the newer file gives those filers' Eastern times labelled as UTC; NVIDIA's 0001045810-22-000163 is unchanged and correct.
+  Among aliases known by the end of 2023, the newer file changes 84 rows of 42 companies only in capitalization ("BRT REALTY TRUST" becomes "BRT Realty Trust" once SEC records it as a former name), moves 15 ticker and acronym first sightings of 8 companies 4 or 5 hours earlier through those acceptance times, ends one ticker (Federated's FII, at its last sighting in October 2020, once SEC's current tickers drop it) and adds 59 rows of 38 new CIKs.
+  The new CIKs are mostly EDGAR test filers ("ALLEN TEST CO" with 20 names, "TEST OCULUS MicroStg 1", "Company Name"), with 49,013 filings since 2015, none in the Universe or among the event filings; only two of them have SEC records that list no filings at all, so no field marks a test filer.
+  The store stays on the 5 December snapshot until the way to protect Knowledge times is decided.
+- 2026-12-11: Polars is pinned to one version, because the digests of row selections hash rows with Polars, whose row hashes are stable only within a version; an upgrade would restale every partition that declares rows, all model steps included (ADR-0017).
 
 ## 4. Measuring the company network (RQ1)
 
@@ -207,6 +230,9 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
 - 2026-12-09: Links are aggregated in two tables: `link_evidence`, one row per Link and report stating it, with the strongest statement of each attribute among the report's passages (the highest revenue share, the strongest Dependency level, specific over generic) and its quotes; and `links`, one row per Validity period.
   A period lasts while each piece of evidence is renewed before it lapses: at the later of both firms' next annual reports read for Links, or after 15 months when a firm has not filed its next report yet; a delisting or merger notice (Form 25 followed by Form 15) ends it, and evidence after it is ignored, so a Link is never inherited through a merger.
   Only reports read for Links count as next reports, so on the development sample a counterparty outside the sample can neither renew a Link nor end it, and a Link that only the sample firm discloses lapses at that firm's next report unless the report repeats it.
+- 2026-12-11: The Resolver cut equally similar fuzzy matches in the iteration order of a set of trigrams, which Python randomizes per process, so two runs could offer a name different candidates: 1 of 356 test names ("gold") differed between two hash seeds, and 37 of the sample's 15,415 candidates moved; fuzzy matches are now taken in alias order.
+- 2026-12-11: The Resolver offered at most 20 candidates per name, cut before candidates were ranked by listing and size, so the cut fell by alias order (lowest CIKs first): "CF" matched 31 companies' aliases in 2020, and CF Industries was cut in favor of companies with lower CIKs whose acronym is "CF".
+  24 of the sample's 27,683 names have more than 20 exact or alias matches (14 with the earlier aliases); the 20 offered are now the best ranked, exact, alias and fuzzy, listed and larger first.
 
 ## 5. Typing disclosure content (RQ2)
 
@@ -287,6 +313,24 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   Novelty compared an Event with every disclosure of the Source's earlier Events, including one accepted after the Event that joined an earlier Event through its Event date (an officer change filed days late); only disclosures accepted before the Event now count.
   A ticker's alias ended at its last sighting, which for the 7,715 tickers in SEC's current company data is the snapshot date, so a Source's ticker would have stayed unmasked in every live filing accepted after the latest snapshot; those tickers are now open-ended.
 - 2026-12-10: 11,408 of the 20,310 companies' current names have no Knowledge time, because SEC records no start for a name never changed, and the Resolver treats them as always known; 3,755 of those companies first appear among the filings in 2021 or later, so they can be offered as candidates for the sample's 2020 filings.
+  Resolved on 2026-12-11: every company's first name is now known from its first EDGAR filing (below).
+- 2026-12-11: Decision: a company's names are one kind of alias, its first name known from its first EDGAR filing and each later one from the rename into it, and a name starts at the end of the name before it rather than at the start SEC records with a former name, so a name's dates never change once known.
+  "Former name" is only how the Resolver describes a name the company had given up by the filing, read from the name's end, which reads as open before it comes.
+  The first filing date is the oldest in SEC's company record, else the oldest filing in the filings table (for two test filers whose records list none); all 20,310 companies have one.
+  Chained starts leave one name that starts after it ends, SEC's former name "Bipin Napal" of CIK 1431773, dated eleven days before the company's first filing, against 170 with SEC's own starts.
+  An acronym names a company only while it is listed, from its first ticker sighting to its last, for each of its names, current or former.
+  A legal form written with dots ("S.A.", "N.V.") is dropped before taking a name's initials, as "SA" is: Enel Americas S.A. had the acronym "EASA", which matched the European aviation agency in GE's reports; collapsing the dots instead turned "U.S. Steel" into "US" and "A.O. Smith" into "AS".
+- 2026-12-11: Three more lookahead leaks, fixed with the names:
+  Acronyms existed only for companies listed on the snapshot date, so a company delisted since had none, and one listed later had them for every earlier filing.
+  The passage filter knew every company name in SEC's current data at every report, and counted the filer's current SEC name as its own name.
+  Novelty judged whether an earlier Event was a scheduled release from the Release kinds of all its disclosures, including any accepted after the Event being judged, so a late filing could move the span of earlier statements; only disclosures accepted before the Event now count (spec 6.2).
+- 2026-12-11: The names' effect on the sample, before with the old code and the 5 December aliases it built, after with the new, both without the cap of 20 candidates (chapter 4): the 27,683 distinct names in selected passages get 15,627 candidates instead of 15,415, of them 6,103 exact or alias ones instead of 5,620.
+  Lost are 170 exact or alias candidates of companies that first filed after the report (117 acronyms, 33 short forms and 20 names) and 390 of the 393 lost fuzzy ones for the same reason, and 417 acronyms of companies filing then: 60 not listed then, 320 of names a company had only while unlisted, mostly former names from before its first ticker sighting, and 37 from dotted legal forms.
+  Gained are 1,055 acronyms of companies listed then but delisted by the snapshot, and 14 from former names of companies still listed, such as "FCA" for Stellantis, once Fiat Chrysler Automobiles.
+  113 names lose every candidate, such as "SK Hynix" in a February 2020 report, which matched SK hynix Inc. exactly although it first filed with the SEC in March 2026; "Valens Semiconductor Ltd" in February 2020 keeps only fuzzy matches, since Valens first filed in 2021.
+  The passage filter selects 21,597 passages instead of 21,649, 2 newly and 54 no longer.
+  Dropped are names known only later: "CGS" and "SAG" in Goodyear's 2020-2023 reports (CGS International took that name in June 2021, and SAG Holdings first filed in June 2022), "RTX", "Strategy" (MicroStrategy's name from 2025) and "Pivotal" in Ford's 2020 and 2021 reports (the short form of a 2021 SPAC).
+  Arconic's February 2020 report newly selects two passages naming "Howmet Aerospace Inc", its own name from April 2020, which the old filter excluded as the filer's name only because SEC's current data already had it.
 
 ## 9. The system
 
@@ -321,4 +365,4 @@ Filled in during implementation.
 - Universe size: 4,611 (June 2016) to 5,392 (June 2023) companies a day, 5,074 on 7 December 2026; without market capitalization on 1 June 2023: 257.
 - Baseline range coverage 2017-2026 on days without Events: 79.9% (80% range) and 94.9% (95% range), one and five days.
 - Development sample annual reports 2020-2023: 190; sectioned at item headings: 166 of 178 10-Ks, 4 of 8 20-Fs.
-- Passages in kept sections: 137,623 (70 million characters); selected by the lexical filter: 21,649 (15.7%, 25.1% of characters) in 3,657 extraction windows; cross-mention recall proxy 89.6%.
+- Passages in kept sections: 137,623 (70 million characters); selected by the lexical filter: 21,597 (15.7%, 25.0% of characters) in 3,649 extraction windows, with names as known at each report (21,649 in 3,657 windows before); cross-mention recall proxy 89.6% (measured on the filter's first version, 2026-12-09).
