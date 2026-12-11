@@ -250,8 +250,9 @@ def _resolved_link_records(context: Context, accession: str) -> pl.DataFrame:
     return resolve_records(records, offers, choose, context.settings.llm_concurrency)
 
 
-def _reads(_: Context, accession: str) -> dict[str, list[str]]:
+def _reads(context: Context, accession: str) -> dict[str, list[str]]:
     return {
+        "annual_reports": [context.settings.corpus],
         "link_records": [accession],
         "annual_report_passages": [accession],
         "annual_report_documents": [accession],

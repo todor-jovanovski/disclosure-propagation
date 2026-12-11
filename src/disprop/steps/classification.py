@@ -92,7 +92,8 @@ DISCLOSURE_CLASSES = Step(
     compute=_disclosure_classes,
     partitions=_accessions,
     inputs=("disclosures", "disclosure_documents", "disclosure_screens"),
-    reads=lambda _, accession: {
+    reads=lambda context, accession: {
+        "disclosures": [context.settings.corpus],
         "disclosure_documents": [accession],
         "disclosure_screens": [accession],
     },
