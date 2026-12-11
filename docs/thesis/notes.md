@@ -142,6 +142,14 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   The full corpus would have 599,639 disclosures (321,164 8-Ks and 278,475 6-Ks) and 64,281 annual reports of 8,876 Listed firms.
   Reading the corpus's disclosures table to find one filing's row takes 11 ms at that size, so one pass of a step's per-partition reads takes about 1.9 hours before anything is computed.
   Recomputing a stale partition whose model calls are cached costs CPU only, but it adds up: preparing a disclosure's masked excerpt and statement windows takes 87 ms, and the passage filter 0.25 seconds per report, 4.5 hours over the full corpus's reports.
+- 2026-12-11: Fingerprints as of Knowledge time cost little at full scale, measured on the full-size reference tables and a stand-in for the full corpus's disclosures table (all 1,131,263 8-Ks and 6-Ks in `filings`).
+  Hashing each input's rows once per run takes 0.04 seconds for the 87,665 aliases, 0.07 seconds for the stand-in and 0.47 seconds for the five columns resolution reads of the Universe's 14.9 million rows.
+  From those hashes, a partition's view of one Source's aliases as known at its moment takes about 1 microsecond to digest, the whole alias table's 0.4 milliseconds and a 30-day Universe window's at most 0.5 milliseconds, so the prefix sums first planned are unnecessary.
+  A full staleness pass is then dominated by reading each partition's stored fingerprint and its own inputs' content hashes from Parquet metadata, 0.02-0.16 milliseconds per file, which any design with one file per filing pays.
+  The reference tables change mostly by facts known now, but not only: in the year before the 5 December 2026 snapshot, 3,433 alias rows gained an end (793 companies were renamed), 2,896 of them in rows known before that year, about 8 a day.
+  Read as open before its date, such an end changes only the views of later moments, whereas partitioning the reference tables by Knowledge time would rewrite the row's old partition and restale every partition since.
+  Per-filing metadata partitions would add one file per filing, about 664,000 files and 2 GB at 3 KB and 0.46 milliseconds each, rewritten with every snapshot, and could not hold the whole-table views that resolution, statement counterparties and the passage filter read (87,665 aliases for each of 64,281 reports).
+  170 alias rows from SEC's former-name records, all ended between 1994 and 2002, start after they end.
 
 ## 4. Measuring the company network (RQ1)
 
