@@ -1,0 +1,17 @@
+{
+  "name": "disprop-workspace",
+  "private": true,
+  "packageManager": "pnpm@12.18.0",
+  "engines": {
+    "node": ">=24.3"
+  },
+  "scripts": {
+    "generate": "pnpm --filter @disprop/shared generate",
+    "check": "pnpm -r typecheck && pnpm -r lint && pnpm format:check && pnpm -r test && pnpm --filter @disprop/shared check:generated",
+    "format": "prettier --write apps packages",
+    "format:check": "prettier --check apps packages"
+  },
+  "devDependencies": {
+    "prettier": "^3.10.2"
+  }
+}

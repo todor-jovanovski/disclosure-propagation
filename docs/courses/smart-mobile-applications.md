@@ -1,6 +1,6 @@
 # Smart Mobile Applications: the Disclosure Propagation app
 
-Status: planned; the first course component to be delivered.
+Status: in progress on branch `app`; the first course component to be delivered.
 This component is part of the thesis system ([spec 1.3](../spec.md#13-course-components)); this document describes it on its own, and the course presentation and demo are built from it.
 
 ## Problem
@@ -35,7 +35,9 @@ An individual investor holding US stocks cannot see how disclosures by other com
 
 ## Status
 
-- [ ] API endpoints for holdings, Events, Links and ranges
+- [x] TypeScript workspace (pnpm), API skeleton with the device token, and the client generated from its OpenAPI schema
+- [ ] Publishing the serving database
+- [ ] API endpoints for holdings, Events, Links and ranges, answering as of a moment
 - [ ] App shell, navigation and the generated client
 - [ ] Screens
 - [ ] Notifications and the offline cache

@@ -1,0 +1,23 @@
+node_modules/
+
+# Expo
+.expo/
+dist/
+expo-env.d.ts
+
+# Native folders, generated from app.json (Continuous Native Generation)
+/ios
+/android
+.kotlin/
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.pem
+
+# Metro
+.metro-health-check*
+
+*.tsbuildinfo

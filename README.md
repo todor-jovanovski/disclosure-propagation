@@ -52,6 +52,16 @@ DISPROP_CORPUS=gold uv run disprop run prefill_passages    # the Qwen3 pre-fill 
 uv run disprop gold evaluate --split development           # measure the Research model's outputs
 ```
 
+## Running the API and the app
+
+```sh
+pnpm install                 # the TypeScript workspace: apps/mobile and packages/shared
+uv run disprop api serve     # the API; needs DISPROP_API_TOKEN in .env
+pnpm --filter @disprop/mobile ios      # or android: a local development build
+pnpm generate                # regenerate the client after changing the API
+pnpm check                   # types, lint, formatting, tests, generated files current
+```
+
 ## Repository layout
 
 - `src/disprop/`: the Python package: storage, the step runner and checks (`pipeline.py`, `tables.py`, `raw.py`, `checks.py`), document text, sectioning, the passage filter and entity-resolution candidates (`documents.py`, `sectioning.py`, `passages.py`, `entities.py`, with term lists in `terms/`), the Research model's client and tasks (`llm.py`, `research_model.py`, `extraction.py`, `resolution.py`, `classification.py`, `masking.py`, `figures.py`, `statements.py`, `novelty.py`), surprise measures (`surprises.py`), Links and baselines (`network.py`, `baseline_networks.py`, `baseline_ranges.py`), data source clients (`sources/`) and pipeline steps (`steps/`).
@@ -59,7 +69,8 @@ uv run disprop gold evaluate --split development           # measure the Researc
 - `gold/`: the drawn Gold set sample and the author's labels, the one exception to keeping data out of git ([ADR-0023](docs/adr/0023-gold-set-in-git.md)).
 - `tests/`: unit tests for every module.
 - `docs/`: spec, decisions, pre-registration, future work, thesis notes and course documents.
-- `apps/mobile/` and `packages/shared/`: the Expo app and its generated API client, created with the app (spec section 18, phase 4).
+- `src/disprop/api/`: the app's API (FastAPI).
+- `apps/mobile/` and `packages/shared/`: the Expo app and the shared TypeScript package with the generated API client (spec section 18, phase 4).
 
 ## Documents
 

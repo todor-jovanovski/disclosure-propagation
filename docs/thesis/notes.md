@@ -416,6 +416,16 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   vLLM documents batch invariance for compute capability 8.0 and up with gpt-oss-20b among its tested models (documentation of 1 December 2026), and serves gpt-oss on Ampere with its Triton attention backend and Marlin MXFP4 kernels, so the batch-invariant mode of ADR-0017 is available on this hardware.
   gpt-oss-120b (about 61 GB of weights) fits neither one GPU nor both together, so the comparison of ADR-0011 is between gpt-oss-20b and Gemma 3.
 - 2026-12-09: Decision: the Mac is no longer a fallback host (ADR-0017, ADR-0019, ADR-0021); the Research models run only on the in-house GPU machine, live filings accepted while it is unavailable wait for it and miss the 15-minute target, and the Mac serves development only, so the system cannot freeze it again.
+- 2026-12-12: The app's design, decided by the author before phase 4 started.
+  Every endpoint answers as of a moment and filters on Knowledge time, so the demo can replay the development sample's 2021-2023 Events, where Links and Shock cards will exist, and a leakage test checks that no response holds a row known after the moment.
+  Holdings live on the server in a SQLite file kept apart from the published DuckDB file, because the server must know them to judge which disclosures matter and to notify.
+  Notifications start as an updates feed that the app polls, passed through a delivery-policy seam that delivers at once until the Ambient Intelligence component replaces it, and shown as local notifications; Expo push needs an Expo account, a Firebase project and, on iOS, the paid Apple Developer Program.
+  Until the Predictive track is frozen, ranges are Baseline ranges and carry their kind, so the switch to Impact ranges leaves the API unchanged; return-correlation partners appear only as "moves with", never as "spreads to", and no screen pairs an Event with the returns after it.
+- 2026-12-12: Toolchain facts for the app.
+  Expo SDK 58 (React Native 0.88.2, React 19.3.0) ships TypeScript 6, which no longer loads every installed `@types` package by default, so the app names Jest's types.
+  pnpm resolves optional peer dependencies to their newest releases (React Native's Metro config 0.89, React DOM 19.3.1), so overrides pin them to the SDK's versions.
+  Metro and Node 24's type stripping both run the shared package's TypeScript source with explicit `.ts` imports, so the package needs no build step and its tests run on Node's own test runner.
+  Starlette 1.10 deprecates `httpx` for its test client in favour of `httpx2`, a development-only dependency.
 - 2026-12-14: Code availability: the repository is public on GitHub under the MIT license, and the data is not, since Alpaca's personal-use terms forbid sharing its prices or tables derived from them (ADR-0018).
   Reproducing the results takes one's own Alpaca account, a declared SEC User-Agent and a server for gpt-oss-20b; SEC's filings are public.
   A fresh clone with no data and no `.env` passes every check, which the CI on GitHub Actions repeats on each push.

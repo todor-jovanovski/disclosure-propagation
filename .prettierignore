@@ -1,0 +1,4 @@
+# Generated: the API's schema and client types by `pnpm generate`, the iOS icon by Icon Composer.
+packages/shared/openapi.json
+packages/shared/src/schema.ts
+apps/mobile/assets/expo.icon
