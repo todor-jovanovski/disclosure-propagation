@@ -93,3 +93,13 @@ def test_candidates_are_dated_exact_alias_and_fuzzy_matches() -> None:
     assert found("Xilinx", at(2021)) == [(3, "exact")]
     assert found("Xilinx", at(2023)) == [(3, "exact"), (2, "alias")]
     assert found("Advanced Micro Device", at(2021)) == [(2, "fuzzy")]
+
+
+def test_equally_similar_names_are_cut_in_alias_order() -> None:
+    # Each scores 0.5 against "gold"; only the two-word ones share its last trigram, "ld ".
+    names = ["Goldab", "Gold Abcd", "Goldcd", "Gold Cdef", "Goldef", "Gold Efgh", "Goldgh"]
+    resolver = Resolver(alias(cik, name, "name") for cik, name in enumerate(names, start=1))
+
+    found = resolver.candidates("Gold", at(2021), fuzzy_limit=5)
+
+    assert [(c.cik, c.score) for c in found] == [(cik, 0.5) for cik in range(1, 6)]

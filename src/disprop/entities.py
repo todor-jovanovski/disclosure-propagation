@@ -225,7 +225,9 @@ class Resolver:
         for gram in grams:
             for position in self._postings.get(gram, []):
                 shared[position] = shared.get(position, 0) + 1
-        for position, count in shared.items():
+        # In alias order, so that equal scores are cut the same way in every process, whatever
+        # order the set of trigrams iterates in.
+        for position, count in sorted(shared.items()):
             score = count / (len(grams) + self._trigram_counts[position] - count)
             alias = self._aliases[position]
             if score >= MIN_FUZZY_SCORE and alias.known_by(moment):
