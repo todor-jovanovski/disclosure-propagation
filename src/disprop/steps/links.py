@@ -24,7 +24,7 @@ from disprop.extraction import (
     windows,
 )
 from disprop.pipeline import Context, Step
-from disprop.steps.annual_reports import _report_accessions, filer_names
+from disprop.steps.annual_reports import _report_accessions, filer_name
 
 LINK_RECORDS_SCHEMA: dict[str, pl.DataType] = {
     "cik": pl.Int64(),
@@ -68,7 +68,7 @@ def extractions(
     if passages.is_empty():
         return {}, {}, []
     report = passages.row(0, named=True)
-    filer = filer_names(context, documents, report["cik"])[0]
+    filer = filer_name(context, documents, report["cik"])
     candidates = [
         WindowPassage(row["passage"], row["section"], row["heading"], row["text"])
         for row in passages.sort("passage").iter_rows(named=True)
@@ -125,10 +125,10 @@ def _reads(_: Context, accession: str) -> dict[str, list[str]]:
 
 LINK_RECORDS = Step(
     name="link_records",
-    version="2",
+    version="3",
     compute=_link_records,
     partitions=_report_accessions,
-    inputs=("annual_report_passages", "annual_report_documents", "companies"),
+    inputs=("annual_report_passages", "annual_report_documents"),
     reads=_reads,
     parameters=research_model.step_parameters(LINK_TASK),
     checks=(
@@ -139,10 +139,10 @@ LINK_RECORDS = Step(
 
 UNNAMED_DEPENDENCIES = Step(
     name="unnamed_dependencies",
-    version="2",
+    version="3",
     compute=_unnamed_dependencies,
     partitions=_report_accessions,
-    inputs=("annual_report_passages", "annual_report_documents", "companies"),
+    inputs=("annual_report_passages", "annual_report_documents"),
     reads=_reads,
     parameters=research_model.step_parameters(LINK_TASK),
     checks=(

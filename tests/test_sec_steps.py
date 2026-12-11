@@ -57,6 +57,28 @@ def test_filings_listed_on_two_pages_appear_once(tmp_path: Path) -> None:
     ]
     companies = context.tables.read("companies")
     assert companies.get_column("name").to_list() == ["Apple Inc."]
+    first = min(
+        date.fromisoformat(ANNUAL["filingDate"]), date.fromisoformat(EARNINGS["filingDate"])
+    )
+    assert companies.get_column("first_filed").to_list() == [first]
+
+
+def test_a_filer_whose_company_data_lists_no_filings_is_known_from_its_first_filing_here(
+    tmp_path: Path,
+) -> None:
+    archive = tmp_path / "submissions.zip"
+    main = {"name": "Company Name", "filings": {"recent": {}, "files": []}}
+    with zipfile.ZipFile(archive, "w") as bundle:
+        bundle.writestr("CIK0000320193.json", orjson.dumps(main))
+        bundle.writestr("CIK0000320193-submissions-001.json", orjson.dumps(columns(ANNUAL)))
+    context = context_with_snapshot(tmp_path, archive)
+    runner = Runner(Registry([sec.SEC_SUBMISSIONS, sec.FILINGS, sec.COMPANIES]), context)
+
+    runner.run("filings")
+    runner.run("companies")
+
+    first_filed = context.tables.read("companies").get_column("first_filed").to_list()
+    assert first_filed == [date.fromisoformat(ANNUAL["filingDate"])]
 
 
 def test_cover_pages_still_rendering_are_deferred_and_absent_ones_recorded(tmp_path: Path) -> None:

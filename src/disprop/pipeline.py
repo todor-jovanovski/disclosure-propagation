@@ -1,9 +1,11 @@
 """Pipeline steps in one registry, computed per partition and recomputed only when stale.
 
-A partition's fingerprint combines its step's name and version with the digests of the input
-partitions it reads, so it goes stale when either the logic or the inputs change. Volatile steps
-read the outside world instead of other datasets: they are recomputed only when their partition is
-missing, when their version changes, or when forced.
+A partition's fingerprint combines its step's name and version with the digests of what it reads,
+so it goes stale when either the logic or the inputs change. A step declares what each partition
+reads of each input: some partitions, some rows as known at the partition's Knowledge time, or the
+whole dataset; while it computes, it can read nothing else, so a fingerprint always covers the
+data its output depends on. Volatile steps read the outside world instead of other datasets: they
+are recomputed only when their partition is missing, when their version changes, or when forced.
 """
 
 import hashlib
@@ -11,8 +13,10 @@ import json
 import logging
 import time
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import Path
 
 import polars as pl
 
@@ -20,7 +24,7 @@ from disprop.checks import Check
 from disprop.config import Settings
 from disprop.http import HttpClient, HttpError, RateLimit
 from disprop.raw import RawStore
-from disprop.tables import Tables
+from disprop.tables import Rows, Tables
 
 log = logging.getLogger(__name__)
 
@@ -77,7 +81,28 @@ class Context:
         return content
 
 
-Reads = Callable[[Context, str], Mapping[str, Sequence[str] | None]]
+# What a partition reads of an input: some partitions, one or more row selections, or, as None,
+# the whole dataset.
+Read = Sequence[str] | Rows | Sequence[Rows] | None
+Reads = Callable[[Context, str], Mapping[str, Read]]
+
+
+def selections(read: Read) -> tuple[Rows, ...] | None:
+    """The row selections of a declared read, or None if it names partitions or the whole."""
+    if isinstance(read, Rows):
+        return (read,)
+    if read and all(isinstance(item, Rows) for item in read):
+        return tuple(item for item in read if isinstance(item, Rows))
+    return None
+
+
+def declared_partitions(read: Read) -> list[str] | None:
+    """The partitions a declared read names, or None if it reads the whole dataset."""
+    if read is None:
+        return None
+    if isinstance(read, Rows):
+        return []
+    return [item for item in read if isinstance(item, str)]
 
 
 def today(_: Context) -> list[str]:
@@ -96,7 +121,7 @@ def latest_partition(context: Context, dataset: str) -> str:
 def latest(*datasets: str) -> Reads:
     """The `reads` of a step that uses only the latest snapshot of each of these inputs."""
 
-    def reads(context: Context, _: str) -> Mapping[str, Sequence[str] | None]:
+    def reads(context: Context, _: str) -> Mapping[str, Read]:
         return {dataset: [latest_partition(context, dataset)] for dataset in datasets}
 
     return reads
@@ -111,7 +136,7 @@ class Step:
     compute: Callable[[Context, str], pl.DataFrame]
     partitions: Callable[[Context], Sequence[str]]
     inputs: tuple[str, ...] = ()
-    # Which input partitions an output partition reads; inputs left out are read whole.
+    # What an output partition reads of each input; inputs left out are read whole.
     reads: Reads | None = None
     checks: tuple[Check, ...] = ()
     volatile: bool = False
@@ -178,6 +203,121 @@ class CheckFailedError(RuntimeError):
         self.failures = failures
 
 
+class UndeclaredReadError(RuntimeError):
+    """A step read data that its partition's fingerprint does not cover."""
+
+
+class GuardedTables(Tables):
+    """The tables as a step sees them while it computes: only what its fingerprint covers.
+
+    The step reads its inputs only, and of each what it declares: of a dataset declared by some of
+    its partitions, only those are there to list and read; declared rows are read through `select`;
+    a dataset left undeclared is read whole. Rows of every key as known at a moment let the step
+    read the dataset whole too, for lookups such as the Resolver that are built once and filter by
+    the moment themselves.
+    """
+
+    def __init__(self, tables: Tables, step: Step, declared: Mapping[str, Read]) -> None:
+        super().__init__(tables.root)
+        self._tables = tables
+        self._step = step
+        self._declared = declared
+
+    def path(self, dataset: str, partition: str) -> Path:
+        return self._tables.path(dataset, partition)
+
+    def write(self, dataset: str, partition: str, frame: pl.DataFrame, fingerprint: str) -> None:
+        raise UndeclaredReadError(f"{self._step.name} writes {dataset} while it computes")
+
+    def fingerprint(self, dataset: str, partition: str) -> str | None:
+        return self._tables.fingerprint(dataset, partition)
+
+    def content(self, dataset: str, partition: str) -> str | None:
+        return self._tables.content(dataset, partition)
+
+    def partitions(self, dataset: str) -> list[str]:
+        visible = self._visible(dataset)
+        present = self._tables.partitions(dataset)
+        return present if visible is None else [p for p in present if p in visible]
+
+    def exists(self, dataset: str, partition: str) -> bool:
+        self._check(dataset, [partition])
+        return self._tables.exists(dataset, partition)
+
+    def digest(self, dataset: str, partitions: Iterable[str] | None = None) -> str:
+        listed = self.partitions(dataset) if partitions is None else list(partitions)
+        self._check(dataset, listed)
+        return self._tables.digest(dataset, listed)
+
+    def read(self, dataset: str, partitions: Iterable[str] | None = None) -> pl.DataFrame:
+        listed = self.partitions(dataset) if partitions is None else list(partitions)
+        self._check(dataset, listed)
+        return self._tables.read(dataset, listed)
+
+    def select(self, dataset: str, rows: Rows) -> pl.DataFrame:
+        self._check_rows(dataset, rows)
+        return self._tables.select(dataset, rows)
+
+    def view_digest(self, dataset: str, rows: Rows) -> str:
+        self._check_rows(dataset, rows)
+        return self._tables.view_digest(dataset, rows)
+
+    def glob(self, dataset: str) -> str:
+        if self._visible(dataset) is not None:
+            raise UndeclaredReadError(f"{self._step.name} reads all of {dataset} by glob")
+        return self._tables.glob(dataset)
+
+    def _declaration(self, dataset: str) -> Read:
+        if dataset not in self._step.inputs:
+            raise UndeclaredReadError(f"{self._step.name} reads {dataset}, not one of its inputs")
+        return self._declared.get(dataset)
+
+    def _visible(self, dataset: str) -> set[str] | None:
+        """The partitions the step may read whole, or None if it may read all of them."""
+        declared = self._declaration(dataset)
+        rows = selections(declared)
+        if rows is None:
+            named = declared_partitions(declared)
+            return None if named is None else set(named)
+        whole = [selection for selection in rows if not selection.keyed]
+        if not whole:
+            raise UndeclaredReadError(
+                f"{self._step.name} declares rows of {dataset}; it reads them with select"
+            )
+        if any(selection.partitions is None for selection in whole):
+            return None
+        return {partition for selection in whole for partition in selection.partitions or ()}
+
+    def _check(self, dataset: str, partitions: Sequence[str]) -> None:
+        visible = self._visible(dataset)
+        if visible is not None and not set(partitions) <= visible:
+            raise UndeclaredReadError(
+                f"{self._step.name} reads partitions of {dataset} it does not declare"
+            )
+
+    def _check_rows(self, dataset: str, rows: Rows) -> None:
+        declared = self._declaration(dataset)
+        if declared is None or rows in (selections(declared) or ()):
+            return
+        raise UndeclaredReadError(
+            f"{self._step.name} selects rows of {dataset} it does not declare"
+        )
+
+
+@contextmanager
+def guarded(context: Context, step: Step, declared: Mapping[str, Read]) -> Iterator[None]:
+    """Let a derived step read only what it declares while it computes."""
+    if step.volatile:
+        yield
+        return
+    tables = context.tables
+    context.tables = GuardedTables(tables, step, declared)
+    try:
+        yield
+    finally:
+        context.tables = tables
+
+
 class RunFailedError(RuntimeError):
     """Some partitions of a run failed; the others were written."""
 
@@ -199,17 +339,27 @@ class Runner:
         self.registry = registry
         self.context = context
 
-    def fingerprint(self, step: Step, partition: str) -> str:
+    def declared(self, step: Step, partition: str) -> Mapping[str, Read]:
+        """What a partition reads of each input, as its step declares."""
+        if step.volatile or step.reads is None:
+            return {}
+        declared = step.reads(self.context, partition)
+        unknown = sorted(set(declared) - set(step.inputs))
+        if unknown:
+            raise ValueError(f"{step.name} declares reads of {unknown}, which are not its inputs")
+        return declared
+
+    def fingerprint(
+        self, step: Step, partition: str, declared: Mapping[str, Read] | None = None
+    ) -> str:
         payload: dict[str, object] = {
             "step": step.name,
             "version": step.version,
             "partition": partition,
         }
         if not step.volatile:
-            reads = step.reads(self.context, partition) if step.reads else {}
-            payload["inputs"] = {
-                name: self.context.tables.digest(name, reads.get(name)) for name in step.inputs
-            }
+            reads = self.declared(step, partition) if declared is None else declared
+            payload["inputs"] = {name: self._digest(name, reads.get(name)) for name in step.inputs}
         if step.parameters is not None:
             payload["parameters"] = step.parameters(self.context)
         encoded = json.dumps(payload, sort_keys=True).encode()
@@ -218,6 +368,16 @@ class Runner:
     def is_stale(self, step: Step, partition: str) -> bool:
         stored = self.context.tables.fingerprint(step.name, partition)
         return stored != self.fingerprint(step, partition)
+
+    def _digest(self, dataset: str, read: Read) -> object:
+        rows = selections(read)
+        if rows is None:
+            return self.context.tables.digest(dataset, declared_partitions(read))
+        tables = self.context.tables
+        return [
+            {"rows": selection.describe(), "digest": tables.view_digest(dataset, selection)}
+            for selection in rows
+        ]
 
     def run(
         self, name: str, partitions: Sequence[str] | None = None, *, force: bool = False
@@ -230,12 +390,18 @@ class Runner:
         skipped: list[str] = []
         errors: dict[str, Exception] = {}
         for partition in selected:
-            fingerprint = self.fingerprint(step, partition)
+            try:
+                declared = self.declared(step, partition)
+                fingerprint = self.fingerprint(step, partition, declared)
+            except Exception as error:
+                log.exception("%s/%s failed", name, partition)
+                errors[partition] = error
+                continue
             if not force and self.context.tables.fingerprint(name, partition) == fingerprint:
                 skipped.append(partition)
                 continue
             try:
-                self._compute(step, partition, fingerprint)
+                self._compute(step, partition, fingerprint, declared)
             except Exception as error:
                 log.exception("%s/%s failed", name, partition)
                 errors[partition] = error
@@ -245,16 +411,25 @@ class Runner:
             raise RunFailedError(name, errors)
         return RunReport(name, computed, skipped)
 
-    def _compute(self, step: Step, partition: str, fingerprint: str) -> None:
+    def _compute(
+        self, step: Step, partition: str, fingerprint: str, declared: Mapping[str, Read]
+    ) -> None:
         started = time.monotonic()
         log.info("computing %s/%s", step.name, partition)
-        frame = step.compute(self.context, partition)
+        with guarded(self.context, step, declared):
+            frame = step.compute(self.context, partition)
         failures = [failure for check in step.checks for failure in check(frame)]
         if failures:
             raise CheckFailedError(step.name, partition, failures)
         self.context.tables.write(step.name, partition, frame, fingerprint)
         elapsed = time.monotonic() - started
         log.info("wrote %s/%s: %d rows in %.1fs", step.name, partition, frame.height, elapsed)
+
+    def compute(self, name: str, partition: str) -> pl.DataFrame:
+        """A partition as its step would write it now, without writing it."""
+        step = self.registry[name]
+        with guarded(self.context, step, self.declared(step, partition)):
+            return step.compute(self.context, partition)
 
     def run_upstream(self, name: str, *, force: bool = False) -> list[RunReport]:
         """Bring a step and its inputs up to date; `force` applies to the step itself only."""

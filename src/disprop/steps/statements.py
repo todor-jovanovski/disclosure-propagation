@@ -23,9 +23,10 @@ from disprop.statements import (
     window_text,
     windows,
 )
-from disprop.steps.disclosures import disclosure_blocks
+from disprop.steps.disclosures import disclosure, disclosure_blocks
 from disprop.steps.events import event_disclosure_accessions
-from disprop.steps.masking import source_mask, source_report_accessions
+from disprop.steps.figures import masked_disclosure_reads
+from disprop.steps.masking import source_mask
 
 SHOCK_STATEMENTS_SCHEMA: dict[str, pl.DataType] = {
     "cik": pl.Int64(),
@@ -55,13 +56,8 @@ def _accessions(context: Context) -> list[str]:
     return event_disclosure_accessions(context)
 
 
-def _filing(context: Context, accession: str) -> dict[str, Any]:
-    disclosures = context.tables.read("disclosures", [context.settings.corpus])
-    return disclosures.filter(pl.col("accession") == accession).row(0, named=True)
-
-
 def _shock_statements(context: Context, accession: str) -> pl.DataFrame:
-    filing = _filing(context, accession)
+    filing = disclosure(context, accession)
     mask = source_mask(context, filing["cik"], filing["accepted_at"])
     client = research_model.client(context)
     accepted = filing["accepted_at"].date().isoformat()
@@ -98,22 +94,6 @@ def _shock_statements(context: Context, accession: str) -> pl.DataFrame:
     return pl.DataFrame(rows, schema=SHOCK_STATEMENTS_SCHEMA)
 
 
-def _reads(context: Context, accession: str) -> dict[str, list[str]]:
-    filing = _filing(context, accession)
-    brand_partitions = set(context.tables.partitions("brand_names"))
-    return {
-        "disclosures": [context.settings.corpus],
-        "disclosure_documents": [accession],
-        "disclosure_classes": [accession] if filing["needs_classification"] else [],
-        "annual_reports": [context.settings.corpus],
-        "brand_names": [
-            report
-            for report in source_report_accessions(context, filing["cik"], filing["accepted_at"])
-            if report in brand_partitions
-        ],
-    }
-
-
 SHOCK_STATEMENTS = Step(
     name="shock_statements",
     version="1",
@@ -127,7 +107,7 @@ SHOCK_STATEMENTS = Step(
         "annual_reports",
         "brand_names",
     ),
-    reads=_reads,
+    reads=masked_disclosure_reads,
     parameters=research_model.step_parameters(STATEMENT_TASK),
     checks=(
         checks.schema(SHOCK_STATEMENTS_SCHEMA),

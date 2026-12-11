@@ -199,6 +199,16 @@ def depositary_rows(cik: int, columns: Mapping[str, list[Any]]) -> Iterator[dict
         }
 
 
+def first_filed(document: Mapping[str, Any]) -> date | None:
+    """The date of a filer's first EDGAR filing: the oldest of its recent filings and pages."""
+    filings = document.get("filings", {})
+    dates = [
+        *filings.get("recent", {}).get("filingDate", []),
+        *(page.get("filingFrom") for page in filings.get("files", [])),
+    ]
+    return min((date.fromisoformat(value) for value in dates if value), default=None)
+
+
 def company_row(cik: int, document: Mapping[str, Any]) -> dict[str, Any]:
     return {
         "cik": cik,
@@ -219,6 +229,7 @@ def company_row(cik: int, document: Mapping[str, Any]) -> dict[str, Any]:
             }
             for former in document.get("formerNames", [])
         ],
+        "first_filed": first_filed(document),
     }
 
 

@@ -25,7 +25,7 @@ uv run pytest                           # tests, including the leakage checks
 ```
 
 Downloaded and derived data goes to `data/` (git-ignored); each step's output is one Parquet file per partition under `data/tables/`.
-SEC's bulk files are daily snapshots, so `--upstream` on a new day downloads them again (about 3 GB) and recomputes everything built on them; to rebuild only some steps on the current snapshot, run those steps in dependency order without `--upstream`.
+SEC's bulk files are daily snapshots, so `--upstream` on a new day downloads them again (about 3 GB) and recomputes the tables built on them, while each filing's partitions stay current unless what they read as known at their acceptance changed; to rebuild only some steps on the current snapshot, run those steps in dependency order without `--upstream`.
 Document steps cover the filings that `DISPROP_CORPUS` selects (`development` by default), and the extraction steps need the Research model server set in `.env` (`DISPROP_LLM_*`).
 
 ## Repository layout

@@ -2,7 +2,7 @@
 
 import logging
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -13,7 +13,7 @@ from disprop import checks
 from disprop.http import HttpError
 from disprop.pipeline import Context, Step, latest, latest_partition, today
 from disprop.sources import edgar
-from disprop.tables import rows_to_frame
+from disprop.tables import Rows, rows_to_frame
 
 log = logging.getLogger(__name__)
 
@@ -41,7 +41,8 @@ FILINGS_SCHEMA: dict[str, pl.DataType] = {
     "is_inline_xbrl": pl.Boolean(),
 }
 
-# The state of every filer in `filings` as of the snapshot; former names carry their dates.
+# The state of every filer in `filings` as of the snapshot; former names carry their dates, and
+# `first_filed` is the date of the filer's first EDGAR filing, when its names became known.
 COMPANIES_SCHEMA: dict[str, pl.DataType] = {
     "cik": pl.Int64(),
     "name": pl.String(),
@@ -56,6 +57,7 @@ COMPANIES_SCHEMA: dict[str, pl.DataType] = {
     "former_names": pl.List(
         pl.Struct({"name": pl.String(), "valid_from": pl.Date(), "valid_to": pl.Date()})
     ),
+    "first_filed": pl.Date(),
 }
 
 # The securities each annual report lists on its cover page; `accepted_at` is the Knowledge time.
@@ -153,11 +155,25 @@ def _filings(context: Context, _: str) -> pl.DataFrame:
 
 
 def _companies(context: Context, _: str) -> pl.DataFrame:
+    # A filer whose company data lists no filing dates is known from its first filing here.
+    first_listed = (
+        context.tables.read("filings")
+        .group_by("cik")
+        .agg(pl.col("filed").min().alias("first_listed"))
+    )
     documents = edgar.iter_submission_documents(
-        snapshot_archive(context, "sec_submissions"), main_only=True, ciks=_filers(context)
+        snapshot_archive(context, "sec_submissions"),
+        main_only=True,
+        ciks=set(first_listed.get_column("cik").to_list()),
     )
     rows = (edgar.company_row(cik, document) for cik, _, document in documents)
-    return rows_to_frame(rows, COMPANIES_SCHEMA).sort("cik")
+    return (
+        rows_to_frame(rows, COMPANIES_SCHEMA)
+        .join(first_listed, on="cik", how="left")
+        .with_columns(pl.coalesce("first_filed", "first_listed").alias("first_filed"))
+        .select(COMPANIES_SCHEMA.keys())
+        .sort("cik")
+    )
 
 
 def fetch_cover_page(context: Context, cik: int, accession: str) -> bytes | None:
@@ -170,17 +186,25 @@ def fetch_cover_page(context: Context, cik: int, accession: str) -> bytes | None
     return context.fetch(source="sec", key=key, url=url, retries=2)
 
 
+def year_reports(year: str) -> Rows:
+    """The annual reports accepted in a year, as the filings table lists them."""
+    start = datetime(int(year), 1, 1, tzinfo=UTC)
+    return Rows.of(
+        where={"form": edgar.ANNUAL_REPORT_FORMS},
+        known="accepted_at",
+        since=start,
+        at=start.replace(year=start.year + 1) - timedelta(microseconds=1),
+        columns=["cik", "accession", "form", "accepted_at", "is_xbrl"],
+    )
+
+
 def _cover_pages(context: Context, partition: str) -> pl.DataFrame:
     reports = (
-        context.tables.read("filings")
-        .filter(
-            pl.col("form").is_in(edgar.ANNUAL_REPORT_FORMS),
-            pl.col("is_xbrl"),
-            pl.col("accepted_at").dt.year() == int(partition),
-        )
+        context.tables.select("filings", year_reports(partition))
+        .filter(pl.col("is_xbrl"))
         .select("cik", "accession", "form", "accepted_at")
-        .unique("accession", keep="first")
-        .sort("accession")
+        .sort("accession", "cik")
+        .unique("accession", keep="first", maintain_order=True)
     )
     context.http  # noqa: B018 - create the shared client before the worker threads use it
 
@@ -244,7 +268,7 @@ FILINGS = Step(
 
 COMPANIES = Step(
     name="companies",
-    version="1",
+    version="2",
     compute=_companies,
     partitions=_single,
     inputs=("sec_submissions", "filings"),
@@ -262,6 +286,8 @@ COVER_PAGES = Step(
     compute=_cover_pages,
     partitions=_years,
     inputs=("filings",),
+    # A year's partition reads only that year's reports, so later filings leave it current.
+    reads=lambda _, year: {"filings": year_reports(year)},
     checks=(
         checks.schema(COVER_PAGES_SCHEMA),
         checks.not_null("cik", "accession", "accepted_at", "trading_symbol"),

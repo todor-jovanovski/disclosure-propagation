@@ -18,7 +18,7 @@ import polars as pl
 
 from disprop import checks, research_model
 from disprop.entities import Alias, Candidate, Resolver, normalize_name
-from disprop.pipeline import Context, Step
+from disprop.pipeline import Context, Read, Step
 from disprop.resolution import (
     RESOLUTION_TASK,
     CandidateCompany,
@@ -26,8 +26,16 @@ from disprop.resolution import (
     ranked,
     render,
 )
-from disprop.steps.annual_reports import _report_accessions, filer_names
+from disprop.steps.aliases import aliases_as_of
+from disprop.steps.annual_reports import (
+    _report_accessions,
+    annual_report,
+    filer_name,
+    report_lookup,
+    report_row,
+)
 from disprop.steps.links import LINK_RECORDS_SCHEMA
+from disprop.tables import Rows
 
 # The Universe row that describes a candidate is its latest within this many days before a filing.
 LISTING_LOOKBACK = timedelta(days=10)
@@ -65,39 +73,58 @@ def names_at(aliases: pl.DataFrame, ciks: list[int], moment: datetime) -> dict[i
     """Each company's name valid at the moment, from its dated names."""
     valid = aliases.filter(
         pl.col("cik").is_in(ciks),
-        pl.col("kind").is_in(["name", "former_name"]),
+        pl.col("kind") == "name",
         pl.col("valid_from").is_null() | (pl.col("valid_from") <= moment),
         pl.col("valid_to").is_null() | (pl.col("valid_to") >= moment),
     )
-    # A company's current name before a former name valid on the same day.
-    current_first = valid.sort("kind", descending=True).unique("cik", keep="first")
-    return dict(current_first.select("cik", "name").iter_rows())
+    # On a rename day both names are valid; the one it took is its name.
+    latest = valid.sort("valid_from", nulls_last=False).unique("cik", keep="last")
+    return dict(latest.select("cik", "name").iter_rows())
+
+
+def _industries_then(moment: datetime) -> Rows:
+    return Rows.of(known="known_at", at=moment, columns=["cik", "sic"])
+
+
+def _listings_then(moment: datetime) -> Rows:
+    return Rows.of(
+        known="session",
+        at=moment.date(),
+        since=(moment - LISTING_LOOKBACK).date(),
+        columns=["session", "cik", "symbol", "market_cap", "in_universe"],
+    )
+
+
+def candidate_reads(moment: datetime) -> dict[str, Read]:
+    """What describing candidates as of a moment reads: every company's data as known then.
+
+    The Resolver reads every alias known then, and its candidates are known only once it ran.
+    """
+    return {
+        "aliases": aliases_as_of(moment),
+        "sic_history": _industries_then(moment),
+        "sic_descriptions": None,
+        "universe": _listings_then(moment),
+    }
 
 
 def describe_candidates(
     context: Context, offered: Mapping[str, list[Candidate]], moment: datetime
 ) -> dict[str, list[CandidateCompany]]:
-    """Each mention's candidates as of the moment: name, industry, listing and size, ranked.
-
-    One lookup serves all of a report's mentions, because the Universe is a large table.
-    """
+    """Each mention's candidates as of the moment: name, industry, listing and size, ranked."""
     ciks = sorted({candidate.cik for candidates in offered.values() for candidate in candidates})
-    aliases = context.shared("aliases", ["aliases"], lambda: context.tables.read("aliases"))
-    names = names_at(aliases, ciks, moment)
+    names = names_at(context.tables.select("aliases", aliases_as_of(moment)), ciks, moment)
     industries = _industries(context, ciks, moment)
     listed = (
-        pl.scan_parquet(context.tables.glob("universe"))
+        context.tables.select("universe", _listings_then(moment))
         .filter(
             pl.col("cik").is_in(ciks),
             pl.col("in_universe"),
-            pl.col("session").is_between(
-                (moment - LISTING_LOOKBACK).date(), moment.date(), closed="left"
-            ),
+            pl.col("session") < moment.date(),
         )
         .sort("session")
         .group_by("cik")
         .agg(pl.col("symbol").last(), pl.col("market_cap").last())
-        .collect()
     )
     listing = {cik: (symbol, cap) for cik, symbol, cap in listed.iter_rows()}
 
@@ -122,17 +149,14 @@ def describe_candidates(
 
 def _industries(context: Context, ciks: list[int], moment: datetime) -> dict[int, str]:
     """Each company's SIC industry as of the moment, by SEC's description of the code."""
-
-    def descriptions() -> dict[str, str]:
-        companies = context.tables.read("companies").drop_nulls(["sic", "sic_description"])
-        return dict(companies.select("sic", "sic_description").unique("sic").iter_rows())
-
-    labels = context.shared("sic_descriptions", ["companies"], descriptions)
-    history = context.shared(
-        "sic_history", ["sic_history"], lambda: context.tables.read("sic_history")
+    labels = context.shared(
+        "sic_descriptions",
+        ["sic_descriptions"],
+        lambda: dict(context.tables.read("sic_descriptions").select("sic", "description").rows()),
     )
     known = (
-        history.filter(pl.col("cik").is_in(ciks), pl.col("known_at") <= moment)
+        context.tables.select("sic_history", _industries_then(moment))
+        .filter(pl.col("cik").is_in(ciks))
         .sort("known_at")
         .group_by("cik")
         .agg(pl.col("sic").last())
@@ -217,14 +241,11 @@ def _resolved_link_records(context: Context, accession: str) -> pl.DataFrame:
     )
     if records.is_empty():
         return pl.DataFrame(schema=RESOLVED_SCHEMA)
-    report = records.row(0, named=True)
+    report = annual_report(context, accession)
     moment: datetime = report["accepted_at"]
     documents = context.tables.read("annual_report_documents", [accession])
-    filer = filer_names(context, documents, report["cik"])[0]
-    form = context.tables.read("annual_reports", [context.settings.corpus]).filter(
-        pl.col("accession") == accession
-    )
-    label = f"{form.get_column('form').first() or 'annual report'} accepted {moment.date()}"
+    filer = filer_name(context, documents, report["cik"])
+    label = f"{report['form']} accepted {moment.date()}"
     texts = dict(
         context.tables.read("annual_report_passages", [accession])
         .select("passage", "text")
@@ -250,18 +271,20 @@ def _resolved_link_records(context: Context, accession: str) -> pl.DataFrame:
     return resolve_records(records, offers, choose, context.settings.llm_concurrency)
 
 
-def _reads(context: Context, accession: str) -> dict[str, list[str]]:
+def _reads(context: Context, accession: str) -> dict[str, Read]:
+    moment = report_lookup(context)[accession]["accepted_at"]
     return {
-        "annual_reports": [context.settings.corpus],
         "link_records": [accession],
         "annual_report_passages": [accession],
         "annual_report_documents": [accession],
+        "annual_reports": report_row(context, accession),
+        **candidate_reads(moment),
     }
 
 
 RESOLVED_LINK_RECORDS = Step(
     name="resolved_link_records",
-    version="1",
+    version="2",
     compute=_resolved_link_records,
     partitions=_report_accessions,
     inputs=(
@@ -270,8 +293,8 @@ RESOLVED_LINK_RECORDS = Step(
         "annual_report_documents",
         "annual_reports",
         "aliases",
-        "companies",
         "sic_history",
+        "sic_descriptions",
         "universe",
     ),
     reads=_reads,

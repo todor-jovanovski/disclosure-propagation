@@ -20,7 +20,14 @@ from disprop.classification import (
 )
 from disprop.extraction import verified
 from disprop.pipeline import Context, Step
-from disprop.steps.disclosures import SIX_K_FORMS, _accessions, disclosure_blocks, filer_name
+from disprop.steps.disclosures import (
+    SIX_K_FORMS,
+    _accessions,
+    disclosure,
+    disclosure_blocks,
+    disclosure_row,
+    filer_name,
+)
 
 CLASSES_SCHEMA: dict[str, pl.DataType] = {
     "cik": pl.Int64(),
@@ -46,8 +53,7 @@ def classified(decision: bool | None, quote: str | None, text: str) -> tuple[boo
 
 
 def _disclosure_classes(context: Context, accession: str) -> pl.DataFrame:
-    disclosures = context.tables.read("disclosures", [context.settings.corpus])
-    filing = disclosures.filter(pl.col("accession") == accession).row(0, named=True)
+    filing = disclosure(context, accession)
     if not filing["needs_classification"]:
         return pl.DataFrame(schema=CLASSES_SCHEMA)
     screens = context.tables.read("disclosure_screens", [accession])
@@ -93,7 +99,7 @@ DISCLOSURE_CLASSES = Step(
     partitions=_accessions,
     inputs=("disclosures", "disclosure_documents", "disclosure_screens"),
     reads=lambda context, accession: {
-        "disclosures": [context.settings.corpus],
+        "disclosures": disclosure_row(context, accession),
         "disclosure_documents": [accession],
         "disclosure_screens": [accession],
     },

@@ -26,6 +26,10 @@ def test_names_normalize_across_legal_forms_case_and_punctuation() -> None:
     assert acronyms("TAIWAN SEMICONDUCTOR MANUFACTURING CO LTD") == {"TSMC", "TSM"}
     assert acronyms("Advanced Micro Devices, Inc.") == {"AMD"}
     assert acronyms("Apple Inc.") == set()
+    assert acronyms("ENEL AMERICAS S.A.") == {"EA"}
+    assert acronyms("Koninklijke Philips N.V.") == {"KP"}
+    assert acronyms("Eni S.p.A.") == set()
+    assert acronyms("A.O. Smith Corp") == {"AOS"}
 
 
 def test_subsidiary_lists_yield_names_without_jurisdictions_or_headers() -> None:
@@ -69,7 +73,7 @@ def test_candidates_are_dated_exact_alias_and_fuzzy_matches() -> None:
     resolver = Resolver(
         [
             alias(1, "Cencora, Inc.", "name", valid_from=at(2023, 8)),
-            alias(1, "AMERISOURCEBERGEN CORP", "former_name", valid_to=at(2023, 8)),
+            alias(1, "AMERISOURCEBERGEN CORP", "name", valid_to=at(2023, 8)),
             alias(2, "ADVANCED MICRO DEVICES INC", "name"),
             alias(2, "AMD", "acronym"),
             alias(2, "Xilinx, Inc.", "subsidiary", valid_from=at(2022, 3)),

@@ -211,7 +211,7 @@ These rules seed the annotation guide.
 2. Reports are split into sections by their item headings, skipping the table of contents; kept are a 10-K's Items 1, 1A, 7 and 8 and a 20-F's Items 3 (with 3.D, risk factors), 4, 5 and 17 or 18, plus the pages after the exhibits item when the MD&A or financial statements item only points there.
    Exhibits that carry report text are kept whole, and a report whose business description item is not found is filtered whole, so a sectioning failure costs compute, not recall.
 3. A high-recall lexical filter selects candidate passages (paragraphs, lists with their lead-in, and tables, each with its nearest heading): a passage that names an organization other than the filer and uses a relationship word, or that states a concentration of customers or sources.
-   Organization names are known SEC company names and their short forms and acronyms, names ending in a legal form, acronyms the report defines, and capitalized words the report never writes in lower case; common filing vocabulary is excluded by term lists derived from the development sample.
+   Organization names are SEC company names known at the report's acceptance and their short forms, acronyms of companies listed then, names ending in a legal form, acronyms the report defines, and capitalized words the report never writes in lower case; common filing vocabulary is excluded by term lists derived from the development sample.
    Every passage is stored with the filter's signals, and the filter's recall is measured on the Gold set with a target of at least 95%.
 4. The Research model extracts Link records and Unnamed dependencies per passage as structured output, each with a quote.
 5. Quotes are string-matched against the passage, and records that fail are dropped; a quote may join fragments with an ellipsis (a list's lead-in and one of its names), and each fragment must then appear in the passage in the order quoted.
@@ -221,6 +221,7 @@ These rules seed the annotation guide.
 ### 5.4 Entity resolution
 
 - Aliases come from SEC company names with dated former names, their short forms ("Micron" for Micron Technology) and acronyms, each annual report's subsidiary list, and tickers.
+- A company's first name is known from its first EDGAR filing and each later one from the rename into it, so a company is no candidate for filings made before it filed anything; an acronym names a company only while it is listed, from its first ticker sighting.
 - A subsidiary is an alias from the first report that lists it until a later report of the same parent omits it, and the filer's own name as of each filing comes from the filing's EDGAR index page.
 - Matching normalizes names, generates candidates known by the disclosure's Knowledge time by exact (a company's name valid then), alias and fuzzy (character trigram) lookup, and lets the Research model choose among the candidates or answer "none".
 - Each distinct name in a filing is resolved once, from the passages that use it and each candidate's name, industry, listing and size as of the filing, ranked exact, alias and fuzzy, listed and larger first.
@@ -268,6 +269,7 @@ These rules seed the annotation guide.
    The figures' accuracy is measured automatically against the XBRL facts filed later for the same period: a quarter against the 10-Q, and a fourth quarter through the release's full-year figures against the 10-K, because few filers tag a three-month fourth quarter; foreign private issuers tag only the full year.
 3. The Research model splits each window of the masked narrative into Shock statements and types them in the same call, each with its Verified quote ahead of its fields (6.3), as Link extraction does; long disclosures span several windows.
 4. A second, short call per Event and Channel judges Novelty by comparing the Event's statements with the Source's earlier verified statements of that Channel, from its Events since and including its previous scheduled release and at most 400 days back, of disclosures accepted before the Event; a Channel without earlier statements is new without a call.
+   Whether an earlier Event was a scheduled release is judged from its disclosures accepted before the Event, too.
    A statement judged changed or reiterated must name the earlier statement it matches, and one that names none counts as new, since nothing shows an earlier statement on its subject.
    An Event's Release kind is the strongest verified kind among its disclosures.
 5. Resolve counterparties (5.4), each name once per disclosure from the masked quotes that use it; the Source is never a candidate.
@@ -471,6 +473,8 @@ Quantiles at 5, 10, 25, 50, 75, 90 and 95% of the outcome predicted at each Pred
 
 - Raw files are immutable and content-addressed; derived tables are Parquet datasets computed with DuckDB and Polars; the API reads a DuckDB file published from the results ([ADR-0016](adr/0016-data-storage.md)).
 - Pipeline steps are plain Python functions in one registry, partitioned per filing for extraction, per Event for features and per year for walk-forward; a small runner recomputes only stale partitions, and the live pipeline calls the same steps ([ADR-0017](adr/0017-pipeline-and-reproducibility.md)).
+- A partition's fingerprint covers what it reads as known at its Knowledge time: its own filing's row, its Source's rows known by then, or a whole table as known then, with ends learnt later read as open, so a new snapshot leaves earlier partitions current unless something known before them changed.
+- While a step computes, it can read nothing that its partition's fingerprint does not cover, so an incremental build equals a fresh one; a whole table declared as known at a moment is the one exception, which a lookup built once, such as the Resolver, reads whole and filters to that moment itself.
 - Checks cover schema, value ranges, coverage (price sanity, ticker-map coverage, Link record fields) and leakage, and failures block downstream steps.
 - Leakage tests assert that no feature row has a Knowledge time later than its Prediction moment.
 - Every result carries a Run manifest.

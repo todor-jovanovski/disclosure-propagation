@@ -4,10 +4,11 @@ An Event's Release kind is the strongest verified kind among its disclosures: a 
 then a preliminary release, then an update. The earlier statements of an Event are the Source's
 verified statements from its Events since and including its previous scheduled release, within
 the longest span, of disclosures accepted before the Event: a late filing that joined an earlier
-Event after this one began is not compared. One call per Channel compares them with the Event's
-own.
+Event after this one began is neither compared nor counted for that Event's Release kind. One call
+per Channel compares them with the Event's own.
 """
 
+from collections import defaultdict
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
@@ -17,7 +18,8 @@ import polars as pl
 
 from disprop import checks, research_model
 from disprop.novelty import MAX_SPAN_DAYS, NOVELTY_TASK, Judged, Statement, judged, render
-from disprop.pipeline import Context, Step
+from disprop.pipeline import Context, Read, Step
+from disprop.tables import Rows
 
 NOVELTY_SCHEMA: dict[str, pl.DataType] = {
     "cik": pl.Int64(),
@@ -68,16 +70,66 @@ def span(source_events: pl.DataFrame, kinds: dict[str, str], event: dict[str, An
     return earlier.sort("first_accepted_at")
 
 
-def _existing(context: Context, dataset: str, accessions: Sequence[str]) -> list[str]:
-    available = set(context.tables.partitions(dataset))
-    return [accession for accession in accessions if accession in available]
+def event_row(context: Context, event_id: str) -> Rows:
+    """The corpus's row of one Event."""
+    return Rows.of(partitions=[context.settings.corpus], where={"event_id": event_id})
+
+
+def source_events(context: Context, cik: int, moment: datetime) -> Rows:
+    """A Source's Events that began within the longest span before a moment."""
+    return Rows.of(
+        partitions=[context.settings.corpus],
+        where={"cik": cik},
+        known="first_accepted_at",
+        at=moment,
+        since=moment - timedelta(days=MAX_SPAN_DAYS),
+    )
+
+
+def _event_lookup(
+    context: Context,
+) -> tuple[dict[str, dict[str, Any]], dict[int, list[dict[str, Any]]]]:
+    """The corpus's Events by id and each Source's in order, for declaring what Novelty reads."""
+
+    def build() -> tuple[dict[str, dict[str, Any]], dict[int, list[dict[str, Any]]]]:
+        events = context.tables.read("events", [context.settings.corpus])
+        by_id: dict[str, dict[str, Any]] = {}
+        by_cik: dict[int, list[dict[str, Any]]] = defaultdict(list)
+        for event in events.sort("first_accepted_at", "event_id").iter_rows(named=True):
+            by_id[event["event_id"]] = event
+            by_cik[event["cik"]].append(event)
+        return by_id, dict(by_cik)
+
+    return context.shared(f"events/{context.settings.corpus}", ["events"], build)
+
+
+def _event_reads(context: Context, event_id: str) -> dict[str, Read]:
+    by_id, by_cik = _event_lookup(context)
+    event = by_id[event_id]
+    moment = event["first_accepted_at"]
+    since = moment - timedelta(days=MAX_SPAN_DAYS)
+    members = [
+        accession
+        for other in by_cik[event["cik"]]
+        if since <= other["first_accepted_at"] <= moment
+        for accession in other["accessions"]
+    ]
+    return {
+        "events": (event_row(context, event_id), source_events(context, event["cik"], moment)),
+        "release_kinds": members,
+        "shock_statements": members,
+    }
 
 
 def _statements(
     context: Context, accessions: Sequence[str], before: datetime | None = None
 ) -> list[Statement]:
     """The verified statements of these disclosures, only those accepted before a moment if set."""
-    present = _existing(context, "shock_statements", accessions)
+    present = [
+        accession
+        for accession in accessions
+        if context.tables.exists("shock_statements", accession)
+    ]
     if not present:
         return []
     frame = context.tables.read("shock_statements", present).filter(pl.col("quote_verified"))
@@ -99,15 +151,17 @@ def _statements(
     ]
 
 
-def _context_for(context: Context, event_id: str) -> tuple[dict[str, Any], pl.DataFrame, list[str]]:
-    """The Event, its span of earlier Events, and the release_kinds partitions read."""
-    events = context.tables.read("events", [context.settings.corpus])
-    event = events.filter(pl.col("event_id") == event_id).row(0, named=True)
-    source_events = events.filter(pl.col("cik") == event["cik"])
-    members = source_events.get_column("accessions").explode().to_list()
-    kinds_read = _existing(context, "release_kinds", members)
+def _context_for(context: Context, event_id: str) -> tuple[dict[str, Any], pl.DataFrame]:
+    """The Event and its span of earlier Events, from what was known when it began."""
+    event = context.tables.select("events", event_row(context, event_id)).row(0, named=True)
+    moment = event["first_accepted_at"]
+    known = context.tables.select("events", source_events(context, event["cik"], moment))
+    members = known.get_column("accessions").explode().drop_nulls().to_list()
+    kinds_read = [
+        accession for accession in members if context.tables.exists("release_kinds", accession)
+    ]
     release_kinds = (
-        context.tables.read("release_kinds", kinds_read)
+        context.tables.read("release_kinds", kinds_read).filter(pl.col("accepted_at") < moment)
         if kinds_read
         else pl.DataFrame(
             schema={
@@ -117,12 +171,12 @@ def _context_for(context: Context, event_id: str) -> tuple[dict[str, Any], pl.Da
             }
         )
     )
-    kinds = event_kinds(source_events, release_kinds)
-    return event, span(source_events, kinds, event), kinds_read
+    kinds = event_kinds(known, release_kinds)
+    return event, span(known, kinds, event)
 
 
 def _novelty(context: Context, event_id: str) -> pl.DataFrame:
-    event, earlier_events, _ = _context_for(context, event_id)
+    event, earlier_events = _context_for(context, event_id)
     current = _statements(context, event["accessions"])
     earlier = _statements(
         context,
@@ -161,29 +215,17 @@ def _novelty(context: Context, event_id: str) -> pl.DataFrame:
     return pl.DataFrame(rows, schema=NOVELTY_SCHEMA).sort("accession", "statement")
 
 
-def _reads(context: Context, event_id: str) -> dict[str, list[str]]:
-    event, earlier_events, kinds_read = _context_for(context, event_id)
-    statements = (
-        list(event["accessions"]) + earlier_events.get_column("accessions").explode().to_list()
-    )
-    return {
-        "events": [context.settings.corpus],
-        "release_kinds": kinds_read,
-        "shock_statements": _existing(context, "shock_statements", statements),
-    }
-
-
 def _event_ids(context: Context) -> list[str]:
     return context.tables.read("events", [context.settings.corpus]).get_column("event_id").to_list()
 
 
 NOVELTY = Step(
     name="novelty",
-    version="1",
+    version="2",
     compute=_novelty,
     partitions=_event_ids,
     inputs=("events", "release_kinds", "shock_statements"),
-    reads=_reads,
+    reads=_event_reads,
     parameters=research_model.step_parameters(NOVELTY_TASK),
     checks=(
         checks.schema(NOVELTY_SCHEMA),

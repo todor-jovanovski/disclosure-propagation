@@ -119,6 +119,23 @@ def test_company_row_keeps_dated_former_names() -> None:
     ]
     assert row["exchanges"] == [None]
     assert row["entity_type"] is None
+    assert row["first_filed"] is None
+
+
+def test_the_first_filing_is_the_oldest_of_the_recent_filings_and_the_older_pages() -> None:
+    document = {
+        "filings": {
+            "recent": {"filingDate": ["2026-11-23", "2018-02-23"]},
+            "files": [
+                {"name": "CIK0000002488-submissions-001.json", "filingFrom": "2003-11-04"},
+                {"name": "CIK0000002488-submissions-002.json", "filingFrom": "1994-01-27"},
+            ],
+        }
+    }
+    assert edgar.first_filed(document) == date(1994, 1, 27)
+    assert edgar.first_filed({"filings": {"recent": {"filingDate": ["2021-03-01"]}}}) == date(
+        2021, 3, 1
+    )
 
 
 def report_row(concept: str, *values: str, row_class: str = "ro") -> str:

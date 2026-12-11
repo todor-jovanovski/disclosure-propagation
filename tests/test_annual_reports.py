@@ -3,7 +3,8 @@ from datetime import UTC, datetime
 import polars as pl
 
 from disprop.sources import edgar
-from disprop.steps.annual_reports import corpus_reports, document_role
+from disprop.steps.aliases import ALIASES_SCHEMA
+from disprop.steps.annual_reports import corpus_reports, document_role, known_names
 
 INDEX = """
 <div class="companyInfo">
@@ -69,3 +70,29 @@ def test_the_development_corpus_holds_the_sample_firms_annual_reports_of_its_yea
 
     assert corpus_reports(filings, "development", None)["accession"].to_list() == ["a", "e"]
     assert corpus_reports(filings, "full", {999})["accession"].to_list() == ["d"]
+
+
+def test_the_lexicon_holds_names_known_then_and_acronyms_of_firms_listed_then() -> None:
+    def utc(year: int) -> datetime:
+        return datetime(year, 1, 1, tzinfo=UTC)
+
+    names = (
+        pl.DataFrame(
+            [
+                (1, "Micron Technology Inc", "micron technology", "name", utc(1990), None),
+                (1, "Micron Technology Inc", "micron", "short_name", utc(1990), None),
+                (2, "Advanced Micro Devices Inc", "amd", "acronym", utc(2015), None),
+                (3, "Long Gone Holding Works Corp", "lghw", "acronym", utc(2015), utc(2019)),
+                (4, "3M Co", "3", "name", utc(1990), None),
+                (4, "Big Ones Two Three Corp", "bott", "acronym", utc(2016), None),
+            ],
+            schema=["cik", "name", "key", "kind", "valid_from", "valid_to"],
+            orient="row",
+        )
+        .with_columns(pl.col("valid_from").alias("known_at"))
+        .cast(pl.Schema(ALIASES_SCHEMA))
+    )
+    known = known_names(names, utc(2021))
+    assert known.full == {"micron technology"}
+    # "amd" has fewer than four letters; the firm listed until 2019 is no longer listed then.
+    assert known.other == {"micron", "bott"}

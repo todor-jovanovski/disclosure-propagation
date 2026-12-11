@@ -4,8 +4,8 @@ Names are compared in a normalized form: accents and case folded, "&" read as "a
 dropped, and legal forms ("Inc.", "Co., Ltd.", "S.A.") and SEC's state markers ("/DE/") removed
 from the end, so "Taiwan Semiconductor Manufacturing Company Limited" and SEC's "TAIWAN
 SEMICONDUCTOR MANUFACTURING CO LTD" are one name. An alias is a dated name of a company: its SEC
-name and former names with their Valid times, the subsidiaries its annual reports list, known from
-each report's acceptance, its tickers, and the acronym of a name of several words.
+names with their Valid times, current and given up, the subsidiaries its annual reports list, known
+from each report's acceptance, its tickers, and the acronym of a name of several words.
 """
 
 import re
@@ -29,6 +29,10 @@ _LEGAL_FORM_END = re.compile(
     r"(?:(?:^|\s+)(?:" + "|".join(re.escape(form) for form in LEGAL_FORMS) + r"))+$"
 )
 _LEGAL_FORM_WORDS = frozenset(form for form in LEGAL_FORMS if " " not in form)
+# Legal forms written as dotted letters, which split into one-letter words: "S.A." is ["s", "a"].
+_DOTTED_FORMS = [
+    form.split() for form in LEGAL_FORMS if all(len(part) == 1 for part in form.split(" "))
+]
 # Generic last words that names are often written without: "Micron" for Micron Technology.
 SHORT_FORM_DROPS = frozenset(
     {
@@ -68,10 +72,19 @@ def normalize_name(name: str) -> str:
 
 
 def acronyms(name: str) -> set[str]:
-    """Initials of a name of several words, as "AMD", with and without a trailing "Co"."""
+    """Initials of a name of several words, as "AMD", with and without a trailing "Co".
+
+    A legal form written with dots, such as "S.A." or "N.V.", is dropped as "SA" or "NV" is.
+    """
     words = _NOT_WORD.sub(" ", _STATE_MARKER.sub("", name).casefold()).split()
-    while words and words[-1] in _LEGAL_FORM_WORDS and words[-1] not in ("co", "company"):
-        words.pop()
+    while words:
+        if words[-1] in _LEGAL_FORM_WORDS and words[-1] not in ("co", "company"):
+            words.pop()
+            continue
+        dotted = next((form for form in _DOTTED_FORMS if words[-len(form) :] == form), None)
+        if dotted is None or len(words) == len(dotted):
+            break
+        del words[-len(dotted) :]
     initials = "".join(word[0] for word in words if word not in _CONNECTORS).upper()
     found = {initials} if len(initials) >= 2 else set()
     if words and words[-1] in ("co", "company") and len(initials) >= 3:
@@ -160,7 +173,8 @@ class Alias:
 class Candidate:
     cik: int
     alias: str
-    # The alias's kind as known at the moment: a former name valid then is a "name".
+    # The alias's kind as known at the moment: a company's name it no longer had then is a
+    # "former_name".
     kind: str
     # "exact" for a company's name valid then, "alias" for any other alias known then, "fuzzy"
     # for a similar name or alias known then.
@@ -169,8 +183,8 @@ class Candidate:
 
 
 # Alias kinds that name the company itself, matched first.
-NAME_KINDS = ("name", "former_name")
-FUZZY_KINDS = ("name", "former_name", "short_name", "subsidiary")
+NAME_KINDS = ("name",)
+FUZZY_KINDS = ("name", "short_name", "subsidiary")
 MIN_FUZZY_SCORE = 0.5
 
 
@@ -244,12 +258,14 @@ def _is_name_then(alias: Alias, moment: datetime) -> bool:
 
 
 def _kind_then(alias: Alias, moment: datetime) -> str:
-    """The alias's kind as known at the moment: a name the company still had then is its name.
+    """The alias's kind as known at the moment: a name the company had given up is a former name.
 
-    A name it later gave up is a former name only from the rename, so a filing made before then
-    learns nothing of the rename.
+    A name it gave up later is still its name, so a filing made before the rename learns nothing
+    of it.
     """
-    return "name" if _is_name_then(alias, moment) else alias.kind
+    if alias.kind in NAME_KINDS:
+        return "name" if alias.valid_at(moment) else "former_name"
+    return alias.kind
 
 
 def _rank(candidate: Candidate) -> tuple[int, float]:

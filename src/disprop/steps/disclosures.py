@@ -26,7 +26,8 @@ from disprop import checks, development_sample
 from disprop.documents import Block, decode, document_blocks
 from disprop.pipeline import Context, Step
 from disprop.sources import edgar
-from disprop.steps.annual_reports import TEXT_EXTENSIONS
+from disprop.steps.annual_reports import TEXT_EXTENSIONS, universe_reads
+from disprop.tables import Rows
 
 log = logging.getLogger(__name__)
 
@@ -206,6 +207,27 @@ def _accessions(context: Context) -> list[str]:
     return disclosures.get_column("accession").to_list()
 
 
+def disclosure_row(context: Context, accession: str) -> Rows:
+    """The corpus's row of one disclosure, which is what a partition of it reads of the table."""
+    return Rows.of(partitions=[context.settings.corpus], where={"accession": accession})
+
+
+def disclosure(context: Context, accession: str) -> dict[str, Any]:
+    """A disclosure's row of the corpus."""
+    rows = context.tables.select("disclosures", disclosure_row(context, accession))
+    return rows.row(0, named=True)
+
+
+def disclosure_lookup(context: Context) -> dict[str, dict[str, Any]]:
+    """The corpus's disclosures by accession, for declaring what each partition reads."""
+
+    def build() -> dict[str, dict[str, Any]]:
+        disclosures = context.tables.read("disclosures", [context.settings.corpus])
+        return {row["accession"]: row for row in disclosures.iter_rows(named=True)}
+
+    return context.shared(f"disclosures/{context.settings.corpus}", ["disclosures"], build)
+
+
 def wanted(form: str, document_type: str | None, name: str) -> bool:
     """An 8-K's body and press releases; a 6-K's cover and every text exhibit."""
     if document_type is None or not name.lower().endswith(TEXT_EXTENSIONS):
@@ -340,7 +362,8 @@ DISCLOSURES = Step(
     version="2",
     compute=_disclosures,
     partitions=lambda context: [context.settings.corpus],
-    inputs=("event_filings", "filings"),
+    inputs=("event_filings", "filings", "universe"),
+    reads=universe_reads,
     checks=(
         checks.schema(DISCLOSURES_SCHEMA),
         checks.not_null("cik", "accession", "form", "accepted_at"),

@@ -4,7 +4,8 @@ SEC's Financial Statement Data Sets record, for every XBRL filing, the SIC code 
 assigned to the filer as of the filing date. That is a point-in-time industry history in one
 download per quarter, against one request per filing for EDGAR's filing headers. Filings without
 XBRL, such as foreign issuers' annual reports before IFRS tagging, are missing; the current code
-from the submissions snapshot closes the history.
+from the submissions snapshot closes the history. SEC's description of each code comes from its
+company data, kept apart so that readers of it do not depend on the companies' daily changes.
 """
 
 import io
@@ -43,6 +44,12 @@ SIC_HISTORY_SCHEMA: dict[str, pl.DataType] = {
     "known_at": pl.Datetime("us", "UTC"),
     "sic": pl.String(),
     "source": pl.String(),
+}
+
+# SEC's industry title of each SIC code in use, such as "Semiconductors & Related Devices".
+SIC_DESCRIPTIONS_SCHEMA: dict[str, pl.DataType] = {
+    "sic": pl.String(),
+    "description": pl.String(),
 }
 
 
@@ -142,6 +149,22 @@ def _sic_history(context: Context, _: str) -> pl.DataFrame:
     )
 
 
+def sic_descriptions(companies: pl.DataFrame) -> pl.DataFrame:
+    """Each SIC code's description, the most common one among the companies that have the code."""
+    return (
+        companies.filter(pl.col("sic").is_not_null(), pl.col("sic_description").is_not_null())
+        .group_by(pl.col("sic").str.zfill(4), pl.col("sic_description").alias("description"))
+        .len()
+        .sort("sic", "len", "description", descending=[False, True, False])
+        .unique("sic", keep="first", maintain_order=True)
+        .select(SIC_DESCRIPTIONS_SCHEMA.keys())
+    )
+
+
+def _sic_descriptions(context: Context, _: str) -> pl.DataFrame:
+    return sic_descriptions(context.tables.read("companies"))
+
+
 FSDS_SUBMISSIONS = Step(
     name="fsds_submissions",
     version="1",
@@ -167,4 +190,17 @@ SIC_HISTORY = Step(
     ),
 )
 
-STEPS = (FSDS_SUBMISSIONS, SIC_HISTORY)
+SIC_DESCRIPTIONS = Step(
+    name="sic_descriptions",
+    version="1",
+    compute=_sic_descriptions,
+    partitions=lambda _: ["all"],
+    inputs=("companies",),
+    checks=(
+        checks.schema(SIC_DESCRIPTIONS_SCHEMA),
+        checks.not_null("sic", "description"),
+        checks.unique("sic"),
+    ),
+)
+
+STEPS = (FSDS_SUBMISSIONS, SIC_HISTORY, SIC_DESCRIPTIONS)

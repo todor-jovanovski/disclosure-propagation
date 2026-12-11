@@ -23,8 +23,16 @@ from disprop.masking import (
     render,
 )
 from disprop.passages import common_terms
-from disprop.pipeline import Context, Step
-from disprop.steps.annual_reports import _report_accessions, filer_names
+from disprop.pipeline import Context, Read, Step
+from disprop.steps.aliases import aliases_as_of
+from disprop.steps.annual_reports import (
+    _report_accessions,
+    annual_report,
+    filer_name,
+    report_row,
+    reports_before,
+    source_reports,
+)
 
 BRAND_NAMES_SCHEMA: dict[str, pl.DataType] = {
     "cik": pl.Int64(),
@@ -40,8 +48,7 @@ BRAND_NAMES_SCHEMA: dict[str, pl.DataType] = {
 
 
 def _brand_names(context: Context, accession: str) -> pl.DataFrame:
-    reports = context.tables.read("annual_reports", [context.settings.corpus])
-    report = reports.filter(pl.col("accession") == accession).row(0, named=True)
+    report = annual_report(context, accession)
     blocks = context.tables.read("annual_report_blocks", [accession]).sort("block")
     text = business_opening(
         report["form"],
@@ -53,7 +60,7 @@ def _brand_names(context: Context, accession: str) -> pl.DataFrame:
     if not text.strip():
         return pl.DataFrame(schema=BRAND_NAMES_SCHEMA)
     documents = context.tables.read("annual_report_documents", [accession])
-    filer = filer_names(context, documents, report["cik"])[0]
+    filer = filer_name(context, documents, report["cik"])
     label = f"{report['form']} accepted {report['accepted_at'].date().isoformat()}"
     output: BrandNames = research_model.client(context).run(BRAND_TASK, render(filer, label, text))
     rows = [
@@ -72,44 +79,35 @@ def _brand_names(context: Context, accession: str) -> pl.DataFrame:
     return pl.DataFrame(rows, schema=BRAND_NAMES_SCHEMA)
 
 
-def source_report_accessions(context: Context, cik: int, moment: datetime) -> list[str]:
-    """The Source's annual reports in the corpus accepted before a moment."""
-    reports = context.tables.read("annual_reports", [context.settings.corpus])
-    return (
-        reports.filter(pl.col("cik") == cik, pl.col("accepted_at") < moment)
-        .get_column("accession")
-        .to_list()
-    )
+# A Mask reads its aliases' keys and kinds and their dates, not how SEC capitalized a name.
+_MASK_COLUMNS = ("key", "kind", "valid_from")
 
 
-def _aliases_by_cik(context: Context) -> dict[int, pl.DataFrame]:
-    def build() -> dict[int, pl.DataFrame]:
-        aliases = context.tables.read("aliases").select(
-            "cik", "key", "kind", "valid_from", "valid_to", "known_at"
-        )
-        return {
-            int(key[0]): frame  # type: ignore[arg-type]
-            for key, frame in aliases.partition_by("cik", as_dict=True).items()
-        }
-
-    return context.shared("aliases_by_cik", ["aliases"], build)
+def mask_reads(context: Context, cik: int, moment: datetime) -> dict[str, Read]:
+    """What a Source's Mask at a moment reads: its aliases and annual reports as known then."""
+    return {
+        "aliases": aliases_as_of(moment, cik=cik, columns=_MASK_COLUMNS),
+        "annual_reports": source_reports(context, cik, moment),
+        "brand_names": reports_before(context, cik, moment),
+    }
 
 
 def source_mask(context: Context, cik: int, moment: datetime) -> Mask:
     """The Mask of a Source's disclosure accepted at a moment."""
-    aliases = _aliases_by_cik(context).get(cik)
-    names: list[tuple[str, str]] = []
-    if aliases is not None:
-        valid = aliases.filter(
-            pl.col("valid_from").is_null() | (pl.col("valid_from") <= moment),
-            pl.col("valid_to").is_null() | (pl.col("valid_to") > moment),
-            pl.col("known_at").is_null() | (pl.col("known_at") <= moment),
-        )
-        names = list(valid.select("key", "kind").unique().iter_rows())
+    aliases = context.tables.select(
+        "aliases", aliases_as_of(moment, cik=cik, columns=_MASK_COLUMNS)
+    )
+    valid = aliases.filter(
+        pl.col("valid_from").is_null() | (pl.col("valid_from") <= moment),
+        pl.col("valid_to").is_null() | (pl.col("valid_to") > moment),
+    )
+    names = list(valid.select("key", "kind").unique(maintain_order=True).iter_rows())
+    reports = context.tables.select("annual_reports", source_reports(context, cik, moment))
+    earlier = reports.filter(pl.col("accepted_at") < moment).sort("accepted_at", "accession")
     accessions = [
         accession
-        for accession in source_report_accessions(context, cik, moment)
-        if accession in set(context.tables.partitions("brand_names"))
+        for accession in earlier.get_column("accession").to_list()
+        if context.tables.exists("brand_names", accession)
     ]
     brands: list[str] = []
     if accessions:
@@ -125,12 +123,12 @@ def source_mask(context: Context, cik: int, moment: datetime) -> Mask:
 
 BRAND_NAMES = Step(
     name="brand_names",
-    version="1",
+    version="2",
     compute=_brand_names,
     partitions=_report_accessions,
-    inputs=("annual_reports", "annual_report_blocks", "annual_report_documents", "companies"),
+    inputs=("annual_reports", "annual_report_blocks", "annual_report_documents"),
     reads=lambda context, accession: {
-        "annual_reports": [context.settings.corpus],
+        "annual_reports": report_row(context, accession),
         "annual_report_blocks": [accession],
         "annual_report_documents": [accession],
     },

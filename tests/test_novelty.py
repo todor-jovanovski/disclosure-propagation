@@ -7,11 +7,11 @@ import pytest
 from disprop import research_model
 from disprop.config import Settings
 from disprop.novelty import NOVELTY_TASK, Judgment, Judgments, Statement, judged, render
-from disprop.pipeline import Context
+from disprop.pipeline import Context, guarded, selections
 from disprop.raw import RawStore
 from disprop.steps.events import EVENTS_SCHEMA
 from disprop.steps.figures import RELEASE_KINDS_SCHEMA
-from disprop.steps.novelty import _novelty, _reads, event_kinds, span
+from disprop.steps.novelty import NOVELTY, _event_reads, _novelty, event_kinds, span
 from disprop.steps.statements import SHOCK_STATEMENTS_SCHEMA
 from disprop.tables import Tables
 
@@ -129,7 +129,8 @@ def test_the_output_schema_is_strict_and_names_the_match_before_judging() -> Non
 def test_the_step_judges_each_channel_against_the_span_and_skips_channels_without_history(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # q2late joined the earlier Event but was accepted after q3, so q3 cannot be compared with it.
+    # q2late joined q2 but was accepted after q3 began, so q3 is compared with neither its
+    # statements nor its Release kind: q2 counts as an update, and the span starts at q1.
     context = Context(
         settings=Settings(data_dir=tmp_path, sec_user_agent=""),
         tables=Tables(tmp_path / "tables"),
@@ -137,6 +138,7 @@ def test_the_step_judges_each_channel_against_the_span_and_skips_channels_withou
     )
     events = pl.DataFrame(
         [
+            {"event_id": "q1", "cik": 1, "first_accepted_at": at(4, 28), "accessions": ["q1"]},
             {
                 "event_id": "q2",
                 "cik": 1,
@@ -160,8 +162,13 @@ def test_the_step_judges_each_channel_against_the_span_and_skips_channels_withou
         events.select(EVENTS_SCHEMA.keys()).cast(pl.Schema(EVENTS_SCHEMA)),
         "x",
     )
-    for accession, moment in (("q2", at(7, 28)), ("q3", at(10, 27)), ("q2late", at(10, 28))):
-        channels = {"q2": ["demand"], "q3": ["demand", "regulation"], "q2late": ["regulation"]}
+    disclosures = {
+        "q1": (at(4, 28), ["demand"], "scheduled_release"),
+        "q2": (at(7, 28), ["demand"], "update"),
+        "q3": (at(10, 27), ["demand", "regulation"], "scheduled_release"),
+        "q2late": (at(10, 28), ["regulation"], "scheduled_release"),
+    }
+    for accession, (moment, channels, kind) in disclosures.items():
         rows = [
             {"cik": 1, "accession": accession, "accepted_at": moment, "window": 0, "statement": n,
              "quote": f"{channel} quote", "channel": channel, "subject": f"{channel} subject",
@@ -169,23 +176,21 @@ def test_the_step_judges_each_channel_against_the_span_and_skips_channels_withou
              "timing": "realized", "magnitude": "minor", "stated_change": "",
              "control_subtype": "not_applicable", "counterparties": [],
              "quote_verified": True, "counterparties_found": True}
-            for n, channel in enumerate(channels[accession])
+            for n, channel in enumerate(channels)
         ]  # fmt: skip
         context.tables.write(
             "shock_statements", accession, pl.DataFrame(rows, schema=SHOCK_STATEMENTS_SCHEMA), "x"
         )
-        if accession == "q2late":
-            continue
-        kind = {
+        row = {
             "cik": 1,
             "accession": accession,
             "accepted_at": moment,
-            "release_kind": "scheduled_release",
+            "release_kind": kind,
             "kind_quote": "q",
             "kind_verified": True,
         }
         context.tables.write(
-            "release_kinds", accession, pl.DataFrame([kind], schema=RELEASE_KINDS_SCHEMA), "x"
+            "release_kinds", accession, pl.DataFrame([row], schema=RELEASE_KINDS_SCHEMA), "x"
         )
 
     messages: list[str] = []
@@ -193,20 +198,23 @@ def test_the_step_judges_each_channel_against_the_span_and_skips_channels_withou
     class Model:
         def run(self, task: object, message: str) -> Judgments:
             messages.append(message)
-            return Judgments(judgments=[Judgment(statement=1, earlier=1, novelty="changed")])
+            return Judgments(judgments=[Judgment(statement=1, earlier=2, novelty="changed")])
 
     monkeypatch.setattr(research_model, "client", lambda _: Model())
-    result = _novelty(context, "q3")
+    declared = _event_reads(context, "q3")
+    with guarded(context, NOVELTY, declared):
+        result = _novelty(context, "q3")
 
     assert len(messages) == 1 and messages[0].startswith("Channel: demand")
     assert result.select(
         "channel", "novelty", "matched_accession", "earlier_statements"
     ).rows() == [
-        ("demand", "changed", "q2", 1),
+        ("demand", "changed", "q2", 2),
         ("regulation", "new", None, 0),
     ]
-    assert _reads(context, "q3") == {
-        "events": ["development"],
-        "release_kinds": ["q2", "q3"],
-        "shock_statements": ["q3", "q2", "q2late"],
-    }
+    rows = selections(declared["events"])
+    assert rows is not None and [selection.where for selection in rows] == [
+        (("event_id", ("q3",)),),
+        (("cik", (1,)),),
+    ]
+    assert declared["shock_statements"] == ["q1", "q2", "q2late", "q3"]

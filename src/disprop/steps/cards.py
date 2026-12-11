@@ -20,9 +20,10 @@ from disprop import checks, research_model
 from disprop.entities import normalize_name
 from disprop.pipeline import Context, Step
 from disprop.resolution import RESOLUTION_TASK, CandidateCompany, chosen, render
+from disprop.steps.disclosures import disclosure, disclosure_lookup, disclosure_row
 from disprop.steps.events import event_disclosure_accessions
 from disprop.steps.novelty import event_kinds
-from disprop.steps.resolution import build_resolver, describe_candidates
+from disprop.steps.resolution import build_resolver, candidate_reads, describe_candidates
 
 STATEMENT_COUNTERPARTIES_SCHEMA: dict[str, pl.DataType] = {
     "cik": pl.Int64(),
@@ -99,11 +100,6 @@ def named_counterparties(statements: pl.DataFrame) -> list[NamedCounterparty]:
     return [NamedCounterparty(key, spelling[key], quotes[key]) for key in sorted(quotes)]
 
 
-def _filing(context: Context, accession: str) -> dict[str, Any]:
-    disclosures = context.tables.read("disclosures", [context.settings.corpus])
-    return disclosures.filter(pl.col("accession") == accession).row(0, named=True)
-
-
 def _statement_counterparties(context: Context, accession: str) -> pl.DataFrame:
     statements = context.tables.read("shock_statements", [accession]).filter(
         pl.col("quote_verified"), pl.col("counterparties_found")
@@ -111,7 +107,7 @@ def _statement_counterparties(context: Context, accession: str) -> pl.DataFrame:
     named = named_counterparties(statements)
     if not named:
         return pl.DataFrame(schema=STATEMENT_COUNTERPARTIES_SCHEMA)
-    filing = _filing(context, accession)
+    filing = disclosure(context, accession)
     moment: datetime = filing["accepted_at"]
     resolver = context.shared(
         "resolver", ["aliases"], lambda: build_resolver(context.tables.read("aliases"))
@@ -263,13 +259,21 @@ def _shock_cards(context: Context, corpus: str) -> pl.DataFrame:
 
 STATEMENT_COUNTERPARTIES = Step(
     name="statement_counterparties",
-    version="1",
+    version="2",
     compute=_statement_counterparties,
     partitions=lambda context: event_disclosure_accessions(context),
-    inputs=("shock_statements", "disclosures", "aliases", "companies", "sic_history", "universe"),
+    inputs=(
+        "shock_statements",
+        "disclosures",
+        "aliases",
+        "sic_history",
+        "sic_descriptions",
+        "universe",
+    ),
     reads=lambda context, accession: {
         "shock_statements": [accession],
-        "disclosures": [context.settings.corpus],
+        "disclosures": disclosure_row(context, accession),
+        **candidate_reads(disclosure_lookup(context)[accession]["accepted_at"]),
     },
     parameters=research_model.step_parameters(RESOLUTION_TASK),
     checks=(

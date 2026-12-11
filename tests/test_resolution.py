@@ -156,10 +156,13 @@ def test_a_companys_name_is_the_one_valid_at_the_moment() -> None:
         {
             "cik": [1, 1, 2],
             "name": ["Facebook Inc", "Meta Platforms, Inc.", "Other"],
-            "kind": ["former_name", "name", "short_name"],
+            "kind": ["name", "name", "short_name"],
             "valid_from": [None, datetime(2021, 10, 28, tzinfo=UTC), None],
             "valid_to": [datetime(2021, 10, 28, tzinfo=UTC), None, None],
         }
     )
     assert names_at(aliases, [1, 2], datetime(2021, 2, 4, tzinfo=UTC)) == {1: "Facebook Inc"}
     assert names_at(aliases, [1], datetime(2022, 2, 4, tzinfo=UTC)) == {1: "Meta Platforms, Inc."}
+    # On the rename day, the name it took.
+    rename = datetime(2021, 10, 28, tzinfo=UTC)
+    assert names_at(aliases, [1], rename) == {1: "Meta Platforms, Inc."}

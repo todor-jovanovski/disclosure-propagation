@@ -13,13 +13,15 @@ lexical filter with the selection, so the filter's recall can be measured on eve
 import hashlib
 import logging
 import re
+from collections import defaultdict
+from datetime import datetime
 from typing import Any
 
 import polars as pl
 
 from disprop import checks, development_sample
 from disprop.documents import Block, decode, document_blocks
-from disprop.entities import acronyms, normalize_name, short_form, subsidiary_names
+from disprop.entities import normalize_name, subsidiary_names
 from disprop.passages import (
     BlockRow,
     KnownNames,
@@ -29,9 +31,11 @@ from disprop.passages import (
     signals,
     vocabulary,
 )
-from disprop.pipeline import Context, Step
+from disprop.pipeline import Context, Read, Step
 from disprop.sectioning import split_items, whole
 from disprop.sources import edgar
+from disprop.steps.aliases import aliases_as_of
+from disprop.tables import Rows
 
 log = logging.getLogger(__name__)
 
@@ -165,6 +169,11 @@ def _annual_reports(context: Context, corpus: str) -> pl.DataFrame:
     return corpus_reports(context.tables.read("filings"), corpus, listed)
 
 
+def universe_reads(_: Context, corpus: str) -> dict[str, Read]:
+    """What a corpus table reads of the Universe: all of it for the full corpus, else nothing."""
+    return {"universe": None if corpus == "full" else []}
+
+
 def _report_accessions(context: Context) -> list[str]:
     reports = context.tables.read("annual_reports", [context.settings.corpus])
     return reports.get_column("accession").to_list()
@@ -173,6 +182,53 @@ def _report_accessions(context: Context) -> list[str]:
 def _report(context: Context, accession: str) -> dict[str, Any]:
     reports = context.tables.read("annual_reports", [context.settings.corpus])
     return reports.filter(pl.col("accession") == accession).row(0, named=True)
+
+
+def report_row(context: Context, accession: str) -> Rows:
+    """The corpus's row of one annual report, which is what a partition of it reads of the table."""
+    return Rows.of(partitions=[context.settings.corpus], where={"accession": accession})
+
+
+def annual_report(context: Context, accession: str) -> dict[str, Any]:
+    """An annual report's row of the corpus."""
+    rows = context.tables.select("annual_reports", report_row(context, accession))
+    return rows.row(0, named=True)
+
+
+def report_lookup(context: Context) -> dict[str, dict[str, Any]]:
+    """The corpus's annual reports by accession, for declaring what each partition reads."""
+
+    def build() -> dict[str, dict[str, Any]]:
+        reports = context.tables.read("annual_reports", [context.settings.corpus])
+        return {row["accession"]: row for row in reports.iter_rows(named=True)}
+
+    return context.shared(f"annual_reports/{context.settings.corpus}", ["annual_reports"], build)
+
+
+def source_reports(context: Context, cik: int, moment: datetime) -> Rows:
+    """A Source's annual reports in the corpus accepted by a moment."""
+    return Rows.of(
+        partitions=[context.settings.corpus],
+        where={"cik": cik},
+        known="accepted_at",
+        at=moment,
+    )
+
+
+def reports_before(context: Context, cik: int, moment: datetime) -> list[str]:
+    """The accessions of a Source's annual reports in the corpus accepted before a moment."""
+
+    def build() -> dict[int, list[tuple[datetime, str]]]:
+        reports = context.tables.read("annual_reports", [context.settings.corpus])
+        by_cik: dict[int, list[tuple[datetime, str]]] = defaultdict(list)
+        ordered = reports.sort("accepted_at", "accession")
+        for cik, accepted, accession in ordered.select("cik", "accepted_at", "accession").rows():
+            by_cik[cik].append((accepted, accession))
+        return dict(by_cik)
+
+    corpus = context.settings.corpus
+    by_cik = context.shared(f"annual_reports_by_cik/{corpus}", ["annual_reports"], build)
+    return [accession for accepted, accession in by_cik.get(cik, []) if accepted < moment]
 
 
 def _documents(context: Context, accession: str) -> pl.DataFrame:
@@ -284,51 +340,71 @@ def _row(
     }
 
 
-def known_names(companies: pl.DataFrame) -> KnownNames:
-    """SEC filers' names and former names, their short forms, and acronyms of listed ones."""
-    full: set[str] = set()
-    other: set[str] = set()
-    for row in companies.select("name", "exchanges", "former_names").iter_rows(named=True):
-        names = [row["name"], *(former["name"] for former in row["former_names"])]
-        for name in names:
-            key = normalize_name(name)
-            if len(key) < 2 or key.isdigit():
-                continue
-            full.add(key)
-            short = short_form(key)
-            if short != key and len(short) >= MIN_SHORT_FORM_LENGTH:
-                other.add(short)
-        if row["exchanges"] and len(normalize_name(row["name"]).split()) >= 3:
-            other.update(
-                acronym.lower()
-                for acronym in acronyms(row["name"])
-                if len(acronym) >= MIN_ACRONYM_LENGTH
-            )
-    return KnownNames(frozenset(full), frozenset(other))
+LEXICON_KINDS = ("name", "short_name", "acronym")
 
 
-def filer_names(context: Context, documents: pl.DataFrame, cik: int) -> list[str]:
-    """The filer's names: as on the filing's index page, and its SEC name and former names."""
+def lexicon_rows(moment: datetime) -> Rows:
+    """What the passage filter reads of the aliases: names, short forms and acronyms known then."""
+    return aliases_as_of(moment, kinds=LEXICON_KINDS)
+
+
+def known_names(names: pl.DataFrame, moment: datetime) -> KnownNames:
+    """SEC filers' names known at a moment, their short forms, and acronyms of firms listed then.
+
+    An acronym is looked up from four letters, so its name has at least four words.
+    """
+
+    def keys(frame: pl.DataFrame) -> frozenset[str]:
+        return frozenset(frame.get_column("key").to_list())
+
+    full = names.filter(pl.col("kind") == "name", ~pl.col("key").str.contains(r"^\d+$"))
+    short = names.filter(
+        pl.col("kind") == "short_name", pl.col("key").str.len_chars() >= MIN_SHORT_FORM_LENGTH
+    )
+    listed = names.filter(
+        pl.col("kind") == "acronym",
+        pl.col("key").str.len_chars() >= MIN_ACRONYM_LENGTH,
+        pl.col("valid_from").is_null() | (pl.col("valid_from") <= moment),
+        pl.col("valid_to").is_null() | (pl.col("valid_to") > moment),
+    )
+    return KnownNames(keys(full), keys(short) | keys(listed))
+
+
+def index_filers(context: Context, documents: pl.DataFrame) -> list[tuple[str, int]]:
+    """The filers on a report's index page, with their names as of the filing and their CIKs."""
     index = documents.filter(pl.col("role") == "index")
-    names = [
-        name
+    return [
+        filer
         for row in index.iter_rows(named=True)
-        for name, _ in edgar.parse_filing_filers(decode(context.raw.read_bytes(row["sha256"])))
+        for filer in edgar.parse_filing_filers(decode(context.raw.read_bytes(row["sha256"])))
     ]
-    company = context.tables.read("companies").filter(pl.col("cik") == cik)
-    for row in company.iter_rows(named=True):
-        names.append(row["name"])
-        names.extend(former["name"] for former in row["former_names"])
-    return names
+
+
+def filer_name(context: Context, documents: pl.DataFrame, cik: int) -> str:
+    """The filer's name as of the report, from its index page."""
+    filers = index_filers(context, documents)
+    named = [name for name, filer in filers if filer == cik] or [name for name, _ in filers]
+    return named[0] if named else str(cik)
+
+
+def _passage_reads(context: Context, accession: str) -> dict[str, Read]:
+    moment = report_lookup(context)[accession]["accepted_at"]
+    return {
+        "annual_reports": report_row(context, accession),
+        "annual_report_blocks": [accession],
+        "annual_report_documents": [accession],
+        "aliases": lexicon_rows(moment),
+    }
 
 
 def _passages(context: Context, accession: str) -> pl.DataFrame:
     blocks = context.tables.read("annual_report_blocks", [accession]).sort("block")
     if blocks.is_empty():
         return pl.DataFrame(schema=PASSAGES_SCHEMA)
-    known = context.shared(
-        "known_names", ["companies"], lambda: known_names(context.tables.read("companies"))
-    )
+    report = annual_report(context, accession)
+    moment: datetime = report["accepted_at"]
+    names = context.tables.select("aliases", lexicon_rows(moment))
+    own = names.filter(pl.col("cik") == report["cik"], pl.col("kind") == "name")
     common = context.shared("common_terms", [], common_terms)
     rows = [
         BlockRow(row["block"], row["section"], row["text"], row["table"], row["bold"])
@@ -337,10 +413,13 @@ def _passages(context: Context, accession: str) -> pl.DataFrame:
     first = blocks.row(0, named=True)
     documents = context.tables.read("annual_report_documents", [accession])
     finder = NameFinder(
-        known=known,
+        known=known_names(names, moment),
         common=common,
         vocabulary=vocabulary(row.text for row in rows),
-        filer_names=filer_names(context, documents, first["cik"]),
+        filer_names=[
+            *(name for name, _ in index_filers(context, documents)),
+            *own.get_column("name").to_list(),
+        ],
         texts=[row.text for row in rows],
     )
     records = []
@@ -397,7 +476,8 @@ ANNUAL_REPORTS = Step(
     compute=_annual_reports,
     # One partition per corpus, so switching corpus never invalidates the other's partitions.
     partitions=lambda context: [context.settings.corpus],
-    inputs=("filings",),
+    inputs=("filings", "universe"),
+    reads=universe_reads,
     checks=(
         checks.schema(ANNUAL_REPORTS_SCHEMA),
         checks.not_null("cik", "accession", "form", "accepted_at"),
@@ -437,14 +517,11 @@ ANNUAL_REPORT_BLOCKS = Step(
 ANNUAL_REPORT_PASSAGES = Step(
     name="annual_report_passages",
     # Bump when the filter or its term lists in disprop/terms change.
-    version="1",
+    version="2",
     compute=_passages,
     partitions=_report_accessions,
-    inputs=("annual_report_blocks", "annual_report_documents", "companies"),
-    reads=lambda _, accession: {
-        "annual_report_blocks": [accession],
-        "annual_report_documents": [accession],
-    },
+    inputs=("annual_reports", "annual_report_blocks", "annual_report_documents", "aliases"),
+    reads=_passage_reads,
     checks=(
         checks.schema(PASSAGES_SCHEMA),
         checks.not_null("accession", "passage", "section", "text", "selected"),

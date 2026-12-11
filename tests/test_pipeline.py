@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from pathlib import Path
 
 import polars as pl
@@ -5,9 +6,17 @@ import pytest
 
 from disprop import checks
 from disprop.config import Settings
-from disprop.pipeline import CheckFailedError, Context, Registry, RunFailedError, Runner, Step
+from disprop.pipeline import (
+    CheckFailedError,
+    Context,
+    Registry,
+    RunFailedError,
+    Runner,
+    Step,
+    UndeclaredReadError,
+)
 from disprop.raw import RawStore
-from disprop.tables import Tables
+from disprop.tables import Rows, Tables
 
 
 def make_context(tmp_path: Path) -> Context:
@@ -162,3 +171,94 @@ def test_changed_parameters_make_partitions_stale(tmp_path: Path) -> None:
     runner.run("extract")
 
     assert calls == ["p", "p"]
+
+
+def _moment(year: int) -> datetime:
+    return datetime(year, 1, 1, tzinfo=UTC)
+
+
+def test_partitions_that_read_rows_as_known_then_stay_current_as_later_facts_arrive(
+    tmp_path: Path,
+) -> None:
+    context = make_context(tmp_path)
+    first: list[tuple[str, datetime, datetime | None]] = [("a", _moment(2019), _moment(2024))]
+    facts = {"rows": first}
+    moment = pl.Datetime("us", "UTC")
+    schema = {"name": pl.String(), "known_at": moment, "valid_to": moment}
+    reference = Step(
+        "reference",
+        "1",
+        lambda *_: pl.DataFrame(facts["rows"], schema=schema, orient="row"),
+        lambda _: ["all"],
+    )
+
+    def as_of(partition: str) -> Rows:
+        return Rows.of(known="known_at", at=_moment(int(partition)), ends=["valid_to"])
+
+    calls: list[str] = []
+    derived = Step(
+        "derived",
+        "1",
+        counting(lambda p: context.tables.select("reference", as_of(p)).drop("known_at"), calls),
+        lambda _: ["2020", "2022"],
+        inputs=("reference",),
+        reads=lambda _, partition: {"reference": as_of(partition)},
+    )
+    runner = Runner(Registry([reference, derived]), context)
+
+    def snapshot() -> list[str]:
+        runner.run("reference", force=True)
+        return runner.run("derived").computed
+
+    assert snapshot() == ["2020", "2022"]
+    # A row known later and an end learnt later change nothing either partition read.
+    facts["rows"] = [("a", _moment(2019), _moment(2023)), ("b", _moment(2023), None)]
+    assert snapshot() == []
+    facts["rows"].append(("c", _moment(2021), None))
+    assert snapshot() == ["2022"]
+    assert calls == ["2020", "2022", "2022"]
+    assert context.tables.read("derived", ["2022"]).get_column("name").to_list() == ["a", "c"]
+
+
+def test_a_step_reads_only_what_its_partitions_declare(tmp_path: Path) -> None:
+    context = make_context(tmp_path)
+    for name in ("facts", "other"):
+        frame = pl.DataFrame({"key": [1, 2], "known_at": [_moment(2020), _moment(2021)]})
+        context.tables.write(name, "all", frame, "x")
+    keyed = Rows.of(where={"key": 1}, known="known_at", at=_moment(2022))
+    every_key = Rows.of(known="known_at", at=_moment(2022))
+
+    def step(read: object, compute: object) -> Step:
+        return Step(
+            "s",
+            "1",
+            lambda c, _: compute(c),  # type: ignore[operator]
+            lambda _: ["p"],
+            inputs=("facts",),
+            reads=lambda *_: {"facts": read},  # type: ignore[dict-item]
+        )
+
+    def outcome(read: object, compute: object) -> str:
+        source = Step("facts", "1", lambda *_: pl.DataFrame(), lambda _: ["all"])
+        other = Step("other", "1", lambda *_: pl.DataFrame(), lambda _: ["all"])
+        runner = Runner(Registry([source, other, step(read, compute)]), context)
+        try:
+            runner.compute("s", "p")
+        except UndeclaredReadError as error:
+            return str(error)
+        return "ok"
+
+    assert outcome(keyed, lambda c: c.tables.select("facts", keyed)) == "ok"
+    assert "not one of its inputs" in outcome(None, lambda c: c.tables.read("other"))
+    assert "does not declare" in outcome(["p1"], lambda c: c.tables.read("facts", ["all"]))
+    assert "with select" in outcome(keyed, lambda c: c.tables.read("facts"))
+    assert "with select" in outcome(keyed, lambda c: c.shared("x", ["facts"], lambda: 1))
+    assert "does not declare" in outcome(keyed, lambda c: c.tables.select("facts", every_key))
+    # Rows of every key as known then may be read whole, by lookups that filter by the moment.
+    assert (
+        outcome(every_key, lambda c: c.shared("y", ["facts"], lambda: c.tables.read("facts")))
+        == "ok"
+    )
+    assert outcome([keyed, every_key], lambda c: c.tables.select("facts", every_key)) == "ok"
+    assert outcome(None, lambda c: c.tables.read("facts")) == "ok"
+    assert context.tables.partitions("s") == []

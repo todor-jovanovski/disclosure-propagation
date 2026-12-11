@@ -26,10 +26,15 @@ from disprop.figures import (
     scaled,
     value_in_quote,
 )
-from disprop.pipeline import Context, Step
-from disprop.steps.disclosures import disclosure_blocks
+from disprop.pipeline import Context, Read, Step
+from disprop.steps.disclosures import (
+    disclosure,
+    disclosure_blocks,
+    disclosure_lookup,
+    disclosure_row,
+)
 from disprop.steps.events import event_disclosure_accessions
-from disprop.steps.masking import source_mask, source_report_accessions
+from disprop.steps.masking import mask_reads, source_mask
 
 _KEYS: dict[str, pl.DataType] = {
     "cik": pl.Int64(),
@@ -100,14 +105,9 @@ def _earnings_accessions(context: Context) -> list[str]:
     return event_disclosure_accessions(context, earnings_only=True)
 
 
-def _filing(context: Context, accession: str) -> dict[str, Any]:
-    disclosures = context.tables.read("disclosures", [context.settings.corpus])
-    return disclosures.filter(pl.col("accession") == accession).row(0, named=True)
-
-
 def figures_call(context: Context, accession: str) -> tuple[dict[str, Any], str, ReportedFigures]:
     """The disclosure, the masked excerpt the model read, and its answer."""
-    filing = _filing(context, accession)
+    filing = disclosure(context, accession)
     mask = source_mask(context, filing["cik"], filing["accepted_at"])
     text = mask(excerpt(disclosure_blocks(context, accession)))
     message = render(filing["form"], filing["accepted_at"].date().isoformat(), text)
@@ -242,20 +242,15 @@ def _figure_checks(context: Context, corpus: str) -> pl.DataFrame:
     return pl.DataFrame(rows, schema=FIGURE_CHECKS_SCHEMA).sort("accession", "item", "period")
 
 
-def _reads(context: Context, accession: str) -> dict[str, list[str]]:
-    filing = _filing(context, accession)
-    reads = {
-        "disclosures": [context.settings.corpus],
+def masked_disclosure_reads(context: Context, accession: str) -> dict[str, Read]:
+    """What a step that reads a disclosure masked as of its acceptance declares."""
+    filing = disclosure_lookup(context)[accession]
+    return {
+        "disclosures": disclosure_row(context, accession),
         "disclosure_documents": [accession],
-        "annual_reports": [context.settings.corpus],
-        "brand_names": [
-            report
-            for report in source_report_accessions(context, filing["cik"], filing["accepted_at"])
-            if report in set(context.tables.partitions("brand_names"))
-        ],
+        "disclosure_classes": [accession] if filing["needs_classification"] else [],
+        **mask_reads(context, filing["cik"], filing["accepted_at"]),
     }
-    reads["disclosure_classes"] = [accession] if filing["needs_classification"] else []
-    return reads
 
 
 def _figures_step(name: str, compute: Any, schema: dict[str, pl.DataType], *required: str) -> Step:
@@ -272,7 +267,7 @@ def _figures_step(name: str, compute: Any, schema: dict[str, pl.DataType], *requ
             "annual_reports",
             "brand_names",
         ),
-        reads=_reads,
+        reads=masked_disclosure_reads,
         parameters=research_model.step_parameters(FIGURES_TASK),
         checks=(checks.schema(schema), checks.not_null("accession", *required)),
     )
