@@ -36,7 +36,7 @@ An individual investor holding US stocks cannot see how disclosures by other com
 ## Status
 
 - [x] TypeScript workspace (pnpm), API skeleton with the device token, and the client generated from its OpenAPI schema
-- [ ] Publishing the serving database
+- [x] Publishing the serving database (`uv run disprop api publish`), with its Run manifest
 - [ ] API endpoints for holdings, Events, Links and ranges, answering as of a moment
 - [ ] App shell, navigation and the generated client
 - [ ] Screens

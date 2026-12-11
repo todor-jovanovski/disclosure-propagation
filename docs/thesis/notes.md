@@ -426,6 +426,8 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   pnpm resolves optional peer dependencies to their newest releases (React Native's Metro config 0.89, React DOM 19.3.1), so overrides pin them to the SDK's versions.
   Metro and Node 24's type stripping both run the shared package's TypeScript source with explicit `.ts` imports, so the package needs no build step and its tests run on Node's own test runner.
   Starlette 1.10 deprecates `httpx` for its test client in favour of `httpx2`, a development-only dependency.
+- 2026-12-12: The serving database is one DuckDB file built by queries that DuckDB runs straight over the pipeline's Parquet files, written under a temporary name and renamed, with a Run manifest of the code commit and every input's digest; a publish fails if an input changes while it runs, since the pipeline may rewrite tables meanwhile.
+  On the 5 December store it holds 14.9 million price rows with their Baseline range inputs, 222,557 Event disclosures (the 140,003 officer changes awaiting classification left out) and 4.7 million return-correlation partners: 494 MB, built in 6 seconds on the M3.
 - 2026-12-14: Code availability: the repository is public on GitHub under the MIT license, and the data is not, since Alpaca's personal-use terms forbid sharing its prices or tables derived from them (ADR-0018).
   Reproducing the results takes one's own Alpaca account, a declared SEC User-Agent and a server for gpt-oss-20b; SEC's filings are public.
   A fresh clone with no data and no `.env` passes every check, which the CI on GitHub Actions repeats on each push.
