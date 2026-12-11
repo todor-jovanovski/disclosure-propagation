@@ -115,7 +115,7 @@ requires-dist = [
     { name = "lxml", specifier = ">=6.2.1" },
     { name = "numpy", specifier = ">=2.5.5" },
     { name = "orjson", specifier = ">=3.13.0" },
-    { name = "polars", specifier = ">=2.2.0" },
+    { name = "polars", specifier = "==2.2.0" },
     { name = "pyarrow", specifier = ">=26.0.1" },
     { name = "pydantic", specifier = ">=2.14.4" },
     { name = "pydantic-settings", specifier = ">=2.16.4" },

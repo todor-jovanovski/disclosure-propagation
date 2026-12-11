@@ -11,7 +11,9 @@ dependencies = [
     "lxml>=6.2.1",
     "numpy>=2.5.5",
     "orjson>=3.13.0",
-    "polars>=2.2.0",
+    # Pinned: view digests hash rows the Polars way, so upgrading restales every partition that
+    # declares rows (ADR-0017).
+    "polars==2.2.0",
     "pyarrow>=26.0.1",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",

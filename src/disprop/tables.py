@@ -218,7 +218,10 @@ class Tables:
         return _clip(pl.concat(parts) if parts else index.frame.clear(), rows)
 
     def view_digest(self, dataset: str, rows: Rows) -> str:
-        """Identify the content of a selection; equal digests mean `select` returns equal rows."""
+        """Identify the content of a selection; equal digests mean `select` returns equal rows.
+
+        Like `content_hash`, it is stable within one Polars version, which is why Polars is pinned.
+        """
         index = self._index(dataset, rows)
         count = high_sum = low_sum = 0
         at = rows.at
