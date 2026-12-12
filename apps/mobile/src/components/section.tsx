@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { Spacing } from '@/constants/theme';
+import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 /** A titled group of rows on a card, with a note under it when given. */
@@ -53,5 +53,5 @@ export function Section({
 const styles = StyleSheet.create({
   section: { gap: Spacing.two },
   title: { paddingHorizontal: Spacing.three },
-  card: { borderRadius: 12, overflow: 'hidden' },
+  card: { borderRadius: Radius.card, overflow: 'hidden' },
 });

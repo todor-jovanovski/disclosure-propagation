@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@disprop/shared": "workspace:*",
+    "@shopify/react-native-skia": "2.14.0",
     "@tanstack/query-async-storage-persister": "^5.108.7",
     "@tanstack/react-query": "^5.108.7",
     "@tanstack/react-query-persist-client": "^5.108.7",

@@ -52,6 +52,13 @@ export function usePortfolio() {
   );
 }
 
+/** What today's holdings were worth over the latest `sessions` closes. */
+export function usePortfolioHistory(sessions: number) {
+  return useAsOfQuery(['portfolio', 'history', sessions], (client, as_of) =>
+    unwrap(client.GET('/v1/portfolio/history', { params: { query: { as_of, sessions } } }))
+  );
+}
+
 export function useCalendar() {
   return useAsOfQuery(['calendar'], (client, as_of) =>
     unwrap(client.GET('/v1/calendar', { params: { query: { as_of } } }))
@@ -61,6 +68,17 @@ export function useCalendar() {
 export function useCompany(cik: number) {
   return useAsOfQuery(['company', cik], (client, as_of) =>
     unwrap(client.GET('/v1/companies/{cik}', { params: { path: { cik }, query: { as_of } } }))
+  );
+}
+
+/** A company's adjusted closes over the latest `sessions` closes. */
+export function usePriceHistory(cik: number, sessions: number) {
+  return useAsOfQuery(['company', cik, 'prices', sessions], (client, as_of) =>
+    unwrap(
+      client.GET('/v1/companies/{cik}/prices', {
+        params: { path: { cik }, query: { as_of, sessions } },
+      })
+    )
   );
 }
 

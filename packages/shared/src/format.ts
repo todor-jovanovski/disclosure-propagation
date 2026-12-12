@@ -2,6 +2,7 @@
 // impacts, ranges, upside, downside and exposure, never advice to buy or sell or a price target.
 import type { components } from './schema.ts';
 
+export type Company = components['schemas']['Company'];
 export type Range = components['schemas']['Range'];
 export type Event = components['schemas']['Event'];
 export type Relation = components['schemas']['CalendarEntry']['relation'];
@@ -29,6 +30,13 @@ const day = new Intl.DateTimeFormat('en-US', {
   year: 'numeric',
   timeZone: 'UTC',
 });
+const shortDay = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  day: 'numeric',
+  timeZone: 'UTC',
+});
+const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'UTC' });
+const weight = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 0 });
 const moment = new Intl.DateTimeFormat('en-US', {
   month: 'short',
   day: 'numeric',
@@ -52,6 +60,11 @@ export function formatMoney(value: number): string {
 
 export function formatPrice(value: number): string {
   return price.format(value);
+}
+
+/** A holding's share of the portfolio's value, such as 0.234 as "23%". */
+export function formatWeight(value: number): string {
+  return weight.format(value);
 }
 
 /** A range of returns: "±1.6%" when it is symmetric, otherwise "-1.2% to +2.0%". */
@@ -121,13 +134,41 @@ export function formatDate(isoDate: string): string {
   return day.format(new Date(`${isoDate}T00:00:00Z`));
 }
 
+/** A calendar date from the API as "Dec 14". */
+export function formatShortDate(isoDate: string): string {
+  return shortDay.format(new Date(`${isoDate}T00:00:00Z`));
+}
+
+/** A calendar date from the API as its weekday, "Mon". */
+export function formatWeekday(isoDate: string): string {
+  return weekday.format(new Date(`${isoDate}T00:00:00Z`));
+}
+
+const DAY_MS = 86_400_000;
+
+/** How far a calendar date lies after a moment's date: "today", "tomorrow" or "in 12 days". */
+export function formatDaysUntil(isoDate: string, isoMoment: string): string {
+  const from = Date.parse(`${isoMoment.slice(0, 10)}T00:00:00Z`);
+  const days = Math.round((Date.parse(`${isoDate}T00:00:00Z`) - from) / DAY_MS);
+  if (days <= 0) return 'today';
+  return days === 1 ? 'tomorrow' : `in ${days} days`;
+}
+
 /** A moment from the API in the device's time zone. */
 export function formatMoment(isoMoment: string): string {
   return moment.format(new Date(isoMoment));
 }
 
-/** A company as "AAPL · Apple Inc.", with what is known of it. */
-export function companyName(company: components['schemas']['Company']): string {
-  if (company.symbol && company.name) return `${company.symbol} · ${company.name}`;
-  return company.symbol ?? company.name ?? `CIK ${company.cik}`;
+// SEC's records end some names with the state of incorporation, which tells apart filers of the
+// same name: "DIODES INC /DEL/", "NVIDIA CORP/CA".
+const STATE_SUFFIX = /\s*\/[A-Z]{2,3}\/?$/;
+
+/** A company's name without the state SEC's records add to some, or what else is known of it. */
+export function displayName(company: Company): string {
+  return company.name?.replace(STATE_SUFFIX, '') || company.symbol || `CIK ${company.cik}`;
+}
+
+/** A company's ticker, or what else is known of it. */
+export function companySymbol(company: Company): string {
+  return company.symbol ?? `CIK ${company.cik}`;
 }

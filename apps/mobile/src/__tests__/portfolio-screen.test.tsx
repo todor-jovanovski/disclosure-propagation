@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react-native';
 
 import PortfolioScreen from '@/app/(tabs)/portfolio/index';
@@ -49,16 +50,32 @@ const mockPortfolio = {
 jest.mock('@/api/hooks', () => ({
   usePortfolio: () => ({ data: mockPortfolio, isError: false, isRefetching: false }),
   useEvents: () => ({ data: [], isError: false, isRefetching: false }),
+  usePortfolioHistory: () => ({
+    data: {
+      values: [
+        { session: '2026-11-30', value: 8_000 },
+        { session: '2026-12-07', value: 10_000 },
+      ],
+      note: null,
+    },
+    error: null,
+  }),
 }));
 
 test('the portfolio shows its value, its ranges and each holding with its next Event', async () => {
-  await render(<PortfolioScreen />);
+  await render(
+    <QueryClientProvider client={new QueryClient()}>
+      <PortfolioScreen />
+    </QueryClientProvider>
+  );
 
   expect(screen.getByText('$10,000')).toBeOnTheScreen();
+  expect(screen.getByText('+25.0% since Nov 30')).toBeOnTheScreen();
   expect(screen.getByText('±3.0%')).toBeOnTheScreen();
   expect(screen.getByText('±$300')).toBeOnTheScreen();
   expect(screen.getByText('AAPL')).toBeOnTheScreen();
-  expect(screen.getByText('±1.6% a day')).toBeOnTheScreen();
-  expect(screen.getByText('Earnings ~Thu, Jan 28, 2027')).toBeOnTheScreen();
+  expect(screen.getByText('±1.6%')).toBeOnTheScreen();
+  expect(screen.getByText('100%')).toBeOnTheScreen();
+  expect(screen.getByText('Earnings ~Jan 28')).toBeOnTheScreen();
   expect(screen.queryByText(/Replaying/)).toBeNull();
 });

@@ -21,7 +21,7 @@ function Navigation() {
   useUpdates();
   return (
     <ThemeProvider value={scheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <Stack>
+      <Stack screenOptions={{ headerBackButtonDisplayMode: 'minimal' }}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="company/[cik]" options={{ title: '' }} />
         <Stack.Screen name="event/[id]" options={{ title: 'Event' }} />

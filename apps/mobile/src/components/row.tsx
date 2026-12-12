@@ -5,44 +5,52 @@ import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
-/** A row with a label, an optional detail under it and a value on the right; pressable when
- * `onPress` is given. */
+/** A row with an optional mark before it, a label with a detail and chips under it, and a value on
+ * the right; pressable when `onPress` is given. */
 export function Row({
+  leading,
   label,
   detail,
+  accessory,
   value,
   valueDetail,
   onPress,
+  accessibilityLabel,
 }: {
+  leading?: ReactNode;
   label: ReactNode;
   detail?: ReactNode;
+  accessory?: ReactNode;
   value?: ReactNode;
   valueDetail?: ReactNode;
   onPress?: () => void;
+  accessibilityLabel?: string;
 }) {
   const theme = useTheme();
   const content = (
     <View style={styles.row}>
+      {leading}
       <View style={styles.left}>
         <ThemedText type="strong">{label}</ThemedText>
         {detail ? (
-          <ThemedText type="small" themeColor="textSecondary">
+          <ThemedText type="small" themeColor="textSecondary" numberOfLines={2}>
             {detail}
           </ThemedText>
         ) : null}
+        {accessory}
       </View>
       {value !== undefined ? (
         <View style={styles.right}>
-          <ThemedText>{value}</ThemedText>
+          {typeof value === 'string' ? <ThemedText type="value">{value}</ThemedText> : value}
           {valueDetail ? (
-            <ThemedText type="small" themeColor="textSecondary">
+            <ThemedText type="caption" themeColor="textSecondary" numeric>
               {valueDetail}
             </ThemedText>
           ) : null}
         </View>
       ) : null}
       {onPress ? (
-        <ThemedText type="heading" themeColor="textSecondary">
+        <ThemedText type="heading" themeColor="textTertiary">
           ›
         </ThemedText>
       ) : null}
@@ -52,6 +60,7 @@ export function Row({
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
       onPress={onPress}
       style={({ pressed }) => pressed && { backgroundColor: theme.backgroundSelected }}>
       {content}
@@ -59,25 +68,27 @@ export function Row({
   );
 }
 
-const styles = StyleSheet.create({
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.three,
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two + Spacing.one,
-    minHeight: 48,
-  },
-  left: { flex: 1, gap: Spacing.half },
-  right: { alignItems: 'flex-end', gap: Spacing.half },
-  text: { paddingHorizontal: Spacing.three, paddingVertical: Spacing.two + Spacing.one },
-});
-
 /** A paragraph row for a Section. */
 export function TextRow({ children }: { children: ReactNode }) {
   return (
     <View style={styles.text}>
-      <ThemedText type="small">{children}</ThemedText>
+      <ThemedText type="small" themeColor="textSecondary">
+        {children}
+      </ThemedText>
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.three - Spacing.one,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two + Spacing.one,
+    minHeight: 52,
+  },
+  left: { flex: 1, gap: Spacing.half + 1 },
+  right: { alignItems: 'flex-end', gap: Spacing.one },
+  text: { paddingHorizontal: Spacing.three, paddingVertical: Spacing.two + Spacing.one },
+});

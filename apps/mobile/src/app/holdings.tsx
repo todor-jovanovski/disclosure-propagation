@@ -1,10 +1,11 @@
-import { companyName, type components } from '@disprop/shared';
+import { companySymbol, displayName, type components } from '@disprop/shared';
 import { Stack, router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { useCompanySearch, useHoldings, usePortfolio, useSaveHoldings } from '@/api/hooks';
 import { Field } from '@/components/form';
+import { Monogram } from '@/components/monogram';
 import { QueryState } from '@/components/query-state';
 import { Screen } from '@/components/screen';
 import { Section } from '@/components/section';
@@ -118,9 +119,13 @@ function Choice({
   const theme = useTheme();
   return (
     <View style={styles.choice}>
-      <ThemedText style={styles.name} numberOfLines={1}>
-        {companyName(company)}
-      </ThemedText>
+      <Monogram company={company} size={32} />
+      <View style={styles.name}>
+        <ThemedText type="strong">{companySymbol(company)}</ThemedText>
+        <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
+          {displayName(company)}
+        </ThemedText>
+      </View>
       {onShares ? (
         <TextInput
           accessibilityLabel={`Shares of ${company.symbol}`}
@@ -145,7 +150,7 @@ const styles = StyleSheet.create({
   choice: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.three,
+    gap: Spacing.two + Spacing.one,
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.two,
     minHeight: 48,

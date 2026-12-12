@@ -1,4 +1,4 @@
-import { eventName, formatMoment, type components } from '@disprop/shared';
+import { displayName, eventName, formatMoment, type components } from '@disprop/shared';
 
 import type { DeliveryPolicy, Update } from '@/ambient/policy';
 
@@ -42,7 +42,7 @@ export async function checkForUpdates({
 export function notificationContent(update: Update) {
   const { event } = update;
   return {
-    title: `${event.company.symbol ?? event.company.name}: ${eventName(event)}`,
+    title: `${event.company.symbol ?? displayName(event.company)}: ${eventName(event)}`,
     body: `Filed ${formatMoment(update.at)}. Tap for the Event.`,
     data: { eventId: event.event_id },
   };
