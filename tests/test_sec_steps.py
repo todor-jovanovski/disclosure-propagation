@@ -166,6 +166,19 @@ def test_filings_the_full_index_lists_but_the_file_drops_are_reported(
     ) in caplog.text
 
 
+def test_filings_wait_for_a_full_index_as_new_as_the_submissions_file(tmp_path: Path) -> None:
+    archive = tmp_path / "submissions.zip"
+    with zipfile.ZipFile(archive, "w") as bundle:
+        bundle.writestr(
+            "CIK0000320193.json", orjson.dumps({"filings": {"recent": columns(EARNINGS)}})
+        )
+    context = context_with_snapshot(tmp_path, archive)
+    keep_snapshot(context, archive, "2026-12-12")
+
+    with pytest.raises(RunFailedError, match="full index of 2026-12-05 is older than"):
+        runner_for(context).run("filings")
+
+
 def test_the_full_index_is_read_for_every_quarter_since_2015() -> None:
     quarters = sec.index_quarters(date(2026, 12, 12))
     assert quarters[:2] == [(2015, 1), (2015, 2)]

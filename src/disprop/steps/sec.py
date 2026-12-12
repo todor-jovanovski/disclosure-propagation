@@ -457,6 +457,13 @@ def disseminated(context: Context) -> pl.DataFrame:
 
 def _filings(context: Context, _: str) -> pl.DataFrame:
     snapshot = date.fromisoformat(latest_partition(context, "sec_submissions"))
+    indexed = latest_partition(context, "sec_full_index")
+    if date.fromisoformat(indexed) < snapshot:
+        # An older index lacks the file's newest filings, which would be left out as phantoms.
+        raise RuntimeError(
+            f"EDGAR's full index of {indexed} is older than the submissions file of {snapshot}: "
+            "run sec_full_index first"
+        )
     rows = (
         row
         for cik, is_main, document in edgar.iter_submission_documents(
