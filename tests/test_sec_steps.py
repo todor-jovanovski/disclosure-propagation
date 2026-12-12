@@ -215,17 +215,18 @@ def test_the_xbrl_feed_downloads_each_month_until_final_and_waits_for_the_first_
     context = serving(tmp_path, handler)
 
     # Fetched now, long after they ended, the months through February 2020 are final.
-    feed = sec._xbrl_feed(context, "2020-03-15")
+    feed = sec._xbrl_feed(context, "2020-03-03")
     assert feed.get_column("month").to_list() == sec.feed_months(date(2020, 2, 1))
     assert len(requested) == 63
 
     requested.clear()
-    assert sec._xbrl_feed(context, "2020-03-15").equals(feed)
+    assert sec._xbrl_feed(context, "2020-03-03").equals(feed)
     assert requested == ["2020-03"]
 
-    # Only the current month may be missing.
-    with pytest.raises(HttpError, match="returned 403"):
-        sec._xbrl_feed(context, "2020-04-15")
+    # Only the current month may be missing, and only in its first week.
+    for day in ("2020-03-15", "2020-04-03"):
+        with pytest.raises(HttpError, match="returned 403"):
+            sec._xbrl_feed(context, day)
 
 
 EARNINGS_ACCEPTED = datetime(2026, 11, 2, 21, 30, 23, tzinfo=UTC)

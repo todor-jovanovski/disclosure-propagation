@@ -384,9 +384,14 @@ def is_final(month: str, fetched_at: datetime) -> bool:
     return fetched_at.date() > following
 
 
+# The day of the month by which SEC has published the month's XBRL feed.
+FEED_PUBLISHED_BY = 7
+
+
 def _xbrl_feed(context: Context, partition: str) -> pl.DataFrame:
     """Every month's XBRL feed as of today, downloading the months not final in the raw store."""
-    months = feed_months(date.fromisoformat(partition))
+    day = date.fromisoformat(partition)
+    months = feed_months(day)
     rows = []
     for month in months:
         key = f"monthly/xbrlrss-{month}.xml"
@@ -395,8 +400,10 @@ def _xbrl_feed(context: Context, partition: str) -> pl.DataFrame:
             try:
                 stored = _store(context, partition, edgar.XBRL_FEED_URL.format(month=month), key)
             except HttpError as error:
-                # A month's file appears with its first nightly build; until then SEC answers 403.
-                if month != months[-1] or error.status not in (403, 404):
+                # A month's file appears with the nightly build of its first filing day, which
+                # comes by the fourth; until then SEC answers 403.
+                unpublished = month == months[-1] and day.day <= FEED_PUBLISHED_BY
+                if not unpublished or error.status not in (403, 404):
                     raise
                 log.info("SEC has not published the XBRL feed of %s yet", month)
                 continue
