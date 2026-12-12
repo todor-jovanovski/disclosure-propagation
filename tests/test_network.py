@@ -5,10 +5,12 @@ import polars as pl
 from disprop.network import (
     LINK_EVIDENCE_SCHEMA,
     add_months,
+    link_attributes,
     link_evidence,
     renewal_deadline,
     validity_periods,
 )
+from disprop.steps.network import links_known_at
 from disprop.steps.resolution import RESOLVED_SCHEMA
 
 SKYWORKS, APPLE, QORVO = 4127, 320193, 1604778
@@ -219,3 +221,56 @@ def test_a_link_to_an_external_entity_depends_on_the_filers_reports_alone() -> N
     assert periods(evidence) == [
         (1, moment(2021, 2, 4), moment(2022, 2, 3), "not_renewed", 1, True, False),
     ]
+
+
+def test_a_delisting_ends_links_only_once_its_deregistration_is_known() -> None:
+    evidence = evidence_rows((SKYWORKS, moment(2021, 2, 4)))
+    filings = pl.DataFrame(
+        {
+            "cik": [APPLE, APPLE, APPLE, APPLE],
+            "form": ["25", "15-12B", "25-NSE", "15-12B"],
+            # A notice confirmed weeks later, and a later one that replaces it.
+            "accepted_at": [
+                moment(2021, 6, 1),
+                moment(2021, 7, 1),
+                moment(2021, 9, 1),
+                moment(2021, 9, 10),
+            ],
+        }
+    )
+    sic_history = pl.DataFrame({"cik": [APPLE], "known_at": [moment(2010, 1, 1)], "sic": ["3571"]})
+
+    def open_at(day: datetime) -> list[datetime]:
+        periods = links_known_at(evidence, REPORTS, filings, sic_history, day)
+        return periods.get_column("valid_to").to_list()
+
+    # Open, and due to expire 15 months after its evidence while no next report is known.
+    assert open_at(moment(2021, 6, 15)) == [moment(2022, 5, 4)]
+    assert open_at(moment(2021, 7, 2)) == []
+    # The whole table, built later, ends the link at the later notice instead.
+    assert validity_periods(
+        evidence, REPORTS, pl.DataFrame({"cik": [APPLE], "ended_at": [moment(2021, 9, 1)]})
+    ).get_column("valid_to").to_list() == [moment(2021, 9, 1)]
+
+
+def test_a_links_attributes_come_from_each_sides_latest_report() -> None:
+    evidence = link_evidence(
+        frame(
+            resolved(
+                SKYWORKS, "s21", moment(2021, 2, 4), 3, "customer", APPLE, "apple",
+                flow="goods", revenue_share=59.0, supplier_dependency="largest_customer",
+            ),
+            resolved(SKYWORKS, "s22", moment(2022, 2, 3), 3, "customer", APPLE, "apple"),
+            resolved(
+                APPLE, "a21", moment(2021, 10, 29), 8, "supplier", SKYWORKS, "skyworks",
+                customer_dependency="limited_sources",
+            ),
+        )
+    )  # fmt: skip
+    [row] = link_attributes(evidence).rows(named=True)
+    assert (row["flow"], row["revenue_share"], row["supplier_dependency"]) == (
+        "unknown",
+        None,
+        "mentioned",
+    )
+    assert row["customer_dependency"] == "limited_sources"

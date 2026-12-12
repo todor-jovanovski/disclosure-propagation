@@ -3,7 +3,14 @@
 Every annual report read for Links counts: a report whose partition of resolved Link records is
 empty still shows that its filer did not re-confirm a Link, so the reports come from the partitions
 that exist, not from the records.
+
+The `links` table's periods use everything known now. A view as of a moment, as the app's, computes
+them from what was known then instead: a delisting ends a firm's Links at its notice only once a
+deregistration confirms it, which may follow months later, and a later notice replaces an earlier
+one, so periods cut from the table at a moment would use what came after it.
 """
+
+from datetime import datetime
 
 import polars as pl
 
@@ -32,6 +39,31 @@ def _links(context: Context, _: str) -> pl.DataFrame:
         context.tables.read("sic_history").select("cik", "known_at", "sic"),
     ).select("cik", pl.col("notice").alias("ended_at"))
     return validity_periods(context.tables.read("link_evidence"), reports, ends)
+
+
+def links_known_at(
+    evidence: pl.DataFrame,
+    reports: pl.DataFrame,
+    filings: pl.DataFrame,
+    sic_history: pl.DataFrame,
+    moment: datetime,
+) -> pl.DataFrame:
+    """The Validity periods open at a moment, computed from what was known then.
+
+    `evidence` holds Link evidence, `reports` the annual reports read for Links (`cik`,
+    `accepted_at`), `filings` at least the firms' delisting and deregistration filings (`cik`,
+    `form`, `accepted_at`), and `sic_history` their industry codes (`cik`, `known_at`, `sic`).
+    """
+    ends = delisted_companies(
+        filings.filter(pl.col("accepted_at") <= moment),
+        sic_history.filter(pl.col("known_at") <= moment),
+    ).select("cik", pl.col("notice").alias("ended_at"))
+    periods = validity_periods(
+        evidence.filter(pl.col("accepted_at") <= moment),
+        reports.filter(pl.col("accepted_at") <= moment),
+        ends,
+    )
+    return periods.filter(pl.col("valid_to") > moment)
 
 
 LINK_EVIDENCE = Step(
