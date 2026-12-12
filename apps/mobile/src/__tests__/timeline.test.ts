@@ -3,10 +3,11 @@ import type { Event } from '@disprop/shared';
 import { timeline } from '@/events/timeline';
 
 const company = { cik: 789019, symbol: 'MSFT', name: 'MICROSOFT CORP' };
-const disclosure = (accession: string, accepted_at: string) => ({
+const disclosure = (accession: string, accepted_at: string, form = '8-K') => ({
   accession,
+  form,
   accepted_at,
-  items: ['1.05'],
+  items: form === '8-K' ? ['1.05'] : [],
   url: `https://www.sec.gov/${accession}`,
 });
 
@@ -27,7 +28,7 @@ test('Day 0 comes before a filing the market could react ahead of', () => {
   expect(timeline(event({})).map((step) => step.label)).toEqual([
     'Event date',
     'Day 0',
-    'Filed: Item 1.05',
+    '8-K filed: Item 1.05',
     'Announcement window ends',
   ]);
 });
@@ -43,4 +44,10 @@ test('a filing accepted during a session comes before that session as Day 0', ()
   });
 
   expect(timeline(release).map((step) => step.key)).toEqual(['event-date', 'a', 'b', 'day0']);
+});
+
+test('a 6-K, which has no items, is named by its form', () => {
+  const release = event({ disclosures: [disclosure('a', '2024-01-19T21:39:00Z', '6-K')] });
+
+  expect(timeline(release).map((step) => step.label)).toContain('6-K filed');
 });

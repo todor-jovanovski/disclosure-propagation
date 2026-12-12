@@ -17,12 +17,18 @@ export const Colors = {
     track: '#ECEDF1',
     upside: '#13854A',
     downside: '#C8352C',
-    // How a company relates to the user's: held, watched, or moving with one of those.
+    // How a company relates to the user's: held, watched, linked to one of those, or moving
+    // with one.
     holding: '#1F6FEB',
     watchlist: '#8250DF',
+    linked: '#0E7490',
     movesWith: '#6E7781',
     earnings: '#0F8C86',
     material: '#C2620A',
+    // A Link's other firm: a customer, a supplier or a competitor.
+    customer: '#A16207',
+    supplier: '#4A5BC4',
+    competitor: '#B83280',
   },
   dark: {
     text: '#FFFFFF',
@@ -43,9 +49,13 @@ export const Colors = {
     downside: '#FF6B61',
     holding: '#58A6FF',
     watchlist: '#B392F0',
+    linked: '#3FB6D6',
     movesWith: '#8B949E',
     earnings: '#39C5BB',
     material: '#F0973A',
+    customer: '#E3A83A',
+    supplier: '#8C9BFF',
+    competitor: '#F07FC0',
   },
 } as const;
 

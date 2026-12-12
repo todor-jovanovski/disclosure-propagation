@@ -18,7 +18,15 @@ import {
   formatReturn,
   horizonName,
   rangeName,
+  channelMove,
+  formatFigure,
+  formatGuidance,
+  linkStrength,
+  linkWeight,
+  type Guidance,
+  type Link,
   type Range,
+  type ShockStatement,
 } from './format.ts';
 
 const baseline: Range = {
@@ -110,4 +118,85 @@ test('display names never speak of trading advice', () => {
   for (const name of names) {
     assert.doesNotMatch(name, /\b(buy|sell|price target|signal|opportunity)\b/i);
   }
+});
+
+const link = (overrides: Partial<Link>): Link => ({
+  role: 'customer',
+  company: null,
+  name: 'Apple Inc.',
+  since: '2021-02-04T21:00:00Z',
+  flow: 'goods',
+  revenue_share: null,
+  supplier_dependency: 'mentioned',
+  customer_dependency: 'not_applicable',
+  specificity: 'unknown',
+  prominence: 'not_applicable',
+  evidence: [],
+  ...overrides,
+});
+
+test('a link says how much it matters to the firm it is seen from', () => {
+  assert.equal(linkStrength(link({ revenue_share: 0.59 })), '59% of revenue');
+  assert.equal(
+    linkStrength(link({ supplier_dependency: 'largest_customer' })),
+    'Largest customer, buys goods'
+  );
+  assert.equal(
+    linkStrength(
+      link({ role: 'supplier', customer_dependency: 'sole_source', specificity: 'specific' })
+    ),
+    'Sole source of goods, made to order'
+  );
+  assert.equal(
+    linkStrength(link({ role: 'competitor', flow: 'not_applicable', prominence: 'principal' })),
+    'Principal competitor'
+  );
+});
+
+test('a stronger Dependency weighs more, up to 1', () => {
+  assert.ok(linkWeight(link({ revenue_share: 0.59 })) > linkWeight(link({})));
+  assert.equal(linkWeight(link({ revenue_share: 0.9 })), 1);
+  assert.ok(
+    linkWeight(link({ role: 'supplier', customer_dependency: 'sole_source' })) >
+      linkWeight(link({ role: 'supplier', customer_dependency: 'one_of_several' }))
+  );
+});
+
+test('figures keep the text the disclosure writes, with currency and scale', () => {
+  assert.equal(formatFigure('1.25', 'units', 'USD'), '$1.25');
+  assert.equal(formatFigure('(0.27)', 'units', 'USD'), '-$0.27');
+  assert.equal(formatFigure('4,200', 'millions', 'USD'), '$4,200 million');
+  assert.equal(formatFigure('5.30', 'units', 'TWD'), '5.30 TWD');
+  const guidance = (overrides: Partial<Guidance>): Guidance => ({
+    accession: 'a',
+    item: 'revenue',
+    label: 'Revenue',
+    horizon: 'Q3 2022',
+    horizon_end: null,
+    status: 'given',
+    low_text: '4,300',
+    high_text: '4,500',
+    low: 4.3e9,
+    high: 4.5e9,
+    scale: 'millions',
+    currency: 'USD',
+    percent: false,
+    ...overrides,
+  });
+  assert.equal(formatGuidance(guidance({})), '$4,300 million to $4,500 million');
+  assert.equal(formatGuidance(guidance({ percent: true, low_text: '64', high_text: '64' })), '64%');
+  assert.equal(formatGuidance(guidance({ status: 'withdrawn' })), 'Withdrawn');
+});
+
+test('a statement names its Channel and the way its quantity moves', () => {
+  const statement = { channel: 'input_cost', quantity_direction: 'down' } as ShockStatement;
+  assert.equal(channelMove(statement), 'Input cost ↓');
+  assert.equal(
+    channelMove({
+      ...statement,
+      channel: 'corporate_control',
+      quantity_direction: 'not_applicable',
+    }),
+    'Corporate control'
+  );
 });

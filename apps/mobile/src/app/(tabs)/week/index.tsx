@@ -1,5 +1,6 @@
 import {
   RELATION_NAMES,
+  ROLE_NAMES,
   companySymbol,
   displayName,
   formatDate,
@@ -12,6 +13,7 @@ import { router } from 'expo-router';
 import { useCalendar, usePortfolio } from '@/api/hooks';
 import { AsOfBanner } from '@/components/as-of-banner';
 import { Chip, Chips } from '@/components/chip';
+import { ROLE_COLORS } from '@/components/link-rows';
 import { Monogram } from '@/components/monogram';
 import { QueryState } from '@/components/query-state';
 import { RangeStats } from '@/components/ranges';
@@ -26,6 +28,7 @@ type Entry = components['schemas']['CalendarEntry'];
 const RELATION_COLORS = {
   holding: 'holding',
   watchlist: 'watchlist',
+  linked: 'linked',
   moves_with: 'movesWith',
 } as const;
 
@@ -83,8 +86,8 @@ function WeekSections({ calendar, value }: { calendar: Calendar; value: number |
       {byDay.size === 0 ? (
         <Section>
           <TextRow>
-            No Earnings Events are expected over these sessions at your companies or at those that
-            move with them.
+            No Earnings Events are expected over these sessions at your companies, the companies
+            linked to them or those that move with them.
           </TextRow>
         </Section>
       ) : null}
@@ -98,12 +101,23 @@ function WeekSections({ calendar, value }: { calendar: Calendar; value: number |
   );
 }
 
+/** What an entry's company is to the user's: "Held", "Supplier of AAPL", "Moves with NVDA". */
+function relationName(entry: Entry): string {
+  if (entry.relation === 'linked' && entry.via && entry.role) {
+    return `${ROLE_NAMES[entry.role].one} of ${companySymbol(entry.via)}`;
+  }
+  if (entry.relation === 'moves_with' && entry.via) {
+    return `${RELATION_NAMES.moves_with} ${companySymbol(entry.via)}`;
+  }
+  return RELATION_NAMES[entry.relation];
+}
+
 function EntryRow({ entry }: { entry: Entry }) {
   const company = entry.event.company;
-  const relation =
-    entry.relation === 'moves_with' && entry.via
-      ? `${RELATION_NAMES.moves_with} ${companySymbol(entry.via)}`
-      : RELATION_NAMES[entry.relation];
+  const color =
+    entry.relation === 'linked' && entry.role
+      ? ROLE_COLORS[entry.role]
+      : RELATION_COLORS[entry.relation];
   return (
     <Row
       leading={<Monogram company={company} />}
@@ -111,7 +125,7 @@ function EntryRow({ entry }: { entry: Entry }) {
       detail={displayName(company)}
       accessory={
         <Chips>
-          <Chip label={relation} color={RELATION_COLORS[entry.relation]} />
+          <Chip label={relationName(entry)} color={color} />
           {entry.event.estimated ? <Chip label="Estimated" color="earnings" outlined /> : null}
         </Chips>
       }

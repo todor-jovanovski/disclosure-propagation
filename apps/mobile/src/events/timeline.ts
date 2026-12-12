@@ -24,7 +24,9 @@ export function timeline(event: Event): Step[] {
       key: disclosure.accession,
       at: disclosure.accepted_at,
       when: formatMoment(disclosure.accepted_at),
-      label: `Filed: Item${disclosure.items.length > 1 ? 's' : ''} ${disclosure.items.join(', ')}`,
+      label: disclosure.items.length
+        ? `${disclosure.form} filed: Item${disclosure.items.length > 1 ? 's' : ''} ${disclosure.items.join(', ')}`
+        : `${disclosure.form} filed`,
       detail: `Accession ${disclosure.accession}`,
       tone: 'accent' as const,
       onPress: () => void Linking.openURL(disclosure.url),

@@ -8,7 +8,8 @@ import { useTheme } from '@/hooks/use-theme';
 const DOTS = 4;
 
 /** The coming sessions as columns, each with a dot per expected Earnings Event in the color of its
- * company's relation to the user's (held, watched, or moving with one of those), over a legend. */
+ * company's relation to the user's (held, watched, linked to one of those, or moving with one), over
+ * a legend. */
 export function WeekStrip({
   sessions,
   relations,
@@ -20,6 +21,7 @@ export function WeekStrip({
   const colors: Record<Relation, string> = {
     holding: theme.holding,
     watchlist: theme.watchlist,
+    linked: theme.linked,
     moves_with: theme.movesWith,
   };
   return (
@@ -60,6 +62,7 @@ function RelationLegend() {
   const items = [
     ['Held', theme.holding],
     ['Watched', theme.watchlist],
+    ['Linked', theme.linked],
     ['Moves with', theme.movesWith],
   ] as const;
   return (
