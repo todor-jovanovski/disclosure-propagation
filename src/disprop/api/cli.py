@@ -2,6 +2,7 @@
 
 from pathlib import Path
 from typing import Annotated
+from urllib.parse import urlencode
 
 import typer
 
@@ -33,6 +34,26 @@ def schema(
     from disprop.api.app import openapi_document
 
     output.write_text(openapi_document())
+
+
+@app.command()
+def pair(
+    address: Annotated[
+        str, typer.Option(help="The API's address as the phone reaches it.")
+    ] = "http://127.0.0.1:8000",
+) -> None:
+    """Print the link that connects the app to this API, device token included."""
+    from disprop.api.settings import ApiSettings
+
+    settings = ApiSettings()
+    if settings.api_token is None:
+        raise typer.BadParameter("set DISPROP_API_TOKEN first")
+    typer.echo(pairing_link(address, settings.api_token.get_secret_value()))
+
+
+def pairing_link(address: str, token: str) -> str:
+    """The app's link that opens its Connect screen for an API."""
+    return f"disprop://connect?{urlencode({'url': address, 'token': token})}"
 
 
 @app.command()

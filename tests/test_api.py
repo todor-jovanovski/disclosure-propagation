@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from disprop.api.app import create_app, openapi_document
+from disprop.api.cli import pairing_link
 from disprop.api.publish import publish
 from tests import serving_store
 from tests.serving_store import ALPHA_EXIT_COSTS, BETA_EXIT_COSTS, SIGMA, at
@@ -210,3 +211,9 @@ def test_updates_are_releases_at_held_companies_since_a_moment(client: TestClien
     assert [(update["update_id"], update["relation"]) for update in updates] == [
         (BETA_EXIT_COSTS, "holding")
     ]
+
+
+def test_the_pairing_link_opens_the_apps_connect_screen() -> None:
+    link = pairing_link("http://192.168.1.20:8000", "a b&c")
+
+    assert link == "disprop://connect?url=http%3A%2F%2F192.168.1.20%3A8000&token=a+b%26c"

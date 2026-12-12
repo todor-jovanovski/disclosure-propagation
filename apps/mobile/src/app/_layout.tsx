@@ -16,6 +16,7 @@ export default function RootLayout() {
             <Stack.Screen name="company/[cik]" options={{ title: '' }} />
             <Stack.Screen name="event/[id]" options={{ title: 'Event' }} />
             <Stack.Screen name="holdings" options={{ title: 'Holdings', presentation: 'modal' }} />
+            <Stack.Screen name="connect" options={{ title: 'Connect', presentation: 'modal' }} />
           </Stack>
         </ThemeProvider>
       </PersistQueryClientProvider>
