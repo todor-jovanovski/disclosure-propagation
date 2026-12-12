@@ -16,7 +16,7 @@ export default function EventScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const event = useEvent(id);
   return (
-    <Screen refreshing={event.isRefetching} onRefresh={() => void event.refetch()}>
+    <Screen onRefresh={() => event.refetch()}>
       <AsOfBanner />
       <QueryState query={event}>{(data) => <EventSections detail={data} />}</QueryState>
     </Screen>

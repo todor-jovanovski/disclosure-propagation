@@ -16,7 +16,7 @@ export default function WeekScreen() {
   const calendar = useCalendar();
   const portfolio = usePortfolio();
   return (
-    <Screen refreshing={calendar.isRefetching} onRefresh={() => void calendar.refetch()}>
+    <Screen onRefresh={() => calendar.refetch()}>
       <AsOfBanner />
       <QueryState query={calendar}>
         {(data) => <WeekSections calendar={data} value={portfolio.data?.value ?? null} />}

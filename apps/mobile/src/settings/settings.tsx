@@ -23,15 +23,21 @@ type Settings = {
 
 const SettingsContext = createContext<Settings | null>(null);
 
-function readConnection(): Connection | null {
+/** The saved connection, read synchronously so that background tasks can use it too. */
+export function readConnection(): Connection | null {
   const baseUrl = Storage.getItemSync(BASE_URL_KEY);
   const token = SecureStore.getItem(TOKEN_KEY);
   return baseUrl && token ? { baseUrl, token } : null;
 }
 
+/** The saved moment to answer as of, or null to follow the present. */
+export function readAsOf(): string | null {
+  return Storage.getItemSync(AS_OF_KEY) || null;
+}
+
 export function SettingsProvider({ children }: { children: ReactNode }) {
   const [connection, setConnectionState] = useState(readConnection);
-  const [asOf, setAsOfState] = useState(() => Storage.getItemSync(AS_OF_KEY) || null);
+  const [asOf, setAsOfState] = useState(readAsOf);
 
   const settings: Settings = {
     connection,

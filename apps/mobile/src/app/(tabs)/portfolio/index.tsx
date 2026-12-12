@@ -21,12 +21,7 @@ export default function PortfolioScreen() {
   const portfolio = usePortfolio();
   const events = useEvents();
   return (
-    <Screen
-      refreshing={portfolio.isRefetching}
-      onRefresh={() => {
-        void portfolio.refetch();
-        void events.refetch();
-      }}>
+    <Screen onRefresh={() => Promise.all([portfolio.refetch(), events.refetch()])}>
       <Stack.Screen
         options={{
           headerRight: () => (

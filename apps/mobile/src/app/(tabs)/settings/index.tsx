@@ -10,6 +10,7 @@ import { Screen } from '@/components/screen';
 import { Section } from '@/components/section';
 import { momentText, parseMoment } from '@/settings/moment';
 import { useSettings } from '@/settings/settings';
+import { runUpdateCheck } from '@/updates/run';
 
 export default function SettingsScreen() {
   const { connection, setConnection, asOf, setAsOf } = useSettings();
@@ -18,9 +19,10 @@ export default function SettingsScreen() {
   const [moment, setMoment] = useState(asOf ? momentText(asOf) : '');
   const parsed = parseMoment(moment);
   const status = useStatus();
+  const [checked, setChecked] = useState<string | null>(null);
 
   return (
-    <Screen refreshing={status.isRefetching} onRefresh={() => void status.refetch()}>
+    <Screen onRefresh={() => status.refetch()}>
       <AsOfBanner />
       <Section
         title="API"
@@ -61,6 +63,22 @@ export default function SettingsScreen() {
           onPress={() => setAsOf(parsed)}
         />
         <ActionButton title="Follow the present" disabled={!asOf} onPress={() => setAsOf(null)} />
+      </Section>
+      <Section
+        title="Notifications"
+        note={
+          checked ??
+          'Releases at held and watched companies notify at once; context-aware delivery comes later.'
+        }>
+        <ActionButton
+          title="Check for updates now"
+          disabled={!connection}
+          onPress={() =>
+            void runUpdateCheck()
+              .then((notified) => setChecked(`${notified.length} new since the last check.`))
+              .catch((error: Error) => setChecked(error.message))
+          }
+        />
       </Section>
       <QueryState query={status}>
         {(data) => (

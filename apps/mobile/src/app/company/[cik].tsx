@@ -17,7 +17,7 @@ export default function CompanyScreen() {
   const { cik } = useLocalSearchParams<{ cik: string }>();
   const company = useCompany(Number(cik));
   return (
-    <Screen refreshing={company.isRefetching} onRefresh={() => void company.refetch()}>
+    <Screen onRefresh={() => company.refetch()}>
       <AsOfBanner />
       <QueryState query={company}>{(data) => <CompanySections detail={data} />}</QueryState>
     </Screen>
