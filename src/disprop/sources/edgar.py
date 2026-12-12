@@ -1,9 +1,14 @@
-"""SEC EDGAR: the nightly bulk file of every filer's submissions history.
+"""SEC EDGAR: the nightly bulk file of every filer's submissions history, and EDGAR's own record.
 
 `acceptanceDateTime` in the submissions JSON is UTC: an earnings release accepted at 16:30:23
 Eastern on 2 November 2026 appears as 21:30:23Z, matching the filing index page.
+
+The bulk file is rebuilt every night and has been wrong for a night, so it is checked against
+EDGAR's own record: the quarterly full index of every filing EDGAR disseminated, and each filing's
+index page, which states its acceptance time in Eastern time.
 """
 
+import gzip
 import re
 import zipfile
 from collections.abc import Iterator, Mapping, Set
@@ -12,8 +17,10 @@ from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import orjson
+import polars as pl
 
 from disprop.http import RateLimit
 
@@ -24,6 +31,9 @@ SEC_RATE_LIMITS = {
 }
 BULK_SUBMISSIONS_URL = "https://www.sec.gov/Archives/edgar/daily-index/bulkdata/submissions.zip"
 BULK_COMPANYFACTS_URL = "https://www.sec.gov/Archives/edgar/daily-index/xbrl/companyfacts.zip"
+# A quarter's master index of EDGAR's dissemination feed, about 3 MB compressed.
+FULL_INDEX_URL = "https://www.sec.gov/Archives/edgar/full-index/{year}/QTR{quarter}/master.gz"
+EASTERN = ZoneInfo("America/New_York")
 # The current ticker of every share class of a registered fund, ETFs included.
 FUND_TICKERS_URL = "https://www.sec.gov/files/company_tickers_mf.json"
 
@@ -262,6 +272,35 @@ def cover_page_url(cik: int, accession: str) -> str:
 def filing_index_url(cik: int, accession: str) -> str:
     """The index page listing a filing's documents with their types."""
     return filing_folder_url(cik, accession) + f"{accession}-index.htm"
+
+
+# A full-index line: CIK, company name, form type, filing date and the submission's text file,
+# which is named after the accession number.
+_INDEX_ENTRY = r"^(?P<cik>\d+)\|.*\|edgar/data/\d+/(?P<accession>\d{10}-\d{2}-\d{6})\.txt$"
+
+
+def parse_full_index(archive: bytes) -> pl.DataFrame:
+    """The filings of one quarter's master index, once for each filer of a filing."""
+    text = gzip.decompress(archive).decode("latin-1")
+    return (
+        pl.DataFrame({"line": [text]})
+        .select(pl.col("line").str.split("\n").explode().str.extract_groups(_INDEX_ENTRY))
+        .unnest("line")
+        .drop_nulls()
+        .select(pl.col("cik").cast(pl.Int64), "accession")
+    )
+
+
+_ACCEPTED = re.compile(r'<div class="infoHead">Accepted</div>\s*<div class="info">([^<]+)</div>')
+
+
+def filing_accepted_at(html: str) -> datetime | None:
+    """The acceptance time a filing's index page states in Eastern time, as UTC."""
+    match = _ACCEPTED.search(html)
+    if match is None:
+        return None
+    local = datetime.strptime(match.group(1).strip(), "%Y-%m-%d %H:%M:%S")
+    return local.replace(tzinfo=EASTERN).astimezone(UTC)
 
 
 def parse_filing_index(html: str) -> list[dict[str, Any]]:

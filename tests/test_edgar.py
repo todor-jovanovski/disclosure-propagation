@@ -1,3 +1,4 @@
+import gzip
 import zipfile
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -254,3 +255,44 @@ def test_fund_tickers_pair_each_class_with_its_fund() -> None:
     assert edgar.parse_fund_tickers(content) == [
         {"cik": 36405, "series_id": "S000002277", "class_id": "C000005944", "symbol": "VOO"}
     ]
+
+
+def full_index(*lines: str) -> bytes:
+    header = (
+        "Description:           Master Index of EDGAR Dissemination Feed\n"
+        "Last Data Received:    December 10, 2026\n\n\n\n"
+        "CIK|Company Name|Form Type|Date Filed|Filename\n" + "-" * 80 + "\n"
+    )
+    return gzip.compress((header + "\n".join(lines) + "\n").encode("latin-1"))
+
+
+def test_the_full_index_lists_each_filing_once_for_each_of_its_filers() -> None:
+    archive = full_index(
+        "320193|Apple Inc.|8-K|2026-11-02|edgar/data/320193/0000320193-26-000020.txt",
+        "1000045|NICHOLAS FINANCIAL|10-Q|2021-08-12|edgar/data/1000045/0001564590-21-043733.txt",
+        "1047862|CON ED|10-K|2021-02-18|edgar/data/1047862/0001047862-21-000008.txt",
+        "23632|CON ED OF NY|10-K|2021-02-18|edgar/data/23632/0001047862-21-000008.txt",
+        "1|Caf\u00e9 SA|6-K|2021-02-18|edgar/data/1/0000000001-21-000001.txt",
+    )
+    index = edgar.parse_full_index(archive)
+    assert index.rows() == [
+        (320193, "0000320193-26-000020"),
+        (1000045, "0001564590-21-043733"),
+        (1047862, "0001047862-21-000008"),
+        (23632, "0001047862-21-000008"),
+        (1, "0000000001-21-000001"),
+    ]
+
+
+def test_an_index_page_states_the_acceptance_time_in_eastern_time() -> None:
+    page = """
+      <div class="formGrouping">
+         <div class="infoHead">Filing Date</div>
+         <div class="info">2020-01-28</div>
+         <div class="infoHead">Accepted</div>
+         <div class="info">2020-01-28 16:17:02</div>
+      </div>"""
+    assert edgar.filing_accepted_at(page) == datetime(2020, 1, 28, 21, 17, 2, tzinfo=UTC)
+    summer = page.replace("2020-01-28 16:17:02", "2022-08-24 16:21:09")
+    assert edgar.filing_accepted_at(summer) == datetime(2022, 8, 24, 20, 21, 9, tzinfo=UTC)
+    assert edgar.filing_accepted_at("<html></html>") is None

@@ -1,4 +1,10 @@
-"""Steps that turn SEC EDGAR into the filings, companies, cover-page and XBRL facts tables."""
+"""Steps that turn SEC EDGAR into the filings, companies, cover-page and XBRL facts tables.
+
+SEC's bulk submissions file lists every filer's filings, but it is rebuilt every night, and one
+night's build listed some 52,000 filings that EDGAR never disseminated, test submissions among
+them. A filing therefore counts only if EDGAR's full index, the quarterly record of its
+dissemination feed, lists it for the same filer.
+"""
 
 import logging
 from concurrent.futures import ThreadPoolExecutor
@@ -12,6 +18,7 @@ import polars as pl
 from disprop import checks
 from disprop.http import HttpError
 from disprop.pipeline import Context, Step, latest, latest_partition, today
+from disprop.raw import RawObject
 from disprop.sources import edgar
 from disprop.tables import Rows, rows_to_frame
 
@@ -25,7 +32,17 @@ SNAPSHOT_SCHEMA: dict[str, pl.DataType] = {
     "fetched_at": pl.Datetime("us", "UTC"),
 }
 
-# One row per filing of the forms in `edgar.FORMS` since 2015; `accepted_at` is its Knowledge time.
+# One row per quarter of a download of EDGAR's full index; each quarter's file is in the raw store.
+FULL_INDEX_SCHEMA: dict[str, pl.DataType] = {
+    "snapshot": pl.Date(),
+    "quarter": pl.String(),
+    "sha256": pl.String(),
+    "size": pl.Int64(),
+    "fetched_at": pl.Datetime("us", "UTC"),
+}
+
+# One row per filing of the forms in `edgar.FORMS` since 2015 that EDGAR's full index lists;
+# `accepted_at` is its Knowledge time.
 FILINGS_SCHEMA: dict[str, pl.DataType] = {
     "cik": pl.Int64(),
     "accession": pl.String(),
@@ -99,12 +116,16 @@ def _years(_: Context) -> list[str]:
     return [str(year) for year in range(edgar.FIRST_FILING_DATE.year, datetime.now(UTC).year + 1)]
 
 
-def _download(url: str, key: str, context: Context, partition: str) -> pl.DataFrame:
+def _store(context: Context, partition: str, url: str, key: str) -> RawObject:
     staging = context.raw.staging_path(f"{partition}-{key.replace('/', '-')}")
     sha256, size = context.http.download(url, staging)
-    stored = context.raw.put_file(
+    return context.raw.put_file(
         source="sec", key=key, url=url, file=staging, sha256=sha256, size=size
     )
+
+
+def _download(url: str, key: str, context: Context, partition: str) -> pl.DataFrame:
+    stored = _store(context, partition, url, key)
     row = {
         "snapshot": date.fromisoformat(partition),
         "sha256": stored.sha256,
@@ -112,6 +133,33 @@ def _download(url: str, key: str, context: Context, partition: str) -> pl.DataFr
         "fetched_at": stored.fetched_at,
     }
     return pl.DataFrame([row], schema=SNAPSHOT_SCHEMA)
+
+
+def index_quarters(day: date) -> list[tuple[int, int]]:
+    """The quarters from the first filing date's through the one a day falls in."""
+    first, last = edgar.FIRST_FILING_DATE, (day.year, (day.month - 1) // 3 + 1)
+    quarters = (
+        (year, quarter) for year in range(first.year, day.year + 1) for quarter in range(1, 5)
+    )
+    return [pair for pair in quarters if pair <= last]
+
+
+def _full_index(context: Context, partition: str) -> pl.DataFrame:
+    """Every quarter's full index as of today, since filings can join a past quarter late."""
+    rows = []
+    for year, quarter in index_quarters(date.fromisoformat(partition)):
+        url = edgar.FULL_INDEX_URL.format(year=year, quarter=quarter)
+        stored = _store(context, partition, url, f"full-index/{year}/QTR{quarter}/master.gz")
+        rows.append(
+            {
+                "snapshot": date.fromisoformat(partition),
+                "quarter": f"{year}q{quarter}",
+                "sha256": stored.sha256,
+                "size": stored.size,
+                "fetched_at": stored.fetched_at,
+            }
+        )
+    return pl.DataFrame(rows, schema=FULL_INDEX_SCHEMA)
 
 
 def _bulk_download(name: str, url: str, key: str) -> Step:
@@ -137,6 +185,15 @@ def _filers(context: Context) -> set[int]:
     return set(context.tables.read("filings").get_column("cik").unique().to_list())
 
 
+def disseminated(context: Context) -> pl.DataFrame:
+    """Each filer's filings that EDGAR disseminated, by the latest download of its full index."""
+    files = context.tables.read("sec_full_index", [latest_partition(context, "sec_full_index")])
+    return pl.concat(
+        edgar.parse_full_index(context.raw.read_bytes(sha256))
+        for sha256 in files.get_column("sha256")
+    ).unique()
+
+
 def _filings(context: Context, _: str) -> pl.DataFrame:
     rows = (
         row
@@ -147,11 +204,14 @@ def _filings(context: Context, _: str) -> pl.DataFrame:
     )
     # A filing can be listed both among a filer's recent filings and on its older-filings page;
     # identical copies are dropped, while conflicting ones still fail the uniqueness check.
-    return (
-        rows_to_frame(rows, FILINGS_SCHEMA)
-        .unique(maintain_order=True)
-        .sort("accepted_at", "cik", "accession")
-    )
+    listed = rows_to_frame(rows, FILINGS_SCHEMA).unique(maintain_order=True)
+    filings = listed.join(disseminated(context), on=["cik", "accession"], how="semi")
+    if filings.height < listed.height:
+        log.warning(
+            "%d filings in SEC's submissions file are not in EDGAR's full index; left out",
+            listed.height - filings.height,
+        )
+    return filings.sort("accepted_at", "cik", "accession")
 
 
 def _companies(context: Context, _: str) -> pl.DataFrame:
@@ -252,13 +312,23 @@ SEC_COMPANYFACTS = _bulk_download(
     "sec_companyfacts", edgar.BULK_COMPANYFACTS_URL, "xbrl/companyfacts.zip"
 )
 
+SEC_FULL_INDEX = Step(
+    name="sec_full_index",
+    version="1",
+    compute=_full_index,
+    partitions=today,
+    volatile=True,
+    checks=(checks.schema(FULL_INDEX_SCHEMA), checks.unique("quarter")),
+)
+
 FILINGS = Step(
     name="filings",
-    version="1",
+    # Bump when the rule for which filings count changes.
+    version="2",
     compute=_filings,
     partitions=_single,
-    inputs=("sec_submissions",),
-    reads=latest("sec_submissions"),
+    inputs=("sec_submissions", "sec_full_index"),
+    reads=latest("sec_submissions", "sec_full_index"),
     checks=(
         checks.schema(FILINGS_SCHEMA),
         checks.not_null("cik", "accession", "form", "filed", "accepted_at"),
@@ -307,4 +377,12 @@ XBRL_FACTS = Step(
     ),
 )
 
-STEPS = (SEC_SUBMISSIONS, SEC_COMPANYFACTS, FILINGS, COMPANIES, COVER_PAGES, XBRL_FACTS)
+STEPS = (
+    SEC_SUBMISSIONS,
+    SEC_COMPANYFACTS,
+    SEC_FULL_INDEX,
+    FILINGS,
+    COMPANIES,
+    COVER_PAGES,
+    XBRL_FACTS,
+)

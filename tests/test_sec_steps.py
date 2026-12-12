@@ -11,10 +11,21 @@ from disprop.pipeline import Context, Registry, Runner
 from disprop.raw import RawStore
 from disprop.steps import sec
 from disprop.tables import Tables
-from tests.test_edgar import ANNUAL, EARNINGS, columns
+from tests.test_edgar import ANNUAL, EARNINGS, columns, full_index
+
+APPLE = 320193
+SNAPSHOT = date(2026, 12, 5)
 
 
-def context_with_snapshot(tmp_path: Path, archive: Path) -> Context:
+def index_line(cik: int, filing: dict) -> str:
+    accession = filing["accessionNumber"]
+    return f"{cik}|Filer|{filing['form']}|{filing['filingDate']}|edgar/data/{cik}/{accession}.txt"
+
+
+def context_with_snapshot(
+    tmp_path: Path, archive: Path, disseminated: tuple[dict, ...] = (EARNINGS, ANNUAL)
+) -> Context:
+    """A store with one submissions snapshot and a full index listing Apple's `disseminated`."""
     context = Context(
         settings=Settings(data_dir=tmp_path, sec_user_agent=""),
         tables=Tables(tmp_path / "tables"),
@@ -26,7 +37,7 @@ def context_with_snapshot(tmp_path: Path, archive: Path) -> Context:
     snapshot = pl.DataFrame(
         [
             {
-                "snapshot": date(2026, 12, 5),
+                "snapshot": SNAPSHOT,
                 "sha256": stored.sha256,
                 "size": stored.size,
                 "fetched_at": stored.fetched_at,
@@ -35,7 +46,25 @@ def context_with_snapshot(tmp_path: Path, archive: Path) -> Context:
         schema=sec.SNAPSHOT_SCHEMA,
     )
     context.tables.write("sec_submissions", "2026-12-05", snapshot, fingerprint="test")
+    index = context.raw.put_bytes(
+        source="sec",
+        key="full-index/2026/QTR4/master.gz",
+        url="u",
+        content=full_index(*(index_line(APPLE, filing) for filing in disseminated)),
+    )
+    quarter = {"snapshot": SNAPSHOT, "quarter": "2026q4", "sha256": index.sha256}
+    full = pl.DataFrame(
+        [{**quarter, "size": index.size, "fetched_at": index.fetched_at}],
+        schema=sec.FULL_INDEX_SCHEMA,
+    )
+    context.tables.write("sec_full_index", "2026-12-05", full, fingerprint="test")
     return context
+
+
+def runner_for(context: Context) -> Runner:
+    return Runner(
+        Registry([sec.SEC_SUBMISSIONS, sec.SEC_FULL_INDEX, sec.FILINGS, sec.COMPANIES]), context
+    )
 
 
 def test_filings_listed_on_two_pages_appear_once(tmp_path: Path) -> None:
@@ -45,7 +74,7 @@ def test_filings_listed_on_two_pages_appear_once(tmp_path: Path) -> None:
         bundle.writestr("CIK0000320193.json", orjson.dumps(main))
         bundle.writestr("CIK0000320193-submissions-001.json", orjson.dumps(columns(ANNUAL)))
     context = context_with_snapshot(tmp_path, archive)
-    runner = Runner(Registry([sec.SEC_SUBMISSIONS, sec.FILINGS, sec.COMPANIES]), context)
+    runner = runner_for(context)
 
     runner.run("filings")
     runner.run("companies")
@@ -72,13 +101,43 @@ def test_a_filer_whose_company_data_lists_no_filings_is_known_from_its_first_fil
         bundle.writestr("CIK0000320193.json", orjson.dumps(main))
         bundle.writestr("CIK0000320193-submissions-001.json", orjson.dumps(columns(ANNUAL)))
     context = context_with_snapshot(tmp_path, archive)
-    runner = Runner(Registry([sec.SEC_SUBMISSIONS, sec.FILINGS, sec.COMPANIES]), context)
+    runner = runner_for(context)
 
     runner.run("filings")
     runner.run("companies")
 
     first_filed = context.tables.read("companies").get_column("first_filed").to_list()
     assert first_filed == [date.fromisoformat(ANNUAL["filingDate"])]
+
+
+def test_filings_that_edgar_never_disseminated_are_left_out_with_their_filers(
+    tmp_path: Path,
+) -> None:
+    archive = tmp_path / "submissions.zip"
+    test_filing = {**EARNINGS, "accessionNumber": "0000350001-17-905113"}
+    apple = {"name": "Apple Inc.", "filings": {"recent": columns(EARNINGS, ANNUAL), "files": []}}
+    tester = {"name": "Company Name", "filings": {"recent": columns(test_filing), "files": []}}
+    with zipfile.ZipFile(archive, "w") as bundle:
+        bundle.writestr("CIK0000320193.json", orjson.dumps(apple))
+        bundle.writestr("CIK0000350001.json", orjson.dumps(tester))
+    # The full index lists the earnings release, but neither the test filing nor the annual report.
+    context = context_with_snapshot(tmp_path, archive, disseminated=(EARNINGS,))
+    runner = runner_for(context)
+
+    runner.run("filings")
+    runner.run("companies")
+
+    filings = context.tables.read("filings")
+    assert filings.select("cik", "accession").rows() == [(APPLE, EARNINGS["accessionNumber"])]
+    assert context.tables.read("companies").get_column("cik").to_list() == [APPLE]
+
+
+def test_the_full_index_is_read_for_every_quarter_since_2015() -> None:
+    quarters = sec.index_quarters(date(2026, 12, 12))
+    assert quarters[:2] == [(2015, 1), (2015, 2)]
+    assert quarters[-1] == (2026, 4)
+    assert len(quarters) == 48
+    assert sec.index_quarters(date(2015, 3, 31)) == [(2015, 1)]
 
 
 def test_cover_pages_still_rendering_are_deferred_and_absent_ones_recorded(tmp_path: Path) -> None:

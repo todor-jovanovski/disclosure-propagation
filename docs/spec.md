@@ -89,7 +89,7 @@ All data is free ([ADR-0003](adr/0003-data-sources.md)).
 
 | Source | Content used | Coverage | Purpose |
 |---|---|---|---|
-| SEC EDGAR | 10-K, 20-F, 40-F, 8-K, 6-K and exhibits, including Exhibit 21; acceptance timestamps; company names with former names; Form 25 delisting notices; Form F-6 depositary registrations | Filings accepted from 2015; F-6 of any date | Events, Links, Shock cards, entity master, listing end dates, depositary ratios |
+| SEC EDGAR | 10-K, 20-F, 40-F, 8-K, 6-K and exhibits, including Exhibit 21; acceptance timestamps; company names with former names; Form 25 delisting notices; Form F-6 depositary registrations; the quarterly full index of disseminated filings | Filings accepted from 2015; F-6 of any date | Events, Links, Shock cards, entity master, listing end dates, depositary ratios, checks of the bulk submissions file |
 | SEC Financial Statement Data Sets | Each XBRL filing's SIC code as of its filing date, filer status and countries | Filings accepted from 2015 | Industry history, Universe exclusions |
 | SEC XBRL data | Quarterly revenue and EPS; cover-page shares outstanding, trading symbols and exchanges; concentration facts with named members | 2009 onward | Surprise measures, market capitalization, ticker history, H1 fundamentals, figure checks, an external check of Supply links |
 | Alpaca Basic (free) | Consolidated raw daily bars, including stocks later delisted, and corporate actions (splits, dividends, spin-offs, mergers, renames); SPY; the asset list with each security's name | 2016 onward; names current | Returns, Universe filters, market capitalization with XBRL shares, telling funds and notes from shares |
@@ -121,6 +121,7 @@ Context feeds never feed a model; headlines only remove Targets with their own n
 
 - Every fact carries a Valid time and a Knowledge time, and corrections are appended, never overwritten ([ADR-0016](adr/0016-data-storage.md)).
 - Every as-of query filters on Knowledge time, which enforces Prediction moments in data.
+- SEC's bulk submissions file is rebuilt every night and has been wrong for a night, so it is checked against EDGAR's own record before use: a filing counts only if EDGAR's quarterly full index of disseminated filings lists it for the same filer.
 
 ### 3.4 Identifiers
 
