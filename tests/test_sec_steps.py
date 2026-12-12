@@ -144,6 +144,28 @@ def test_filings_that_edgar_never_disseminated_are_left_out_with_their_filers(
     assert context.tables.read("companies").get_column("cik").to_list() == [APPLE]
 
 
+def test_filings_the_full_index_lists_but_the_file_drops_are_reported(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    archive = tmp_path / "submissions.zip"
+    apple = {"name": "Apple Inc.", "filings": {"recent": columns(ANNUAL), "files": []}}
+    with zipfile.ZipFile(archive, "w") as bundle:
+        bundle.writestr("CIK0000320193.json", orjson.dumps(apple))
+    # Filed after the snapshot's day, the second filing is too new to be in the file.
+    newer = {**EARNINGS, "accessionNumber": "0000320193-26-000031", "filingDate": "2026-12-05"}
+    context = context_with_snapshot(tmp_path, archive, disseminated=(EARNINGS, ANNUAL, newer))
+
+    runner_for(context).run("filings")
+
+    assert context.tables.read("filings").get_column("accession").to_list() == [
+        ANNUAL["accessionNumber"]
+    ]
+    assert (
+        "1 filings in EDGAR's full index are not in SEC's submissions file, such as "
+        "0000320193-26-000020"
+    ) in caplog.text
+
+
 def test_the_full_index_is_read_for_every_quarter_since_2015() -> None:
     quarters = sec.index_quarters(date(2026, 12, 12))
     assert quarters[:2] == [(2015, 1), (2015, 2)]

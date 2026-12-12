@@ -439,7 +439,8 @@ def _filers(context: Context) -> set[int]:
 
 
 def disseminated(context: Context) -> pl.DataFrame:
-    """Each filer's filings that EDGAR disseminated, by the latest download of its full index."""
+    """Each filer's filings that EDGAR disseminated, with their form and filing date, by the latest
+    download of its full index."""
     files = context.tables.read("sec_full_index", [latest_partition(context, "sec_full_index")])
     return pl.concat(
         edgar.parse_full_index(context.raw.read_bytes(sha256))
@@ -448,6 +449,7 @@ def disseminated(context: Context) -> pl.DataFrame:
 
 
 def _filings(context: Context, _: str) -> pl.DataFrame:
+    snapshot = date.fromisoformat(latest_partition(context, "sec_submissions"))
     rows = (
         row
         for cik, is_main, document in edgar.iter_submission_documents(
@@ -458,11 +460,25 @@ def _filings(context: Context, _: str) -> pl.DataFrame:
     # A filing can be listed both among a filer's recent filings and on its older-filings page;
     # identical copies are dropped, while conflicting ones still fail the uniqueness check.
     listed = rows_to_frame(rows, FILINGS_SCHEMA).unique(maintain_order=True)
-    filings = listed.join(disseminated(context), on=["cik", "accession"], how="semi")
+    index = disseminated(context)
+    filings = listed.join(index, on=["cik", "accession"], how="semi")
     if filings.height < listed.height:
         log.warning(
             "%d filings in SEC's submissions file are not in EDGAR's full index; left out",
             listed.height - filings.height,
+        )
+    # A build can also drop filings; they are reported rather than refused, since SEC may never
+    # list them again and a refusal would then hold back every later snapshot. The index can be
+    # newer than the file, which holds the filings dated before the day it was downloaded.
+    unlisted = index.filter(
+        pl.col("form").is_in(sorted(edgar.FORMS)),
+        pl.col("filed").is_between(edgar.FIRST_FILING_DATE, snapshot, closed="left"),
+    ).join(listed, on=["cik", "accession"], how="anti")
+    if not unlisted.is_empty():
+        log.warning(
+            "%d filings in EDGAR's full index are not in SEC's submissions file, such as %s",
+            unlisted.height,
+            ", ".join(unlisted.sort("accession").get_column("accession").head(3)),
         )
     return filings.sort("accepted_at", "cik", "accession")
 

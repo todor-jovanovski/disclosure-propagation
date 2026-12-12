@@ -370,7 +370,10 @@ def filing_index_url(cik: int, accession: str) -> str:
 
 # A full-index line: CIK, company name, form type, filing date and the submission's text file,
 # which is named after the accession number.
-_INDEX_ENTRY = r"^(?P<cik>\d+)\|.*\|edgar/data/\d+/(?P<accession>\d{10}-\d{2}-\d{6})\.txt$"
+_INDEX_ENTRY = (
+    r"^(?P<cik>\d+)\|.*\|(?P<form>[^|]*)\|(?P<filed>\d{4}-\d{2}-\d{2})"
+    r"\|edgar/data/\d+/(?P<accession>\d{10}-\d{2}-\d{6})\.txt$"
+)
 
 
 def parse_full_index(archive: bytes) -> pl.DataFrame:
@@ -381,7 +384,12 @@ def parse_full_index(archive: bytes) -> pl.DataFrame:
         .select(pl.col("line").str.split("\n").explode().str.extract_groups(_INDEX_ENTRY))
         .unnest("line")
         .drop_nulls()
-        .select(pl.col("cik").cast(pl.Int64), "accession")
+        .select(
+            pl.col("cik").cast(pl.Int64),
+            "accession",
+            "form",
+            pl.col("filed").str.to_date("%Y-%m-%d"),
+        )
     )
 
 
