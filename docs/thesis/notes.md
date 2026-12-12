@@ -446,6 +446,11 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   The build disables remote notifications, so a free Apple account can sign it; Expo push needs an Expo account, a Firebase project and, for iOS, the paid Apple Developer Program.
 - 2026-12-12: Building the app: Expo SDK 58's ExpoModulesJSI does not compile with Xcode 26 ("sending 'slot' risks causing data races", expo/expo#52754, open), so the workspace patches it with the fix proposed upstream (#54073); a local iOS build with new native modules takes 15 to 20 minutes on the M3, installing CocoaPods and compiling the native modules.
   The device token is long, so `disprop api pair` prints a link that opens the app's Connect screen, which asks before using it since a link can name any server.
+- 2026-12-12: The app's visual layer, drawn only from what is already published.
+  A Baseline range is a gauge centred on no change, the 80% range strong over the 95% one, with every gauge on a screen to one scale so holdings compare at a glance; on a price chart the ranges fan out from the latest close over the next one and five sessions, so they read against the path of the past year.
+  Charts show closes adjusted by chaining total returns back from the latest close, so NVIDIA's 4-for-1 split of July 2021 leaves no cliff, and a portfolio's chart values today's holdings at past closes.
+  Charts carry no Event markers and Event detail has no chart, so no screen pairs an Event with the returns after it before the Pre-registration; Event detail instead lays the Event out as a timeline, which shows Microsoft's January 2024 cybersecurity incident with Day 0 on its Event date, two days before its 8-K.
+  The return-correlation partners are a graph of dashed lines, closer for a higher correlation, apart from the solid Links that the one-hop graph will draw; Skia (ADR-0020) draws the lines and paths, while marks, labels and touch targets stay ordinary views that screen readers and taps reach as everywhere else.
 - 2026-12-14: Code availability: the repository is public on GitHub under the MIT license, and the data is not, since Alpaca's personal-use terms forbid sharing its prices or tables derived from them (ADR-0018).
   Reproducing the results takes one's own Alpaca account, a declared SEC User-Agent and a server for gpt-oss-20b; SEC's filings are public.
   A fresh clone with no data and no `.env` passes every check, which the CI on GitHub Actions repeats on each push.
@@ -461,6 +466,7 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
 - Coverage of the ticker map for delisted firms by year.
 - Calibration per Calibration group over time, through 2020 and 2022.
 - Delivery decisions on a timeline during the field study.
+- The app's company screen: the price with its Baseline range fan, and the moves-with graph beside the one-hop graph of Links once they exist.
 
 ## Numbers to report
 
