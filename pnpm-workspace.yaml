@@ -12,6 +12,11 @@ overrides:
   '@react-native/metro-config': 0.88.2
   react-dom: 19.3.0
 
+# The fix proposed for expo/expo#52754 (pull request #54073): Xcode 26 rejects ExpoModulesJSI's
+# `withEncodedValue` with "sending 'slot' risks causing data races". Drop it once Expo ships one.
+patchedDependencies:
+  expo-modules-jsi@58.0.24: patches/expo-modules-jsi@58.0.24.patch
+
 peerDependencyRules:
   allowedVersions:
     # openapi-typescript declares TypeScript 5 but generates the client with Expo's TypeScript 6.
