@@ -25,8 +25,8 @@ uv run pytest                           # tests, including the leakage checks
 ```
 
 Downloaded and derived data goes to `data/` (git-ignored); each step's output is one Parquet file per partition under `data/tables/`.
-SEC's bulk files are daily snapshots, so `--upstream` on a new day downloads them again (about 3 GB, with EDGAR's full index of every quarter since 2015, against which filings are checked) and recomputes the tables built on them, while each filing's partitions stay current unless what they read as known at their acceptance changed; to rebuild only some steps on the current snapshot, run those steps in dependency order without `--upstream`.
-A submissions file whose acceptance times SEC's Financial Statement Data Sets contradict is not kept, and the run stops there, while every step goes on reading the last snapshot kept until a later day's file passes.
+SEC's bulk files are daily snapshots, so `--upstream` on a new day downloads them again (about 3 GB, with EDGAR's full index of every quarter since 2015 and the current month of its XBRL feed, against which they are checked; the feed's earlier months, 4.4 GB, are downloaded once) and recomputes the tables built on them, while each filing's partitions stay current unless what they read as known at their acceptance changed; to rebuild only some steps on the current snapshot, run those steps in dependency order without `--upstream`.
+A submissions file that EDGAR's index pages contradict where it differs from the XBRL feed or from the last snapshot kept is not kept, and the run stops there, while every step goes on reading the last snapshot kept until a later day's file passes.
 Document steps cover the filings that `DISPROP_CORPUS` selects (`development` by default), and the extraction steps need the Research model server set in `.env` (`DISPROP_LLM_*`).
 
 ## Repository layout

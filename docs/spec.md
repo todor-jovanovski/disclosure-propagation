@@ -89,8 +89,8 @@ All data is free ([ADR-0003](adr/0003-data-sources.md)).
 
 | Source | Content used | Coverage | Purpose |
 |---|---|---|---|
-| SEC EDGAR | 10-K, 20-F, 40-F, 8-K, 6-K and exhibits, including Exhibit 21; acceptance timestamps; company names with former names; Form 25 delisting notices; Form F-6 depositary registrations; the quarterly full index of disseminated filings | Filings accepted from 2015; F-6 of any date | Events, Links, Shock cards, entity master, listing end dates, depositary ratios, checks of the bulk submissions file |
-| SEC Financial Statement Data Sets | Each XBRL filing's SIC code as of its filing date, filer status, countries and acceptance time | Filings accepted from 2015 | Industry history, Universe exclusions, a check of acceptance times |
+| SEC EDGAR | 10-K, 20-F, 40-F, 8-K, 6-K and exhibits, including Exhibit 21; acceptance timestamps; company names with former names; Form 25 delisting notices; Form F-6 depositary registrations; the quarterly full index of disseminated filings; the monthly archive of the XBRL feed; filing index pages | Filings accepted from 2015; F-6 of any date | Events, Links, Shock cards, entity master, listing end dates, depositary ratios, checks of the bulk submissions file |
+| SEC Financial Statement Data Sets | Each XBRL filing's SIC code as of its filing date, filer status, countries and acceptance time | Filings accepted from 2015 | Industry history, Universe exclusions |
 | SEC XBRL data | Quarterly revenue and EPS; cover-page shares outstanding, trading symbols and exchanges; concentration facts with named members | 2009 onward | Surprise measures, market capitalization, ticker history, H1 fundamentals, figure checks, an external check of Supply links |
 | Alpaca Basic (free) | Consolidated raw daily bars, including stocks later delisted, and corporate actions (splits, dividends, spin-offs, mergers, renames); SPY; the asset list with each security's name | 2016 onward; names current | Returns, Universe filters, market capitalization with XBRL shares, telling funds and notes from shares |
 | Kenneth French data library | Daily Fama-French five factors and momentum | Full period | Drift abnormal returns |
@@ -122,8 +122,11 @@ Context feeds never feed a model; headlines only remove Targets with their own n
 - Every fact carries a Valid time and a Knowledge time, and corrections are appended, never overwritten ([ADR-0016](adr/0016-data-storage.md)).
 - Every as-of query filters on Knowledge time, which enforces Prediction moments in data.
 - SEC's bulk submissions file is rebuilt every night and has been wrong for a night, so it is checked against EDGAR's own record before use: a filing counts only if EDGAR's quarterly full index of disseminated filings lists it for the same filer.
-  A file whose acceptance times differ by more than a minute from those of the Financial Statement Data Sets, which SEC publishes once per quarter, is not kept as a snapshot, so every step goes on reading the last one kept.
-  The Data Sets cover only XBRL filings, so each corpus filing's index page, fetched with its documents, must also state the acceptance time the filings table holds, or the filing stops there.
+  Two references point at suspect filings: the monthly archive of EDGAR's XBRL feed, which states each XBRL filing's acceptance time to the second, and the last snapshot kept, since what EDGAR records of a filing when it accepts it (form, filing date, acceptance time, period of report and items) does not change.
+  Each suspect's index page settles it, because either reference can be wrong itself: a file that a page contradicts is not kept as a snapshot, so every step goes on reading the last one kept, while pages that agree, as when SEC has corrected a filing, keep it.
+  Only filings the project uses are checked, and filings the full index lists but the file drops are reported rather than refused, so that a lasting fault SEC never repairs cannot hold back every later snapshot; a faulty file is refused, never repaired.
+  A filing without XBRL whose time is wrong when the file first lists it passes, so each corpus filing's index page, fetched with its documents, must also state the acceptance time the filings table holds, or the filing stops there.
+  The live system (section 15) takes each new filing's acceptance time from its index page, never from the bulk file.
 
 ### 3.4 Identifiers
 
@@ -502,6 +505,7 @@ The architecture keeps every deferred item addable without restructuring:
 ## 15. Live system
 
 - New filings are detected by polling EDGAR's Latest Filings feed every 30 to 60 seconds within SEC fair-access limits ([ADR-0019](adr/0019-live-pipeline.md)).
+  Each one's acceptance time, its Knowledge time, comes from its index page, never from SEC's nightly bulk submissions file, which has given wrong times and phantom filings (3.3).
 - The same pipeline steps process them, with the Research models on the in-house GPU machine; filings accepted while it is unavailable wait until it returns.
 - Release-moment outputs target 15 minutes from acceptance at the 95th percentile.
 - End-of-day prices come from Alpaca after the close, and intraday prices shown in the app are delayed by 15 minutes.
