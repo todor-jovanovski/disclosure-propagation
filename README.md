@@ -56,7 +56,9 @@ uv run disprop gold evaluate --split development           # measure the Researc
 
 ```sh
 pnpm install                 # the TypeScript workspace: apps/mobile and packages/shared
+uv run disprop api publish   # the serving database the API reads, from the pipeline's tables
 uv run disprop api serve     # the API; needs DISPROP_API_TOKEN in .env
+uv run disprop api pair --address http://<address>:8000  # the link that connects the app
 pnpm --filter @disprop/mobile ios      # or android: a local development build
 pnpm generate                # regenerate the client after changing the API
 pnpm check                   # types, lint, formatting, tests, generated files current
