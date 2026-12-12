@@ -19,6 +19,7 @@ from typing import Any
 import polars as pl
 
 from disprop import checks
+from disprop.documents import decode
 from disprop.http import HttpError
 from disprop.pipeline import Context, Step, latest, latest_partition, today
 from disprop.raw import RawObject
@@ -312,6 +313,29 @@ def fetch_cover_page(context: Context, cik: int, accession: str) -> bytes | None
     """
     key, url = f"{accession}/R1.htm", edgar.cover_page_url(cik, accession)
     return context.fetch(source="sec", key=key, url=url, retries=2)
+
+
+def fetch_filing_index(context: Context, cik: int, accession: str, accepted_at: datetime) -> bytes:
+    """A filing's index page, which must state the acceptance time the filings table holds.
+
+    The page is EDGAR's own record of the filing, so a different time means the bulk file was
+    wrong on the day the filings table was built, and the filing stops here instead of being timed
+    wrong; the Financial Statement Data Sets check only XBRL filings, not 8-Ks and 6-Ks.
+    """
+    index = context.fetch(
+        source="sec",
+        key=f"{accession}/{accession}-index.htm",
+        url=edgar.filing_index_url(cik, accession),
+    )
+    if index is None:
+        raise RuntimeError(f"{accession} has no index page")
+    stated = edgar.filing_accepted_at(decode(index))
+    if stated != accepted_at:
+        raise RuntimeError(
+            f"{accession}: its index page states acceptance at {stated}, the filings table at "
+            f"{accepted_at}"
+        )
+    return index
 
 
 def year_reports(year: str) -> Rows:

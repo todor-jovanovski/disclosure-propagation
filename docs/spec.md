@@ -123,6 +123,7 @@ Context feeds never feed a model; headlines only remove Targets with their own n
 - Every as-of query filters on Knowledge time, which enforces Prediction moments in data.
 - SEC's bulk submissions file is rebuilt every night and has been wrong for a night, so it is checked against EDGAR's own record before use: a filing counts only if EDGAR's quarterly full index of disseminated filings lists it for the same filer.
   A file whose acceptance times differ by more than a minute from those of the Financial Statement Data Sets, which SEC publishes once per quarter, is not kept as a snapshot, so every step goes on reading the last one kept.
+  The Data Sets cover only XBRL filings, so each corpus filing's index page, fetched with its documents, must also state the acceptance time the filings table holds, or the filing stops there.
 
 ### 3.4 Identifiers
 

@@ -27,6 +27,7 @@ from disprop.documents import Block, decode, document_blocks
 from disprop.pipeline import Context, Step
 from disprop.sources import edgar
 from disprop.steps.annual_reports import TEXT_EXTENSIONS, universe_reads
+from disprop.steps.sec import fetch_filing_index
 from disprop.tables import Rows
 
 log = logging.getLogger(__name__)
@@ -245,11 +246,7 @@ def _documents(context: Context, accession: str) -> pl.DataFrame:
     filing = disclosures.filter(pl.col("accession") == accession).row(0, named=True)
     cik, form = filing["cik"], filing["form"]
     index_name = f"{accession}-index.htm"
-    index = context.fetch(
-        source="sec", key=f"{accession}/{index_name}", url=edgar.filing_index_url(cik, accession)
-    )
-    if index is None:
-        raise RuntimeError(f"{accession} has no index page")
+    index = fetch_filing_index(context, cik, accession, filing["accepted_at"])
     rows: list[dict[str, Any]] = [
         {
             "cik": cik,

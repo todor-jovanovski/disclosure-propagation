@@ -35,6 +35,7 @@ from disprop.pipeline import Context, Read, Step
 from disprop.sectioning import split_items, whole
 from disprop.sources import edgar
 from disprop.steps.aliases import aliases_as_of
+from disprop.steps.sec import fetch_filing_index
 from disprop.tables import Rows
 
 log = logging.getLogger(__name__)
@@ -235,11 +236,7 @@ def _documents(context: Context, accession: str) -> pl.DataFrame:
     report = _report(context, accession)
     cik, form = report["cik"], report["form"]
     index_name = f"{accession}-index.htm"
-    index = context.fetch(
-        source="sec", key=f"{accession}/{index_name}", url=edgar.filing_index_url(cik, accession)
-    )
-    if index is None:
-        raise RuntimeError(f"{accession} has no index page")
+    index = fetch_filing_index(context, cik, accession, report["accepted_at"])
     rows = [
         {
             "cik": cik,

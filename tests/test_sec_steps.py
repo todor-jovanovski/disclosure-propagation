@@ -13,7 +13,7 @@ from disprop.pipeline import Context, Registry, RunFailedError, Runner
 from disprop.raw import RawStore
 from disprop.steps import industries, sec
 from disprop.tables import Tables
-from tests.test_edgar import ANNUAL, EARNINGS, columns, full_index
+from tests.test_edgar import ANNUAL, EARNINGS, INDEX_PAGE, columns, full_index
 
 APPLE = 320193
 SNAPSHOT = date(2026, 12, 5)
@@ -250,3 +250,26 @@ def test_cover_pages_still_rendering_are_deferred_and_absent_ones_recorded(tmp_p
     assert fetch_cover_page(context, 1, "0000000001-16-000001") is None
     assert context.raw.is_missing("sec", "0000000001-16-000001/R1.htm")
     assert len(requests) == 4
+
+
+def test_a_filing_whose_index_page_states_another_acceptance_time_stops(tmp_path: Path) -> None:
+    context = Context(
+        settings=Settings(data_dir=tmp_path, sec_user_agent=""),
+        tables=Tables(tmp_path / "tables"),
+        raw=RawStore(tmp_path / "raw"),
+    )
+    accession = "0000002488-20-000006"
+    key = f"{accession}/{accession}-index.htm"
+    context.raw.put_bytes(source="sec", key=key, url="u", content=INDEX_PAGE.encode())
+    accepted = datetime(2020, 1, 28, 21, 17, 2, tzinfo=UTC)
+
+    assert sec.fetch_filing_index(context, 2488, accession, accepted) == INDEX_PAGE.encode()
+    # Eastern time given as UTC, as SEC's file of 11 December 2026 gave some filers' times.
+    with pytest.raises(RuntimeError, match="states acceptance at 2020-01-28 21:17:02"):
+        sec.fetch_filing_index(context, 2488, accession, accepted - timedelta(hours=5))
+    missing = "0000002488-20-000007"
+    context.raw.record_missing(
+        source="sec", key=f"{missing}/{missing}-index.htm", url="u", status=404
+    )
+    with pytest.raises(RuntimeError, match="has no index page"):
+        sec.fetch_filing_index(context, 2488, missing, accepted)

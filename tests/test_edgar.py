@@ -284,14 +284,18 @@ def test_the_full_index_lists_each_filing_once_for_each_of_its_filers() -> None:
     ]
 
 
-def test_an_index_page_states_the_acceptance_time_in_eastern_time() -> None:
-    page = """
+# The filing-date block of AMD's index page for its earnings release of 28 January 2020.
+INDEX_PAGE = """
       <div class="formGrouping">
          <div class="infoHead">Filing Date</div>
          <div class="info">2020-01-28</div>
          <div class="infoHead">Accepted</div>
          <div class="info">2020-01-28 16:17:02</div>
       </div>"""
+
+
+def test_an_index_page_states_the_acceptance_time_in_eastern_time() -> None:
+    page = INDEX_PAGE
     assert edgar.filing_accepted_at(page) == datetime(2020, 1, 28, 21, 17, 2, tzinfo=UTC)
     summer = page.replace("2020-01-28 16:17:02", "2022-08-24 16:21:09")
     assert edgar.filing_accepted_at(summer) == datetime(2022, 8, 24, 20, 21, 9, tzinfo=UTC)
