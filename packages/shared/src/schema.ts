@@ -186,7 +186,7 @@ export interface components {
              * @enum {string}
              */
             relation: "holding" | "watchlist" | "moves_with";
-            via?: components["schemas"]["Company"] | null;
+            via: components["schemas"]["Company"] | null;
         };
         /** Company */
         Company: {
@@ -383,7 +383,7 @@ export interface components {
             /** Upper */
             upper: number;
             /** Expected */
-            expected?: number | null;
+            expected: number | null;
         };
         /** Serving */
         Serving: {

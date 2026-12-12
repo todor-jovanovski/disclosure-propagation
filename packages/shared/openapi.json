@@ -653,7 +653,8 @@
         "type": "object",
         "required": [
           "event",
-          "relation"
+          "relation",
+          "via"
         ],
         "title": "CalendarEntry"
       },
@@ -1216,7 +1217,8 @@
           "horizon_days",
           "coverage",
           "lower",
-          "upper"
+          "upper",
+          "expected"
         ],
         "title": "Range",
         "description": "A two-sided range for the return over the coming trading days."

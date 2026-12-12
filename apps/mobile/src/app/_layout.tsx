@@ -1,11 +1,24 @@
+import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import { useColorScheme } from 'react-native';
+
+import { persistOptions, queryClient } from '@/api/query-client';
+import { SettingsProvider } from '@/settings/settings';
 
 export default function RootLayout() {
   const scheme = useColorScheme();
   return (
-    <ThemeProvider value={scheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <Stack />
-    </ThemeProvider>
+    <SettingsProvider>
+      <PersistQueryClientProvider client={queryClient} persistOptions={persistOptions}>
+        <ThemeProvider value={scheme === 'dark' ? DarkTheme : DefaultTheme}>
+          <Stack>
+            <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+            <Stack.Screen name="company/[cik]" options={{ title: '' }} />
+            <Stack.Screen name="event/[id]" options={{ title: 'Event' }} />
+            <Stack.Screen name="holdings" options={{ title: 'Holdings', presentation: 'modal' }} />
+          </Stack>
+        </ThemeProvider>
+      </PersistQueryClientProvider>
+    </SettingsProvider>
   );
 }

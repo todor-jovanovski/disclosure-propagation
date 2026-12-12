@@ -39,7 +39,8 @@ An individual investor holding US stocks cannot see how disclosures by other com
 - [x] Publishing the serving database (`uv run disprop api publish`), with its Run manifest
 - [x] API endpoints for holdings, companies, Events, the portfolio, the calendar and updates, answering as of a moment, with leakage tests
 - [ ] Links, Shock cards and Exposure in the API, once the model tables are published
-- [ ] App shell, navigation and the generated client
-- [ ] Screens
-- [ ] Notifications and the offline cache
+- [x] App shell: tabs and stacks (Expo Router), the generated client, the connection with its device token in the secure store, the "as of" replay setting, and the offline cache (TanStack Query persisted to SQLite)
+- [x] Screens: Portfolio, holdings entry, This week, Stock detail, Event detail and Settings
+- [ ] Exposure and Track record screens, once Links and forecasts exist
+- [ ] Notifications
 - [ ] Demo data and script

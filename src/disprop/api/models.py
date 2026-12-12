@@ -6,7 +6,7 @@ Names follow the glossary in CONTEXT.md. Returns are fractions (0.012 is 1.2%).
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 EventClass = Literal["earnings", "material"]
 Membership = Literal["holding", "watchlist"]
@@ -14,14 +14,19 @@ Membership = Literal["holding", "watchlist"]
 Relation = Literal["holding", "watchlist", "moves_with"]
 
 
-class Company(BaseModel):
+class ApiModel(BaseModel):
+    # Responses always carry every field, so the generated client types none as optional.
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
+
+class Company(ApiModel):
     cik: int
     # As of the response's moment: tickers and names change.
     symbol: str | None
     name: str | None
 
 
-class Range(BaseModel):
+class Range(ApiModel):
     """A two-sided range for the return over the coming trading days."""
 
     # Baseline ranges until the Predictive track is frozen, Impact ranges after (spec 16.3).
@@ -34,12 +39,12 @@ class Range(BaseModel):
     expected: float | None = None
 
 
-class Price(BaseModel):
+class Price(ApiModel):
     session: date
     close: float
 
 
-class UpcomingEvent(BaseModel):
+class UpcomingEvent(ApiModel):
     """A Source's next Earnings Event."""
 
     company: Company
@@ -49,14 +54,14 @@ class UpcomingEvent(BaseModel):
     estimated: bool
 
 
-class Disclosure(BaseModel):
+class Disclosure(ApiModel):
     accession: str
     accepted_at: datetime
     items: list[str]
     url: str
 
 
-class Event(BaseModel):
+class Event(ApiModel):
     event_id: str
     company: Company
     event_class: EventClass
@@ -70,7 +75,7 @@ class Event(BaseModel):
     disclosures: list[Disclosure]
 
 
-class Partner(BaseModel):
+class Partner(ApiModel):
     """A firm whose returns move with another's: the return-correlation baseline network, which
     says nothing about how a disclosure spreads."""
 
@@ -80,19 +85,19 @@ class Partner(BaseModel):
     measured_on: date
 
 
-class Position(BaseModel):
+class Position(ApiModel):
     cik: int
     shares: float = Field(gt=0)
 
 
-class Holdings(BaseModel):
+class Holdings(ApiModel):
     """The user's holdings with share counts and the watched companies."""
 
     holdings: list[Position]
     watchlist: list[int]
 
 
-class PortfolioEntry(BaseModel):
+class PortfolioEntry(ApiModel):
     company: Company
     relation: Membership
     shares: float | None
@@ -105,7 +110,7 @@ class PortfolioEntry(BaseModel):
     next_event: UpcomingEvent | None
 
 
-class Portfolio(BaseModel):
+class Portfolio(ApiModel):
     as_of: datetime
     # The latest session closed at the moment, whose prices the values use.
     session: date | None
@@ -115,14 +120,14 @@ class Portfolio(BaseModel):
     range_note: str | None
 
 
-class CalendarEntry(BaseModel):
+class CalendarEntry(ApiModel):
     event: UpcomingEvent
     relation: Relation
     # For "moves_with", the holding or watched company it moves with.
     via: Company | None = None
 
 
-class Calendar(BaseModel):
+class Calendar(ApiModel):
     as_of: datetime
     sessions: list[date]
     entries: list[CalendarEntry]
@@ -131,7 +136,7 @@ class Calendar(BaseModel):
     range_note: str | None
 
 
-class CompanyDetail(BaseModel):
+class CompanyDetail(ApiModel):
     as_of: datetime
     company: Company
     industry: str | None
@@ -143,13 +148,13 @@ class CompanyDetail(BaseModel):
     moves_with: list[Partner]
 
 
-class EventDetail(BaseModel):
+class EventDetail(ApiModel):
     as_of: datetime
     event: Event
     moves_with: list[Partner]
 
 
-class Update(BaseModel):
+class Update(ApiModel):
     """Something new for the user: for now a Release at a held or watched company."""
 
     update_id: str
@@ -159,18 +164,18 @@ class Update(BaseModel):
     event: Event
 
 
-class Updates(BaseModel):
+class Updates(ApiModel):
     as_of: datetime
     updates: list[Update]
 
 
-class Serving(BaseModel):
+class Serving(ApiModel):
     published_at: datetime
     code_commit: str | None
     code_dirty: bool
 
 
-class Status(BaseModel):
+class Status(ApiModel):
     api_version: str
     serving: Serving
     # The latest session with prices and the latest filing acceptance in the published data.
