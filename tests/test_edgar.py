@@ -4,6 +4,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 import orjson
+import pytest
 
 from disprop.sources import edgar
 
@@ -282,6 +283,39 @@ def test_the_full_index_lists_each_filing_once_for_each_of_its_filers() -> None:
         (23632, "0001047862-21-000008"),
         (1, "0000000001-21-000001"),
     ]
+
+
+def feed_item(accession: str, accepted: str) -> str:
+    return (
+        "<item><title>Filer</title><edgar:xbrlFiling>"
+        "<edgar:formType>8-K</edgar:formType>"
+        f"<edgar:accessionNumber>{accession}</edgar:accessionNumber>"
+        "<edgar:fileNumber>001-36743</edgar:fileNumber>"
+        f"<edgar:acceptanceDatetime>{accepted}</edgar:acceptanceDatetime>"
+        "</edgar:xbrlFiling></item>"
+    )
+
+
+def xbrl_feed(*items: str) -> bytes:
+    return ("<rss><channel>" + "".join(items) + "</channel></rss>").encode("cp1252")
+
+
+def test_the_xbrl_feed_states_acceptance_times_in_eastern_time() -> None:
+    feed = xbrl_feed(
+        feed_item("0000320193-26-000020", "20261102163023"),
+        feed_item("0000320193-26-000015", "20260730163005"),
+    )
+    assert edgar.parse_xbrl_feed(feed).rows() == [
+        ("0000320193-26-000020", datetime(2026, 11, 2, 21, 30, 23, tzinfo=UTC)),
+        ("0000320193-26-000015", datetime(2026, 7, 30, 20, 30, 5, tzinfo=UTC)),
+    ]
+
+
+def test_an_xbrl_feed_item_without_an_acceptance_time_fails_the_parse() -> None:
+    broken = feed_item("0000320193-26-000015", "").replace("<edgar:acceptanceDatetime>", "")
+    feed = xbrl_feed(broken, feed_item("0000320193-26-000020", "20261102163023"))
+    with pytest.raises(ValueError, match="2 items in the XBRL feed, 1 with both fields"):
+        edgar.parse_xbrl_feed(feed)
 
 
 # The filing-date block of AMD's index page for its earnings release of 28 January 2020.

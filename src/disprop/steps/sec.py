@@ -45,6 +45,16 @@ FULL_INDEX_SCHEMA: dict[str, pl.DataType] = {
     "fetched_at": pl.Datetime("us", "UTC"),
 }
 
+# One row per month of a download of EDGAR's monthly XBRL feed archive; each month's file is in the
+# raw store.
+XBRL_FEED_SCHEMA: dict[str, pl.DataType] = {
+    "snapshot": pl.Date(),
+    "month": pl.String(),
+    "sha256": pl.String(),
+    "size": pl.Int64(),
+    "fetched_at": pl.Datetime("us", "UTC"),
+}
+
 # One row per filing of the forms in `edgar.FORMS` since 2015 that EDGAR's full index lists;
 # `accepted_at` is its Knowledge time.
 FILINGS_SCHEMA: dict[str, pl.DataType] = {
@@ -226,6 +236,56 @@ def _full_index(context: Context, partition: str) -> pl.DataFrame:
             }
         )
     return pl.DataFrame(rows, schema=FULL_INDEX_SCHEMA)
+
+
+def feed_months(day: date) -> list[str]:
+    """The months from the first filing date's through the one a day falls in."""
+    first = edgar.FIRST_FILING_DATE
+    return [
+        f"{year}-{month:02d}"
+        for year in range(first.year, day.year + 1)
+        for month in range(1, 13)
+        if (first.year, first.month) <= (year, month) <= (day.year, day.month)
+    ]
+
+
+def is_final(month: str, fetched_at: datetime) -> bool:
+    """Whether a copy of a month's XBRL feed was fetched after SEC's last build of the month.
+
+    SEC rebuilds the current month's file every night, the last time in the night the month ends,
+    about 03:15 UTC on the first of the next month, so a copy fetched from the second on is final.
+    """
+    year, number = (int(part) for part in month.split("-"))
+    following = date(year + number // 12, number % 12 + 1, 1)
+    return fetched_at.date() > following
+
+
+def _xbrl_feed(context: Context, partition: str) -> pl.DataFrame:
+    """Every month's XBRL feed as of today, downloading the months not final in the raw store."""
+    months = feed_months(date.fromisoformat(partition))
+    rows = []
+    for month in months:
+        key = f"monthly/xbrlrss-{month}.xml"
+        stored = context.raw.latest("sec", key)
+        if stored is None or not is_final(month, stored.fetched_at):
+            try:
+                stored = _store(context, partition, edgar.XBRL_FEED_URL.format(month=month), key)
+            except HttpError as error:
+                # A month's file appears with its first nightly build; until then SEC answers 403.
+                if month != months[-1] or error.status not in (403, 404):
+                    raise
+                log.info("SEC has not published the XBRL feed of %s yet", month)
+                continue
+        rows.append(
+            {
+                "snapshot": date.fromisoformat(partition),
+                "month": month,
+                "sha256": stored.sha256,
+                "size": stored.size,
+                "fetched_at": stored.fetched_at,
+            }
+        )
+    return pl.DataFrame(rows, schema=XBRL_FEED_SCHEMA)
 
 
 def _bulk_download(
@@ -417,6 +477,15 @@ SEC_FULL_INDEX = Step(
     checks=(checks.schema(FULL_INDEX_SCHEMA), checks.unique("quarter")),
 )
 
+SEC_XBRL_FEED = Step(
+    name="sec_xbrl_feed",
+    version="1",
+    compute=_xbrl_feed,
+    partitions=today,
+    volatile=True,
+    checks=(checks.schema(XBRL_FEED_SCHEMA), checks.unique("month")),
+)
+
 FILINGS = Step(
     name="filings",
     # Bump when the rule for which filings count changes.
@@ -477,6 +546,7 @@ STEPS = (
     SEC_SUBMISSIONS,
     SEC_COMPANYFACTS,
     SEC_FULL_INDEX,
+    SEC_XBRL_FEED,
     FILINGS,
     COMPANIES,
     COVER_PAGES,

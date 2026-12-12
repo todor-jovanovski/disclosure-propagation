@@ -33,6 +33,8 @@ BULK_SUBMISSIONS_URL = "https://www.sec.gov/Archives/edgar/daily-index/bulkdata/
 BULK_COMPANYFACTS_URL = "https://www.sec.gov/Archives/edgar/daily-index/xbrl/companyfacts.zip"
 # A quarter's master index of EDGAR's dissemination feed, about 3 MB compressed.
 FULL_INDEX_URL = "https://www.sec.gov/Archives/edgar/full-index/{year}/QTR{quarter}/master.gz"
+# A month of EDGAR's XBRL feed: every filing with XBRL accepted in it, 5-80 MB of RSS.
+XBRL_FEED_URL = "https://www.sec.gov/Archives/edgar/monthly/xbrlrss-{month}.xml"
 EASTERN = ZoneInfo("America/New_York")
 # The current ticker of every share class of a registered fund, ETFs included.
 FUND_TICKERS_URL = "https://www.sec.gov/files/company_tickers_mf.json"
@@ -288,6 +290,39 @@ def parse_full_index(archive: bytes) -> pl.DataFrame:
         .unnest("line")
         .drop_nulls()
         .select(pl.col("cik").cast(pl.Int64), "accession")
+    )
+
+
+# Within an item of the XBRL feed, the accession number precedes the acceptance time.
+_FEED_ITEM = re.compile(
+    rb"<edgar:accessionNumber>([^<]+)</edgar:accessionNumber>.*?"
+    rb"<edgar:acceptanceDatetime>(\d{14})</edgar:acceptanceDatetime>",
+    re.DOTALL,
+)
+
+
+def parse_xbrl_feed(content: bytes) -> pl.DataFrame:
+    """The accession number and acceptance time of every filing in a month of the XBRL feed.
+
+    The feed states acceptance times in Eastern time, to the second. Every item must yield one
+    pair, so an item without either field fails instead of pairing with its neighbour's.
+    """
+    pairs = _FEED_ITEM.findall(content)
+    items = content.count(b"<item>")
+    if len(pairs) != items:
+        raise ValueError(f"{items} items in the XBRL feed, {len(pairs)} with both fields")
+    return pl.DataFrame(
+        {
+            "accession": [accession.decode() for accession, _ in pairs],
+            "accepted_at": [stamp.decode() for _, stamp in pairs],
+        },
+        schema={"accession": pl.String(), "accepted_at": pl.String()},
+    ).with_columns(
+        pl.col("accepted_at")
+        .str.to_datetime(
+            "%Y%m%d%H%M%S", time_unit="us", time_zone=EASTERN.key, ambiguous="earliest"
+        )
+        .dt.convert_time_zone("UTC")
     )
 
 

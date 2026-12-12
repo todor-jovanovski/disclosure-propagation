@@ -8,12 +8,12 @@ import polars as pl
 import pytest
 
 from disprop.config import Settings
-from disprop.http import HttpClient
+from disprop.http import HttpClient, HttpError
 from disprop.pipeline import Context, Registry, RunFailedError, Runner
 from disprop.raw import RawStore
 from disprop.steps import industries, sec
 from disprop.tables import Tables
-from tests.test_edgar import ANNUAL, EARNINGS, INDEX_PAGE, columns, full_index
+from tests.test_edgar import ANNUAL, EARNINGS, INDEX_PAGE, columns, full_index, xbrl_feed
 
 APPLE = 320193
 SNAPSHOT = date(2026, 12, 5)
@@ -139,6 +139,60 @@ def test_the_full_index_is_read_for_every_quarter_since_2015() -> None:
     assert quarters[-1] == (2026, 4)
     assert len(quarters) == 48
     assert sec.index_quarters(date(2015, 3, 31)) == [(2015, 1)]
+
+
+def test_the_xbrl_feed_is_read_for_every_month_since_2015() -> None:
+    months = sec.feed_months(date(2026, 12, 12))
+    assert months[:2] == ["2015-01", "2015-02"]
+    assert months[-1] == "2026-12"
+    assert len(months) == 144
+
+
+def test_a_month_of_the_xbrl_feed_is_final_once_fetched_after_its_last_build() -> None:
+    # SEC built November 2026 for the last time at 03:17 UTC on 1 December.
+    assert not sec.is_final("2026-11", datetime(2026, 11, 30, 12, tzinfo=UTC))
+    assert not sec.is_final("2026-11", datetime(2026, 12, 1, 2, tzinfo=UTC))
+    assert sec.is_final("2026-11", datetime(2026, 12, 2, tzinfo=UTC))
+    assert sec.is_final("2026-12", datetime(2027, 1, 2, tzinfo=UTC))
+
+
+def serving(tmp_path: Path, handler) -> Context:
+    """An empty store whose HTTP requests `handler` answers."""
+    context = Context(
+        settings=Settings(data_dir=tmp_path, sec_user_agent=""),
+        tables=Tables(tmp_path / "tables"),
+        raw=RawStore(tmp_path / "raw"),
+    )
+    context._http = HttpClient(
+        user_agent="t", limits={}, transport=httpx.MockTransport(handler), sleep=lambda _: None
+    )
+    return context
+
+
+def test_the_xbrl_feed_downloads_each_month_until_final_and_waits_for_the_first_build(
+    tmp_path: Path,
+) -> None:
+    requested: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requested.append(request.url.path.rsplit("xbrlrss-", 1)[1].removesuffix(".xml"))
+        unpublished = request.url.path.endswith("2020-03.xml")
+        return httpx.Response(403 if unpublished else 200, content=xbrl_feed())
+
+    context = serving(tmp_path, handler)
+
+    # Fetched now, long after they ended, the months through February 2020 are final.
+    feed = sec._xbrl_feed(context, "2020-03-15")
+    assert feed.get_column("month").to_list() == sec.feed_months(date(2020, 2, 1))
+    assert len(requested) == 63
+
+    requested.clear()
+    assert sec._xbrl_feed(context, "2020-03-15").equals(feed)
+    assert requested == ["2020-03"]
+
+    # Only the current month may be missing.
+    with pytest.raises(HttpError, match="returned 403"):
+        sec._xbrl_feed(context, "2020-04-15")
 
 
 EARNINGS_ACCEPTED = datetime(2026, 11, 2, 21, 30, 23, tzinfo=UTC)
