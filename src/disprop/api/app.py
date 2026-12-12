@@ -22,6 +22,9 @@ from disprop.api.state import HoldingsStore
 
 API_VERSION = "1"
 SEARCH_LIMIT = 20
+# A year of sessions by default, five at most.
+HISTORY_SESSIONS = 252
+MAX_HISTORY_SESSIONS = 1260
 
 _bearer = HTTPBearer(auto_error=False, description="The device token (ADR-0021).")
 
@@ -67,6 +70,14 @@ def _holdings_store(request: Request) -> HoldingsStore:
     return request.app.state.holdings
 
 
+HistorySessions = Annotated[
+    int,
+    Query(
+        ge=2,
+        le=MAX_HISTORY_SESSIONS,
+        description="How many of the latest closed sessions to cover.",
+    ),
+]
 AsOf = Annotated[View, Depends(_view)]
 Current = Annotated[View, Depends(_current)]
 Store = Annotated[HoldingsStore, Depends(_holdings_store)]
@@ -116,6 +127,15 @@ def create_app(*, token: str, serving: Path, state: Path) -> FastAPI:
             raise _not_found("the company")
         return detail
 
+    @router.get("/companies/{cik}/prices", responses={404: {}})
+    def get_company_prices(
+        view: AsOf, cik: int, sessions: HistorySessions = HISTORY_SESSIONS
+    ) -> models.PriceHistory:
+        history = responses.price_history(view, cik, sessions)
+        if history is None:
+            raise _not_found("the company")
+        return history
+
     @router.get("/holdings")
     def get_holdings(store: Store) -> models.Holdings:
         return store.read()
@@ -138,6 +158,12 @@ def create_app(*, token: str, serving: Path, state: Path) -> FastAPI:
     @router.get("/portfolio")
     def get_portfolio(view: AsOf, store: Store) -> models.Portfolio:
         return responses.portfolio(view, store.read())
+
+    @router.get("/portfolio/history")
+    def get_portfolio_history(
+        view: AsOf, store: Store, sessions: HistorySessions = HISTORY_SESSIONS
+    ) -> models.PortfolioHistory:
+        return responses.portfolio_history(view, store.read(), sessions)
 
     @router.get("/calendar")
     def get_calendar(view: AsOf, store: Store) -> models.Calendar:

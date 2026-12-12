@@ -55,6 +55,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/companies/{cik}/prices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Company Prices */
+        get: operations["get_company_prices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/holdings": {
         parameters: {
             query?: never;
@@ -82,6 +99,23 @@ export interface paths {
         };
         /** Get Portfolio */
         get: operations["get_portfolio"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/portfolio/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Portfolio History */
+        get: operations["get_portfolio_history"];
         put?: never;
         post?: never;
         delete?: never;
@@ -347,6 +381,31 @@ export interface components {
             range_note: string | null;
             next_event: components["schemas"]["UpcomingEvent"] | null;
         };
+        /**
+         * PortfolioHistory
+         * @description What today's holdings were worth at past closes, adjusted as in a PriceHistory.
+         */
+        PortfolioHistory: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Values */
+            values: components["schemas"]["PortfolioValue"][];
+            /** Note */
+            note: string | null;
+        };
+        /** PortfolioValue */
+        PortfolioValue: {
+            /**
+             * Session
+             * Format: date
+             */
+            session: string;
+            /** Value */
+            value: number;
+        };
         /** Position */
         Position: {
             /** Cik */
@@ -363,6 +422,21 @@ export interface components {
             session: string;
             /** Close */
             close: number;
+        };
+        /**
+         * PriceHistory
+         * @description A company's closes over past sessions, adjusted for the splits and distributions since, so
+         *     that the latest is its actual close: price context, never an Event's reaction.
+         */
+        PriceHistory: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            company: components["schemas"]["Company"];
+            /** Closes */
+            closes: components["schemas"]["Price"][];
         };
         /**
          * Range
@@ -574,6 +648,49 @@ export interface operations {
             };
         };
     };
+    get_company_prices: {
+        parameters: {
+            query?: {
+                /** @description How many of the latest closed sessions to cover. */
+                sessions?: number;
+                /** @description The moment to answer as of, by default now; without a zone, UTC. */
+                as_of?: string | null;
+            };
+            header?: never;
+            path: {
+                cik: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceHistory"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_holdings: {
         parameters: {
             query?: never;
@@ -644,6 +761,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Portfolio"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_portfolio_history: {
+        parameters: {
+            query?: {
+                /** @description How many of the latest closed sessions to cover. */
+                sessions?: number;
+                /** @description The moment to answer as of, by default now; without a zone, UTC. */
+                as_of?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioHistory"];
                 };
             };
             /** @description Validation Error */

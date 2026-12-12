@@ -77,11 +77,14 @@ def answers(client: TestClient, moment: datetime) -> dict[str, Any]:
     """Every as-of answer the API gives at the moment."""
     paths = [
         "/v1/portfolio",
+        "/v1/portfolio/history",
         "/v1/calendar",
         "/v1/events",
         "/v1/companies/1",
         "/v1/companies/2",
         "/v1/companies/3",
+        "/v1/companies/1/prices",
+        "/v1/companies/3/prices",
         "/v1/companies?query=a",
         "/v1/companies?query=b",
         f"/v1/events/{BETA_EXIT_COSTS}",

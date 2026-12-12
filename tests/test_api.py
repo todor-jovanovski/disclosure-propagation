@@ -129,9 +129,26 @@ def test_a_companys_baseline_ranges_scale_its_volatility(client: TestClient) -> 
 
 
 def test_a_company_is_unknown_before_it_trades(client: TestClient) -> None:
-    response = client.get("/v1/companies/3", params={"as_of": "2022-02-15T22:00:00Z"})
+    for path in ("/v1/companies/3", "/v1/companies/3/prices"):
+        response = client.get(path, params={"as_of": "2022-02-15T22:00:00Z"})
 
-    assert response.status_code == 404
+        assert response.status_code == 404
+
+
+def test_a_companys_prices_end_at_its_latest_close(client: TestClient) -> None:
+    moment = at(date(2022, 11, 15), 22)
+    detail = get(client, "/v1/companies/1", moment)
+
+    history = get(client, "/v1/companies/1/prices", moment, sessions=21)
+
+    assert len(history["closes"]) == 21
+    assert history["closes"][-1] == detail["price"]
+
+
+def test_a_new_listings_prices_start_at_its_listing(client: TestClient) -> None:
+    history = get(client, "/v1/companies/3/prices", at(date(2022, 3, 10), 22))
+
+    assert history["closes"][0]["session"] == serving_store.GAMMA_LISTED.isoformat()
 
 
 def test_an_event_shows_only_the_disclosures_known_at_the_moment(client: TestClient) -> None:
@@ -176,6 +193,18 @@ def test_the_portfolio_values_holdings_and_ranges_them(client: TestClient) -> No
     assert portfolio["range_note"] is None
     assert entries[1]["next_event"]["estimated"]
     assert entries[1]["next_event"]["release_date"] > portfolio["session"]
+
+
+def test_the_portfolio_history_values_todays_holdings_at_past_closes(client: TestClient) -> None:
+    hold(client, {1: 100, 3: 10}, [2])
+    moment = at(date(2022, 11, 15), 22)
+    portfolio = get(client, "/v1/portfolio", moment)
+
+    history = get(client, "/v1/portfolio/history", moment)
+
+    assert history["values"][-1]["value"] == pytest.approx(portfolio["value"])
+    assert history["values"][0]["session"] == serving_store.GAMMA_LISTED.isoformat()
+    assert history["note"] is None
 
 
 def test_a_portfolio_with_a_new_listing_withholds_its_range(client: TestClient) -> None:

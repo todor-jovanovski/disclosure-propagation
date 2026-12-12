@@ -103,16 +103,22 @@ class View:
         self.sessions = sessions
         self.moment = moment
         priced = sessions.filter(pl.col("close_at") <= moment, pl.col("priced"))
-        days = priced.get_column("session")
+        self._closed = priced.get_column("session")
         # The latest session closed at the moment that the published prices reach: the one whose
         # prices are known, which lags the calendar until the data is updated.
-        self.session: date | None = days[-1] if days.len() else None
+        self.session: date | None = self._closed[-1] if self._closed.len() else None
 
     def rows(self, query: str, parameters: Mapping[str, Any]) -> list[tuple[Any, ...]]:
         return self.cursor.execute(query, dict(parameters)).fetchall()
 
     def frame(self, query: str, parameters: Mapping[str, Any]) -> pl.DataFrame:
         return self.cursor.sql(query, params=dict(parameters)).pl()
+
+    def latest_sessions_from(self, count: int) -> date | None:
+        """The first of the latest `count` closed sessions with prices."""
+        if not self._closed.len():
+            return None
+        return self._closed[max(self._closed.len() - count, 0)]
 
     def sessions_after(self, count: int) -> list[date]:
         """The next `count` sessions after the latest closed one."""
@@ -176,11 +182,12 @@ class View:
             {"ciks": list(ciks), "session": self.session},
         )
 
-    def returns(self, ciks: Sequence[int], first: date) -> pl.DataFrame:
-        """Daily returns of the companies from `first` through the latest closed session."""
+    def price_history(self, ciks: Sequence[int], first: date) -> pl.DataFrame:
+        """The companies' closes and total returns from `first` through the latest closed
+        session."""
         return self.frame(
             """
-            SELECT cik, session, ret FROM prices
+            SELECT cik, session, close, ret FROM prices
             WHERE cik IN (SELECT unnest($ciks::BIGINT[]))
                 AND session >= $first AND session <= $session
             ORDER BY cik, session

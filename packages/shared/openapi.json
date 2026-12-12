@@ -164,6 +164,86 @@
         }
       }
     },
+    "/v1/companies/{cik}/prices": {
+      "get": {
+        "summary": "Get Company Prices",
+        "operationId": "get_company_prices",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cik",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Cik"
+            }
+          },
+          {
+            "name": "sessions",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1260,
+              "minimum": 2,
+              "description": "How many of the latest closed sessions to cover.",
+              "default": 252,
+              "title": "Sessions"
+            },
+            "description": "How many of the latest closed sessions to cover."
+          },
+          {
+            "name": "as_of",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The moment to answer as of, by default now; without a zone, UTC.",
+              "title": "As Of"
+            },
+            "description": "The moment to answer as of, by default now; without a zone, UTC."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceHistory"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/holdings": {
       "get": {
         "summary": "Get Holdings",
@@ -258,6 +338,74 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Portfolio"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/portfolio/history": {
+      "get": {
+        "summary": "Get Portfolio History",
+        "operationId": "get_portfolio_history",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "sessions",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1260,
+              "minimum": 2,
+              "description": "How many of the latest closed sessions to cover.",
+              "default": 252,
+              "title": "Sessions"
+            },
+            "description": "How many of the latest closed sessions to cover."
+          },
+          {
+            "name": "as_of",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The moment to answer as of, by default now; without a zone, UTC.",
+              "title": "As Of"
+            },
+            "description": "The moment to answer as of, by default now; without a zone, UTC."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortfolioHistory"
                 }
               }
             }
@@ -1135,6 +1283,60 @@
         ],
         "title": "PortfolioEntry"
       },
+      "PortfolioHistory": {
+        "properties": {
+          "as_of": {
+            "type": "string",
+            "format": "date-time",
+            "title": "As Of"
+          },
+          "values": {
+            "items": {
+              "$ref": "#/components/schemas/PortfolioValue"
+            },
+            "type": "array",
+            "title": "Values"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "as_of",
+          "values",
+          "note"
+        ],
+        "title": "PortfolioHistory",
+        "description": "What today's holdings were worth at past closes, adjusted as in a PriceHistory."
+      },
+      "PortfolioValue": {
+        "properties": {
+          "session": {
+            "type": "string",
+            "format": "date",
+            "title": "Session"
+          },
+          "value": {
+            "type": "number",
+            "title": "Value"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session",
+          "value"
+        ],
+        "title": "PortfolioValue"
+      },
       "Position": {
         "properties": {
           "cik": {
@@ -1172,6 +1374,33 @@
           "close"
         ],
         "title": "Price"
+      },
+      "PriceHistory": {
+        "properties": {
+          "as_of": {
+            "type": "string",
+            "format": "date-time",
+            "title": "As Of"
+          },
+          "company": {
+            "$ref": "#/components/schemas/Company"
+          },
+          "closes": {
+            "items": {
+              "$ref": "#/components/schemas/Price"
+            },
+            "type": "array",
+            "title": "Closes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "as_of",
+          "company",
+          "closes"
+        ],
+        "title": "PriceHistory",
+        "description": "A company's closes over past sessions, adjusted for the splits and distributions since, so\nthat the latest is its actual close: price context, never an Event's reaction."
       },
       "Range": {
         "properties": {

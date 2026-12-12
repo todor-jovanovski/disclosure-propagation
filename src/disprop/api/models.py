@@ -44,6 +44,15 @@ class Price(ApiModel):
     close: float
 
 
+class PriceHistory(ApiModel):
+    """A company's closes over past sessions, adjusted for the splits and distributions since, so
+    that the latest is its actual close: price context, never an Event's reaction."""
+
+    as_of: datetime
+    company: Company
+    closes: list[Price]
+
+
 class UpcomingEvent(ApiModel):
     """A Source's next Earnings Event."""
 
@@ -118,6 +127,20 @@ class Portfolio(ApiModel):
     entries: list[PortfolioEntry]
     ranges: list[Range]
     range_note: str | None
+
+
+class PortfolioValue(ApiModel):
+    session: date
+    value: float
+
+
+class PortfolioHistory(ApiModel):
+    """What today's holdings were worth at past closes, adjusted as in a PriceHistory."""
+
+    as_of: datetime
+    values: list[PortfolioValue]
+    # Which holdings are left out, when some are.
+    note: str | None
 
 
 class CalendarEntry(ApiModel):

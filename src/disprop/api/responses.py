@@ -14,6 +14,7 @@ import polars as pl
 
 from disprop.api import models
 from disprop.api.calendar import estimate_release
+from disprop.api.history import adjusted_closes, holdings_values
 from disprop.api.serving import View
 from disprop.baseline_ranges import COVERAGES, HORIZONS
 from disprop.portfolio import portfolio_ranges, portfolio_series
@@ -116,7 +117,9 @@ def portfolio_ranges_at(
     weights = {cik: value / total for cik, value in values.items()}
     ciks = sorted(weights)
     series = portfolio_series(
-        view.returns(ciks, view.session - PORTFOLIO_HISTORY), view.event_windows(ciks), weights
+        view.price_history(ciks, view.session - PORTFOLIO_HISTORY),
+        view.event_windows(ciks),
+        weights,
     )
     result = portfolio_ranges(series, view.session)
     ranges = [
@@ -156,11 +159,8 @@ def portfolio(view: View, holdings: models.Holdings) -> models.Portfolio:
             )
         )
     ranges, note = portfolio_ranges_at(view, values)
-    unpriced = [companies[cik].symbol or str(cik) for cik in shares if cik not in values]
-    if unpriced and view.session is not None:
-        left_out = (
-            f"{', '.join(unpriced)} had no price on {view.session}, so the range leaves it out"
-        )
+    left_out = _left_out(view, [companies[cik] for cik in shares if cik not in values], "range")
+    if left_out is not None:
         note = left_out if note is None else f"{note}; {left_out}"
     return models.Portfolio(
         as_of=view.moment,
@@ -169,6 +169,57 @@ def portfolio(view: View, holdings: models.Holdings) -> models.Portfolio:
         entries=entries,
         ranges=ranges,
         range_note=note,
+    )
+
+
+def _left_out(view: View, unpriced: Sequence[models.Company], what: str) -> str | None:
+    """Why holdings without a price at the latest session are missing from `what`."""
+    if not unpriced or view.session is None:
+        return None
+    names = ", ".join(company.symbol or str(company.cik) for company in unpriced)
+    return f"{names} had no price on {view.session}, so the {what} leaves it out"
+
+
+def _closes(view: View, ciks: Sequence[int], sessions: int) -> pl.DataFrame:
+    """The companies' adjusted closes over the latest `sessions` closed sessions."""
+    first = view.latest_sessions_from(sessions)
+    if first is None or not ciks:
+        return pl.DataFrame(schema={"cik": pl.Int64, "session": pl.Date, "close": pl.Float64})
+    return adjusted_closes(view.price_history(ciks, first))
+
+
+def price_history(view: View, cik: int, sessions: int) -> models.PriceHistory | None:
+    """A company's adjusted closes, or None when it has not traded by the moment."""
+    company = view.companies([cik])[cik]
+    if company.symbol is None:
+        return None
+    return models.PriceHistory(
+        as_of=view.moment,
+        company=company,
+        closes=[
+            models.Price(session=session, close=close)
+            for _, session, close in _closes(view, [cik], sessions).iter_rows()
+        ],
+    )
+
+
+def portfolio_history(
+    view: View, holdings: models.Holdings, sessions: int
+) -> models.PortfolioHistory:
+    """What the holdings priced at the latest session were worth at each of the latest closes."""
+    shares = {position.cik: position.shares for position in holdings.holdings}
+    priced = set(view.prices(list(shares)).get_column("cik").to_list())
+    included = {cik: count for cik, count in shares.items() if cik in priced}
+    values = holdings_values(_closes(view, list(included), sessions), included)
+    unpriced = [cik for cik in shares if cik not in priced]
+    companies = view.companies(unpriced)
+    return models.PortfolioHistory(
+        as_of=view.moment,
+        values=[
+            models.PortfolioValue(session=session, value=value)
+            for session, value in values.iter_rows()
+        ],
+        note=_left_out(view, [companies[cik] for cik in unpriced], "history"),
     )
 
 
