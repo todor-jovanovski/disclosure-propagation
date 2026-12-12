@@ -2,15 +2,16 @@
 
 SEC's bulk submissions file lists every filer's filings, but it is rebuilt every night, and one
 night's build listed some 52,000 filings that EDGAR never disseminated, test submissions among
-them, and gave hundreds of filers' acceptance times four or five hours early. A filing therefore
+them, and gave dozens of filers' acceptance times four or five hours early. A filing therefore
 counts only if EDGAR's full index, the quarterly record of its dissemination feed, lists it for
-the same filer, and a file whose acceptance times the Financial Statement Data Sets contradict is
-not kept as a snapshot, so every step goes on reading the last one.
+the same filer, and a file that EDGAR's index pages contradict where it differs from the XBRL feed
+or from the last snapshot kept is not kept, so every step goes on reading the last one.
 """
 
 import logging
-from collections.abc import Callable, Set
+from collections.abc import Callable, Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, fields
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from pathlib import Path
@@ -138,21 +139,32 @@ def _store(context: Context, partition: str, url: str, key: str) -> RawObject:
     )
 
 
-# The Financial Statement Data Sets give acceptance times to the minute.
-ACCEPTANCE_TOLERANCE = timedelta(minutes=1)
+def xbrl_feed(context: Context, snapshot: str) -> pl.DataFrame:
+    """Every filing's acceptance time in the XBRL feed as downloaded on a snapshot's day."""
+    if snapshot not in context.tables.partitions("sec_xbrl_feed"):
+        raise RuntimeError(f"no XBRL feed of {snapshot} to check against: run sec_xbrl_feed first")
+    months = context.tables.read("sec_xbrl_feed", [snapshot])
+    return pl.concat(
+        [
+            edgar.parse_xbrl_feed(context.raw.read_bytes(sha256))
+            for sha256 in months.get_column("sha256")
+        ],
+        how="vertical",
+    ).unique()
 
 
-def submission_acceptances(archive: Path, ciks: Set[int]) -> pl.DataFrame:
-    """The accession and acceptance time of every filing that some filers' documents list."""
+def submission_acceptances(archive: Path) -> pl.DataFrame:
+    """The CIK, accession number and acceptance time of every listing the project uses."""
     filers: list[int] = []
     accessions: list[str] = []
     accepted: list[str] = []
-    for cik, is_main, document in edgar.iter_submission_documents(archive, ciks=ciks):
-        columns = edgar.filing_columns(document, is_main)
-        listed = columns.get("accessionNumber", [])
-        filers.extend([cik] * len(listed))
-        accessions.extend(listed)
-        accepted.extend(columns.get("acceptanceDateTime", []))
+    for cik, is_main, document in edgar.iter_submission_documents(archive):
+        for accession, values in edgar.listing_headers(edgar.filing_columns(document, is_main)):
+            form, filed, acceptance = values[:3]
+            if edgar.in_scope(form, filed):
+                filers.append(cik)
+                accessions.append(accession)
+                accepted.append(acceptance)
     return pl.DataFrame(
         {"cik": filers, "accession": accessions, "accepted_at": accepted},
         schema={"cik": pl.Int64(), "accession": pl.String(), "accepted_at": pl.String()},
@@ -163,32 +175,144 @@ def submission_acceptances(archive: Path, ciks: Set[int]) -> pl.DataFrame:
     )
 
 
-def contradicted_acceptances(filings: pl.DataFrame, fsds: pl.DataFrame) -> pl.DataFrame:
-    """The filings whose acceptance time differs from the Financial Statement Data Sets' own."""
-    recorded = fsds.select("accession", pl.col("accepted_at").alias("fsds_accepted_at"))
-    difference = (pl.col("accepted_at") - pl.col("fsds_accepted_at")).abs()
-    return filings.join(recorded, on="accession").filter(difference > ACCEPTANCE_TOLERANCE)
+@dataclass(frozen=True)
+class Suspect:
+    """A filing whose listing differs from a reference, and the values its page must confirm."""
+
+    cik: int
+    accession: str
+    claims: Mapping[str, object]
+    reference: str
+
+
+def feed_suspects(listings: pl.DataFrame, feed: pl.DataFrame) -> list[Suspect]:
+    """The listings whose acceptance time differs from the XBRL feed's."""
+    stated = feed.select("accession", pl.col("accepted_at").alias("feed_accepted_at"))
+    differing = listings.join(stated, on="accession").filter(
+        pl.col("accepted_at") != pl.col("feed_accepted_at")
+    )
+    return [
+        Suspect(cik, accession, {"accepted_at": accepted_at}, "the XBRL feed")
+        for cik, accession, accepted_at in differing.select("cik", "accession", "accepted_at")
+        .unique()
+        .sort("accession", "cik")
+        .rows()
+    ]
+
+
+def changed_suspects(previous: Path, current: Path, reference: str) -> list[Suspect]:
+    """The filings the project uses whose header the current file gives differently."""
+    suspects = []
+    for cik, accession, before, after in edgar.changed_listings(previous, current):
+        if not (edgar.in_scope(*before[:2]) or edgar.in_scope(*after[:2])):
+            continue
+        old, new = edgar.Header.of_listing(before), edgar.Header.of_listing(after)
+        claims = {
+            field.name: getattr(new, field.name)
+            for field in fields(edgar.Header)
+            if getattr(new, field.name) != getattr(old, field.name)
+        }
+        if claims:
+            suspects.append(Suspect(cik, accession, claims, reference))
+    return suspects
+
+
+def kept_filing_header(context: Context, accession: str) -> edgar.Header | None:
+    """What the latest copy of a filing's index page in the raw store states, if there is one."""
+    kept = context.raw.latest("sec", f"{accession}/{accession}-index.htm")
+    if kept is None:
+        return None
+    return edgar.filing_header(decode(context.raw.read_bytes(kept.sha256)))
+
+
+def current_filing_header(context: Context, cik: int, accession: str) -> edgar.Header | None:
+    """What a filing's index page states now, or None if EDGAR has no such page.
+
+    The page is kept as the latest copy, which corpus steps then read.
+    """
+    url = edgar.filing_index_url(cik, accession)
+    try:
+        content = context.http.get(url).content
+    except HttpError as error:
+        if error.status == 404:
+            return None
+        raise
+    context.raw.put_bytes(
+        source="sec", key=f"{accession}/{accession}-index.htm", url=url, content=content
+    )
+    return edgar.filing_header(decode(content))
+
+
+def contradicted(header: edgar.Header, claims: Mapping[str, object]) -> str | None:
+    """The first claimed field a header states otherwise."""
+    return next((field for field, value in claims.items() if getattr(header, field) != value), None)
+
+
+def first_contradiction(
+    context: Context, suspects: Iterable[Suspect]
+) -> tuple[Suspect, str, object] | None:
+    """The first suspect whose index page states another value, with the field and that value.
+
+    A kept copy of the page that agrees confirms a suspect, so that a lasting error of a reference
+    costs one request; any other suspect is settled by the page as EDGAR serves it now, since SEC
+    can correct a filing after a copy was kept. A filing EDGAR has no page for cannot contradict.
+    """
+    for suspect in suspects:
+        kept = kept_filing_header(context, suspect.accession)
+        if kept is not None and contradicted(kept, suspect.claims) is None:
+            continue
+        page = current_filing_header(context, suspect.cik, suspect.accession)
+        if page is None:
+            continue
+        field = contradicted(page, suspect.claims)
+        if field is not None:
+            return suspect, field, getattr(page, field)
+    return None
+
+
+def previous_snapshot(context: Context, snapshot: str) -> str | None:
+    """The latest submissions snapshot kept before a day's."""
+    earlier = [kept for kept in context.tables.partitions("sec_submissions") if kept < snapshot]
+    return earlier[-1] if earlier else None
 
 
 def verify_submissions(context: Context, archive: Path, snapshot: str) -> None:
-    """Refuse a submissions file whose acceptance times SEC's Data Sets contradict.
+    """Refuse a submissions file that EDGAR's own record contradicts.
 
-    SEC publishes each quarter's Financial Statement Data Sets once, so they keep every XBRL
-    filing's acceptance time as EDGAR recorded it, while the bulk file is rebuilt every night. The
-    wrong times of one night's build came by whole filer documents, so reading only the documents
-    of filers with XBRL filings, about half the file, finds such a build.
+    Two references point at suspect filings: the XBRL feed, whose monthly archive states each XBRL
+    filing's acceptance time, and the last snapshot kept, since what EDGAR records of a filing when
+    it accepts it does not change. Either can be wrong itself, the feed for a day of 2019 and the
+    snapshot for a filing SEC has since corrected, so each suspect's index page settles it: a page
+    that states another value refuses the file, while pages that agree keep it. Only filings the
+    project uses are checked, so that a lasting fault in other filings cannot hold back every
+    later snapshot.
     """
-    fsds = context.tables.read("fsds_submissions").select("cik", "accession", "accepted_at")
-    filers = set(fsds.get_column("cik").unique().to_list())
-    contradicted = contradicted_acceptances(submission_acceptances(archive, filers), fsds)
-    if contradicted.is_empty():
+    suspects = feed_suspects(submission_acceptances(archive), xbrl_feed(context, snapshot))
+    previous = previous_snapshot(context, snapshot)
+    if previous is not None:
+        kept = context.tables.read("sec_submissions", [previous]).row(0, named=True)
+        reference = f"the snapshot of {previous}"
+        suspects += changed_suspects(context.raw.path(kept["sha256"]), archive, reference)
+    if not suspects:
         return
-    example = contradicted.sort("accession").row(0, named=True)
+    references = " and ".join(dict.fromkeys(suspect.reference for suspect in suspects))
+    filings = len({(suspect.cik, suspect.accession) for suspect in suspects})
+    filers = len({suspect.cik for suspect in suspects})
+    contradiction = first_contradiction(context, suspects)
+    if contradiction is None:
+        log.info(
+            "%d filings of %d filers differ from %s, and their index pages confirm the file",
+            filings,
+            filers,
+            references,
+        )
+        return
+    suspect, field, stated = contradiction
     raise RuntimeError(
-        f"SEC's submissions file of {snapshot} gives {contradicted.height} acceptance times of "
-        f"{contradicted.get_column('cik').n_unique()} filers that the Financial Statement Data "
-        f"Sets contradict, such as {example['accession']} at {example['accepted_at']} instead of "
-        f"{example['fsds_accepted_at']}; it is not kept, and the steps go on reading the last one"
+        f"SEC's submissions file of {snapshot} differs from {references} in {filings} filings "
+        f"of {filers} filers, and EDGAR's index page of {suspect.accession} states {field} "
+        f"{stated}, not {suspect.claims[field]}; it is not kept, and the steps go on reading the "
+        "last one"
     )
 
 
@@ -380,7 +504,7 @@ def fetch_filing_index(context: Context, cik: int, accession: str, accepted_at: 
 
     The page is EDGAR's own record of the filing, so a different time means the bulk file was
     wrong on the day the filings table was built, and the filing stops here instead of being timed
-    wrong; the Financial Statement Data Sets check only XBRL filings, not 8-Ks and 6-Ks.
+    wrong; the snapshot check misses a filing without XBRL whose time is wrong when first listed.
     """
     index = context.fetch(
         source="sec",
@@ -389,7 +513,7 @@ def fetch_filing_index(context: Context, cik: int, accession: str, accepted_at: 
     )
     if index is None:
         raise RuntimeError(f"{accession} has no index page")
-    stated = edgar.filing_accepted_at(decode(index))
+    stated = edgar.filing_header(decode(index)).accepted_at
     if stated != accepted_at:
         raise RuntimeError(
             f"{accession}: its index page states acceptance at {stated}, the filings table at "
@@ -462,7 +586,8 @@ SEC_SUBMISSIONS = _bulk_download(
     edgar.BULK_SUBMISSIONS_URL,
     "bulkdata/submissions.zip",
     verify=verify_submissions,
-    inputs=("fsds_submissions",),
+    # It also reads its own last snapshot, to compare the new file with it.
+    inputs=("sec_xbrl_feed",),
 )
 SEC_COMPANYFACTS = _bulk_download(
     "sec_companyfacts", edgar.BULK_COMPANYFACTS_URL, "xbrl/companyfacts.zip"

@@ -4,14 +4,16 @@
 Eastern on 2 November 2026 appears as 21:30:23Z, matching the filing index page.
 
 The bulk file is rebuilt every night and has been wrong for a night, so it is checked against
-EDGAR's own record: the quarterly full index of every filing EDGAR disseminated, and each filing's
-index page, which states its acceptance time in Eastern time.
+EDGAR's own record: the quarterly full index of every filing EDGAR disseminated, the monthly archive
+of its XBRL feed, and each filing's index page, which states its acceptance time in Eastern time.
 """
 
 import gzip
 import re
 import zipfile
-from collections.abc import Iterator, Mapping, Set
+from collections import defaultdict
+from collections.abc import Iterator, Mapping, Sequence, Set
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from html import unescape
 from html.parser import HTMLParser
@@ -195,6 +197,96 @@ def filing_rows(cik: int, columns: Mapping[str, list[Any]]) -> Iterator[dict[str
         }
 
 
+def in_scope(form: str, filing_date: str) -> bool:
+    """Whether the project uses a filing: a form of `FORMS` filed from 2015, or a depositary
+    registration of any date."""
+    if form in DEPOSITARY_FORMS:
+        return True
+    return form in FORMS and filing_date >= FIRST_FILING_DATE.isoformat()
+
+
+# The listing fields that EDGAR sets when it accepts a filing, as the submissions file names them.
+HEADER_COLUMNS = ("form", "filingDate", "acceptanceDateTime", "reportDate", "items")
+
+
+@dataclass(frozen=True)
+class Header:
+    """What EDGAR records of a filing when it accepts it, as a listing or its index page gives it.
+
+    The index page states the acceptance time in Eastern time; it is held as UTC.
+    """
+
+    form: str | None
+    filed: date | None
+    accepted_at: datetime | None
+    report_date: date | None
+    items: tuple[str, ...]
+
+    @classmethod
+    def of_listing(cls, fields: Sequence[str]) -> "Header":
+        """The header of a listing's `HEADER_COLUMNS` values."""
+        form, filed, accepted, report, items = fields
+        return cls(
+            form=form or None,
+            filed=_optional_date(filed),
+            accepted_at=_timestamp(accepted) if accepted else None,
+            report_date=_optional_date(report),
+            items=tuple(item for item in items.split(",") if item),
+        )
+
+
+def listing_headers(columns: Mapping[str, list[Any]]) -> Iterator[tuple[str, tuple[str, ...]]]:
+    """Each listed filing's accession number and `HEADER_COLUMNS` values, as the file gives them."""
+    accessions = columns.get("accessionNumber", [])
+    values = [columns.get(name) or [""] * len(accessions) for name in HEADER_COLUMNS]
+    return zip(accessions, zip(*values, strict=True), strict=True)
+
+
+def changed_listings(
+    previous: Path, current: Path
+) -> Iterator[tuple[int, str, tuple[str, ...], tuple[str, ...]]]:
+    """Each filing two submissions files list for the same filer with different header values.
+
+    Yields the CIK, the accession number and both files' `HEADER_COLUMNS` values. Only documents
+    whose content differs are read: a listing moves between a filer's documents only by changing
+    both, and a filing a document lists twice is compared by each of its current values.
+    """
+    with zipfile.ZipFile(previous) as before, zipfile.ZipFile(current) as after:
+        old = {info.filename: info for info in before.infolist()}
+        new = {info.filename: info for info in after.infolist()}
+        changed: dict[int, list[str]] = defaultdict(list)
+        for name in sorted(old.keys() | new.keys()):
+            match = _FILE_NAME.fullmatch(name)
+            if match is None or _same_content(old.get(name), new.get(name)):
+                continue
+            changed[int(match.group(1))].append(name)
+        for cik, names in sorted(changed.items()):
+            previous_values = _listed(before, [name for name in names if name in old])
+            current_values = _listed(after, [name for name in names if name in new])
+            for accession in sorted(previous_values.keys() & current_values.keys()):
+                earlier = previous_values[accession]
+                for values in sorted(current_values[accession] - earlier):
+                    yield cik, accession, min(earlier), values
+
+
+def _same_content(old: zipfile.ZipInfo | None, new: zipfile.ZipInfo | None) -> bool:
+    if old is None or new is None:
+        return False
+    return (old.CRC, old.file_size) == (new.CRC, new.file_size)
+
+
+def _listed(archive: zipfile.ZipFile, names: list[str]) -> dict[str, set[tuple[str, ...]]]:
+    """The header values of every filing that some documents of one filer list."""
+    listed: dict[str, set[tuple[str, ...]]] = defaultdict(set)
+    for name in names:
+        match = _FILE_NAME.fullmatch(name)
+        is_main = match is not None and match.group(2) is None
+        columns = filing_columns(orjson.loads(archive.read(name)), is_main)
+        for accession, values in listing_headers(columns):
+            listed[accession].add(values)
+    return listed
+
+
 def depositary_rows(cik: int, columns: Mapping[str, list[Any]]) -> Iterator[dict[str, Any]]:
     """A filer's depositary share registrations, of any date, since a ratio set long ago holds."""
     forms = columns.get("form", [])
@@ -326,16 +418,29 @@ def parse_xbrl_feed(content: bytes) -> pl.DataFrame:
     )
 
 
-_ACCEPTED = re.compile(r'<div class="infoHead">Accepted</div>\s*<div class="info">([^<]+)</div>')
+_INFO = re.compile(
+    r'<div class="infoHead">([^<]+)</div>\s*<div class="info">(.*?)</div>', re.DOTALL
+)
+_FORM_NAME = re.compile(r'<div id="formName">\s*<strong>Form (.+?)</strong>', re.DOTALL)
+_ITEM = re.compile(r"Item ([^:<]+):")
 
 
-def filing_accepted_at(html: str) -> datetime | None:
-    """The acceptance time a filing's index page states in Eastern time, as UTC."""
-    match = _ACCEPTED.search(html)
-    if match is None:
-        return None
-    local = datetime.strptime(match.group(1).strip(), "%Y-%m-%d %H:%M:%S")
-    return local.replace(tzinfo=EASTERN).astimezone(UTC)
+def filing_header(html: str) -> Header:
+    """What a filing's index page states of it."""
+    info = {head.strip(): value.strip() for head, value in _INFO.findall(html)}
+    form = _FORM_NAME.search(html)
+    accepted = info.get("Accepted")
+    return Header(
+        form=unescape(form.group(1)).strip() if form else None,
+        filed=_optional_date(info.get("Filing Date", "")),
+        accepted_at=(
+            datetime.strptime(accepted, "%Y-%m-%d %H:%M:%S").replace(tzinfo=EASTERN).astimezone(UTC)
+            if accepted
+            else None
+        ),
+        report_date=_optional_date(info.get("Period of Report", "")),
+        items=tuple(_ITEM.findall(info.get("Items", ""))),
+    )
 
 
 def parse_filing_index(html: str) -> list[dict[str, Any]]:

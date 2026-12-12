@@ -318,19 +318,107 @@ def test_an_xbrl_feed_item_without_an_acceptance_time_fails_the_parse() -> None:
         edgar.parse_xbrl_feed(feed)
 
 
-# The filing-date block of AMD's index page for its earnings release of 28 January 2020.
-INDEX_PAGE = """
+def index_page(form: str, filed: str, accepted: str, period: str = "", items: str = "") -> str:
+    """The header of a filing's index page; `accepted` is in Eastern time, as EDGAR states it."""
+    report = (
+        '<div class="formGrouping"><div class="infoHead">Period of Report</div>\n'
+        f'<div class="info">{period}</div></div>'
+        if period
+        else ""
+    )
+    listed = (
+        '<div class="formGrouping"><div class="infoHead">Items</div>\n'
+        f'<div class="info">{items}</div></div>'
+        if items
+        else ""
+    )
+    return f"""
+   <div id="formHeader">
+      <div id="formName">
+         <strong>Form {form}</strong> - Current report
+      </div>
+   </div>
       <div class="formGrouping">
          <div class="infoHead">Filing Date</div>
-         <div class="info">2020-01-28</div>
+         <div class="info">{filed}</div>
          <div class="infoHead">Accepted</div>
-         <div class="info">2020-01-28 16:17:02</div>
-      </div>"""
+         <div class="info">{accepted}</div>
+         <div class="infoHead">Documents</div>
+         <div class="info">16</div>
+      </div>{report}{listed}"""
 
 
-def test_an_index_page_states_the_acceptance_time_in_eastern_time() -> None:
-    page = INDEX_PAGE
-    assert edgar.filing_accepted_at(page) == datetime(2020, 1, 28, 21, 17, 2, tzinfo=UTC)
-    summer = page.replace("2020-01-28 16:17:02", "2022-08-24 16:21:09")
-    assert edgar.filing_accepted_at(summer) == datetime(2022, 8, 24, 20, 21, 9, tzinfo=UTC)
-    assert edgar.filing_accepted_at("<html></html>") is None
+# The header of AMD's index page for its earnings release of 28 January 2020.
+INDEX_PAGE = index_page(
+    "8-K",
+    "2020-01-28",
+    "2020-01-28 16:17:02",
+    period="2020-01-28",
+    items=(
+        "Item 2.02: Results of Operations and Financial Condition<br />"
+        "Item 7.01: Regulation FD Disclosure<br />"
+        "Item 9.01: Financial Statements and Exhibits<br />"
+    ),
+)
+
+
+def test_an_index_page_states_the_header_with_the_acceptance_time_in_eastern_time() -> None:
+    assert edgar.filing_header(INDEX_PAGE) == edgar.Header(
+        form="8-K",
+        filed=date(2020, 1, 28),
+        accepted_at=datetime(2020, 1, 28, 21, 17, 2, tzinfo=UTC),
+        report_date=date(2020, 1, 28),
+        items=("2.02", "7.01", "9.01"),
+    )
+    summer = index_page("10-Q", "2022-08-24", "2022-08-24 16:21:09")
+    assert edgar.filing_header(summer) == edgar.Header(
+        form="10-Q",
+        filed=date(2022, 8, 24),
+        accepted_at=datetime(2022, 8, 24, 20, 21, 9, tzinfo=UTC),
+        report_date=None,
+        items=(),
+    )
+    assert edgar.filing_header("<html></html>") == edgar.Header(None, None, None, None, ())
+
+
+def test_a_listing_gives_the_same_header_as_the_index_page() -> None:
+    listed = {
+        "form": "8-K",
+        "filingDate": "2020-01-28",
+        "acceptanceDateTime": "2020-01-28T21:17:02.000Z",
+        "reportDate": "2020-01-28",
+        "items": "2.02,7.01,9.01",
+    }
+    fields = [listed[name] for name in edgar.HEADER_COLUMNS]
+    assert edgar.Header.of_listing(fields) == edgar.filing_header(INDEX_PAGE)
+
+
+def test_the_project_uses_its_forms_from_2015_and_depositary_registrations_of_any_date() -> None:
+    assert edgar.in_scope("8-K", "2015-01-02")
+    assert not edgar.in_scope("8-K", "2014-12-31")
+    assert not edgar.in_scope("4", "2026-11-02")
+    assert edgar.in_scope("F-6", "1996-05-01")
+
+
+def submissions(path: Path, main: tuple[dict, ...], page: tuple[dict, ...]) -> Path:
+    with zipfile.ZipFile(path, "w") as archive:
+        recent = {"filings": {"recent": columns(*main)}}
+        archive.writestr("CIK0000320193.json", orjson.dumps(recent))
+        archive.writestr("CIK0000320193-submissions-001.json", orjson.dumps(columns(*page)))
+        archive.writestr("CIK0000000001.json", orjson.dumps({"filings": {"recent": {}}}))
+    return path
+
+
+def test_changed_listings_are_those_a_filer_lists_with_another_header(tmp_path: Path) -> None:
+    previous = submissions(tmp_path / "a.zip", main=(EARNINGS, ANNUAL), page=(OLD_ANNUAL,))
+    early = {**EARNINGS, "acceptanceDateTime": "2026-11-02T16:30:23.000Z"}
+    later = {**INSIDER, "accessionNumber": "0000320193-26-000030"}
+    # The annual report moves to the older-filings page unchanged, and a new filing comes in.
+    current = submissions(tmp_path / "b.zip", main=(later, early), page=(ANNUAL, OLD_ANNUAL))
+
+    changed = list(edgar.changed_listings(previous, current))
+
+    values = [EARNINGS.get(name, "") for name in edgar.HEADER_COLUMNS]
+    moved = [early.get(name, "") for name in edgar.HEADER_COLUMNS]
+    assert changed == [(320193, EARNINGS["accessionNumber"], tuple(values), tuple(moved))]
+    assert list(edgar.changed_listings(previous, previous)) == []
