@@ -783,6 +783,7 @@
             "enum": [
               "holding",
               "watchlist",
+              "linked",
               "moves_with"
             ],
             "title": "Relation"
@@ -796,13 +797,30 @@
                 "type": "null"
               }
             ]
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "customer",
+                  "supplier",
+                  "competitor"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
           }
         },
         "type": "object",
         "required": [
           "event",
           "relation",
-          "via"
+          "via",
+          "role"
         ],
         "title": "CalendarEntry"
       },
@@ -909,6 +927,16 @@
             "type": "array",
             "title": "Recent Events"
           },
+          "network": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompanyNetwork"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "moves_with": {
             "items": {
               "$ref": "#/components/schemas/Partner"
@@ -927,15 +955,57 @@
           "range_note",
           "next_event",
           "recent_events",
+          "network",
           "moves_with"
         ],
         "title": "CompanyDetail"
+      },
+      "CompanyNetwork": {
+        "properties": {
+          "reports_read": {
+            "type": "boolean",
+            "title": "Reports Read"
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/Link"
+            },
+            "type": "array",
+            "title": "Links"
+          },
+          "unnamed_dependencies": {
+            "items": {
+              "$ref": "#/components/schemas/UnnamedDependency"
+            },
+            "type": "array",
+            "title": "Unnamed Dependencies"
+          },
+          "linked_events": {
+            "items": {
+              "$ref": "#/components/schemas/Event"
+            },
+            "type": "array",
+            "title": "Linked Events"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reports_read",
+          "links",
+          "unnamed_dependencies",
+          "linked_events"
+        ],
+        "title": "CompanyNetwork"
       },
       "Disclosure": {
         "properties": {
           "accession": {
             "type": "string",
             "title": "Accession"
+          },
+          "form": {
+            "type": "string",
+            "title": "Form"
           },
           "accepted_at": {
             "type": "string",
@@ -957,6 +1027,7 @@
         "type": "object",
         "required": [
           "accession",
+          "form",
           "accepted_at",
           "items",
           "url"
@@ -1039,6 +1110,30 @@
           "event": {
             "$ref": "#/components/schemas/Event"
           },
+          "shock_card": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ShockCard"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "targets": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Target"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Targets"
+          },
           "moves_with": {
             "items": {
               "$ref": "#/components/schemas/Partner"
@@ -1051,9 +1146,141 @@
         "required": [
           "as_of",
           "event",
+          "shock_card",
+          "targets",
           "moves_with"
         ],
         "title": "EventDetail"
+      },
+      "Guidance": {
+        "properties": {
+          "accession": {
+            "type": "string",
+            "title": "Accession"
+          },
+          "item": {
+            "type": "string",
+            "enum": [
+              "revenue",
+              "eps_diluted_gaap",
+              "eps_adjusted",
+              "gross_margin",
+              "operating_margin",
+              "operating_income",
+              "free_cash_flow",
+              "capital_expenditures",
+              "other"
+            ],
+            "title": "Item"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "horizon": {
+            "type": "string",
+            "title": "Horizon"
+          },
+          "horizon_end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Horizon End"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "given",
+              "withdrawn"
+            ],
+            "title": "Status"
+          },
+          "low_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low Text"
+          },
+          "high_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High Text"
+          },
+          "low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low"
+          },
+          "high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High"
+          },
+          "scale": {
+            "type": "string",
+            "enum": [
+              "units",
+              "thousands",
+              "millions",
+              "billions"
+            ],
+            "title": "Scale"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "percent": {
+            "type": "boolean",
+            "title": "Percent"
+          }
+        },
+        "type": "object",
+        "required": [
+          "accession",
+          "item",
+          "label",
+          "horizon",
+          "horizon_end",
+          "status",
+          "low_text",
+          "high_text",
+          "low",
+          "high",
+          "scale",
+          "currency",
+          "percent"
+        ],
+        "title": "Guidance"
       },
       "HTTPValidationError": {
         "properties": {
@@ -1092,6 +1319,161 @@
         ],
         "title": "Holdings",
         "description": "The user's holdings with share counts and the watched companies."
+      },
+      "Link": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "customer",
+              "supplier",
+              "competitor"
+            ],
+            "title": "Role"
+          },
+          "company": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Company"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Since"
+          },
+          "flow": {
+            "type": "string",
+            "enum": [
+              "goods",
+              "services",
+              "ip_license",
+              "distribution",
+              "unknown",
+              "not_applicable"
+            ],
+            "title": "Flow"
+          },
+          "revenue_share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revenue Share"
+          },
+          "supplier_dependency": {
+            "type": "string",
+            "enum": [
+              "largest_customer",
+              "significant_customer",
+              "mentioned",
+              "not_applicable"
+            ],
+            "title": "Supplier Dependency"
+          },
+          "customer_dependency": {
+            "type": "string",
+            "enum": [
+              "sole_source",
+              "limited_sources",
+              "one_of_several",
+              "mentioned",
+              "not_applicable"
+            ],
+            "title": "Customer Dependency"
+          },
+          "specificity": {
+            "type": "string",
+            "enum": [
+              "unknown",
+              "specific",
+              "generic",
+              "not_applicable"
+            ],
+            "title": "Specificity"
+          },
+          "prominence": {
+            "type": "string",
+            "enum": [
+              "principal",
+              "listed",
+              "not_applicable"
+            ],
+            "title": "Prominence"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/LinkEvidence"
+            },
+            "type": "array",
+            "title": "Evidence"
+          }
+        },
+        "type": "object",
+        "required": [
+          "role",
+          "company",
+          "name",
+          "since",
+          "flow",
+          "revenue_share",
+          "supplier_dependency",
+          "customer_dependency",
+          "specificity",
+          "prominence",
+          "evidence"
+        ],
+        "title": "Link",
+        "description": "A Link seen from one of its firms: the other firm, by its role toward that one."
+      },
+      "LinkEvidence": {
+        "properties": {
+          "discloser": {
+            "$ref": "#/components/schemas/Company"
+          },
+          "accession": {
+            "type": "string",
+            "title": "Accession"
+          },
+          "accepted_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Accepted At"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "quotes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Quotes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "discloser",
+          "accession",
+          "accepted_at",
+          "url",
+          "quotes"
+        ],
+        "title": "LinkEvidence",
+        "description": "One annual report's statement of a Link, with its Verified quotes."
       },
       "Partner": {
         "properties": {
@@ -1452,6 +1834,87 @@
         "title": "Range",
         "description": "A two-sided range for the return over the coming trading days."
       },
+      "ReportedFigure": {
+        "properties": {
+          "accession": {
+            "type": "string",
+            "title": "Accession"
+          },
+          "item": {
+            "type": "string",
+            "enum": [
+              "eps_diluted_gaap",
+              "eps_adjusted",
+              "revenue"
+            ],
+            "title": "Item"
+          },
+          "period": {
+            "type": "string",
+            "enum": [
+              "quarter",
+              "half_year",
+              "nine_months",
+              "full_year",
+              "month"
+            ],
+            "title": "Period"
+          },
+          "period_end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period End"
+          },
+          "value_text": {
+            "type": "string",
+            "title": "Value Text"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "scale": {
+            "type": "string",
+            "enum": [
+              "units",
+              "thousands",
+              "millions",
+              "billions"
+            ],
+            "title": "Scale"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          }
+        },
+        "type": "object",
+        "required": [
+          "accession",
+          "item",
+          "period",
+          "period_end",
+          "value_text",
+          "value",
+          "scale",
+          "currency"
+        ],
+        "title": "ReportedFigure"
+      },
       "Serving": {
         "properties": {
           "published_at": {
@@ -1482,6 +1945,237 @@
           "code_dirty"
         ],
         "title": "Serving"
+      },
+      "ShockCard": {
+        "properties": {
+          "release_kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "scheduled_release",
+                  "preliminary_release",
+                  "update"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release Kind"
+          },
+          "statements": {
+            "items": {
+              "$ref": "#/components/schemas/ShockStatement"
+            },
+            "type": "array",
+            "title": "Statements"
+          },
+          "figures": {
+            "items": {
+              "$ref": "#/components/schemas/ReportedFigure"
+            },
+            "type": "array",
+            "title": "Figures"
+          },
+          "guidance": {
+            "items": {
+              "$ref": "#/components/schemas/Guidance"
+            },
+            "type": "array",
+            "title": "Guidance"
+          }
+        },
+        "type": "object",
+        "required": [
+          "release_kind",
+          "statements",
+          "figures",
+          "guidance"
+        ],
+        "title": "ShockCard",
+        "description": "An Event's content as known at the moment: its Release kind, Shock statements, Reported\nfigures and guidance, from the disclosures read so far."
+      },
+      "ShockStatement": {
+        "properties": {
+          "accession": {
+            "type": "string",
+            "title": "Accession"
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "demand",
+              "supply",
+              "input_cost",
+              "pricing",
+              "inventory",
+              "investment",
+              "financial_condition",
+              "corporate_control",
+              "reporting_integrity",
+              "regulation",
+              "idiosyncratic"
+            ],
+            "title": "Channel"
+          },
+          "subject": {
+            "type": "string",
+            "title": "Subject"
+          },
+          "quantity_direction": {
+            "type": "string",
+            "enum": [
+              "up",
+              "down",
+              "not_applicable"
+            ],
+            "title": "Quantity Direction"
+          },
+          "tone": {
+            "type": "string",
+            "enum": [
+              "positive",
+              "negative"
+            ],
+            "title": "Tone"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "firm_specific",
+              "market_wide",
+              "economy_wide"
+            ],
+            "title": "Scope"
+          },
+          "timing": {
+            "type": "string",
+            "enum": [
+              "realized",
+              "forward_looking"
+            ],
+            "title": "Timing"
+          },
+          "magnitude": {
+            "type": "string",
+            "enum": [
+              "minor",
+              "moderate",
+              "major"
+            ],
+            "title": "Magnitude"
+          },
+          "stated_change": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stated Change"
+          },
+          "control_subtype": {
+            "type": "string",
+            "enum": [
+              "acquired",
+              "acquirer",
+              "divestiture",
+              "spin_off",
+              "not_applicable"
+            ],
+            "title": "Control Subtype"
+          },
+          "novelty": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "new",
+                  "changed",
+                  "reiterated"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Novelty"
+          },
+          "quote": {
+            "type": "string",
+            "title": "Quote"
+          },
+          "masked": {
+            "type": "boolean",
+            "title": "Masked"
+          },
+          "counterparties": {
+            "items": {
+              "$ref": "#/components/schemas/StatementCounterparty"
+            },
+            "type": "array",
+            "title": "Counterparties"
+          }
+        },
+        "type": "object",
+        "required": [
+          "accession",
+          "channel",
+          "subject",
+          "quantity_direction",
+          "tone",
+          "scope",
+          "timing",
+          "magnitude",
+          "stated_change",
+          "control_subtype",
+          "novelty",
+          "quote",
+          "masked",
+          "counterparties"
+        ],
+        "title": "ShockStatement",
+        "description": "One economic claim of a disclosure, typed, with its Verified quote (spec 6.3)."
+      },
+      "StatementCounterparty": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "customer",
+              "supplier",
+              "competitor",
+              "acquirer",
+              "acquired",
+              "other"
+            ],
+            "title": "Role"
+          },
+          "company": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Company"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "role",
+          "company"
+        ],
+        "title": "StatementCounterparty"
       },
       "Status": {
         "properties": {
@@ -1533,6 +2227,107 @@
           "notes"
         ],
         "title": "Status"
+      },
+      "Target": {
+        "properties": {
+          "link": {
+            "$ref": "#/components/schemas/Link"
+          },
+          "ranges": {
+            "items": {
+              "$ref": "#/components/schemas/Range"
+            },
+            "type": "array",
+            "title": "Ranges"
+          },
+          "range_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Range Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "link",
+          "ranges",
+          "range_note"
+        ],
+        "title": "Target",
+        "description": "A firm linked to an Event's Source that traded at the latest session, by its role toward\nthe Source."
+      },
+      "UnnamedDependency": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "customer",
+              "supplier"
+            ],
+            "title": "Role"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Share"
+          },
+          "share_of": {
+            "type": "string",
+            "enum": [
+              "revenue",
+              "purchases",
+              "receivables",
+              "other",
+              "not_stated"
+            ],
+            "title": "Share Of"
+          },
+          "quote": {
+            "type": "string",
+            "title": "Quote"
+          },
+          "accession": {
+            "type": "string",
+            "title": "Accession"
+          },
+          "accepted_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Accepted At"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "role",
+          "label",
+          "share",
+          "share_of",
+          "quote",
+          "accession",
+          "accepted_at",
+          "url"
+        ],
+        "title": "UnnamedDependency",
+        "description": "A disclosed reliance on a counterparty whose identity is not disclosed."
       },
       "UpcomingEvent": {
         "properties": {

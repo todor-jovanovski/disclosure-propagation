@@ -216,18 +216,16 @@ def test_a_portfolio_with_a_new_listing_withholds_its_range(client: TestClient) 
     assert "volatility" in portfolio["range_note"]
 
 
-def test_the_calendar_lists_releases_of_companies_that_move_with_holdings(
-    client: TestClient,
-) -> None:
+def test_the_calendar_lists_releases_of_companies_linked_to_holdings(client: TestClient) -> None:
     hold(client, {1: 100}, [])
 
     calendar = get(client, "/v1/calendar", at(date(2022, 1, 10), 12))
 
     assert calendar["sessions"] == [f"2022-01-{day}" for day in range(10, 15)]
     assert [
-        (entry["event"]["company"]["cik"], entry["relation"], entry["via"]["cik"])
+        (entry["event"]["company"]["cik"], entry["relation"], entry["via"]["cik"], entry["role"])
         for entry in calendar["entries"]
-    ] == [(2, "moves_with", 1)]
+    ] == [(2, "linked", 1, "supplier")]
     assert {item["horizon_days"] for item in calendar["ranges"]} == {5}
 
 

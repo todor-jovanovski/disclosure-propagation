@@ -219,8 +219,10 @@ export interface components {
              * Relation
              * @enum {string}
              */
-            relation: "holding" | "watchlist" | "moves_with";
+            relation: "holding" | "watchlist" | "linked" | "moves_with";
             via: components["schemas"]["Company"] | null;
+            /** Role */
+            role: ("customer" | "supplier" | "competitor") | null;
         };
         /** Company */
         Company: {
@@ -249,13 +251,27 @@ export interface components {
             next_event: components["schemas"]["UpcomingEvent"] | null;
             /** Recent Events */
             recent_events: components["schemas"]["Event"][];
+            network: components["schemas"]["CompanyNetwork"] | null;
             /** Moves With */
             moves_with: components["schemas"]["Partner"][];
+        };
+        /** CompanyNetwork */
+        CompanyNetwork: {
+            /** Reports Read */
+            reports_read: boolean;
+            /** Links */
+            links: components["schemas"]["Link"][];
+            /** Unnamed Dependencies */
+            unnamed_dependencies: components["schemas"]["UnnamedDependency"][];
+            /** Linked Events */
+            linked_events: components["schemas"]["Event"][];
         };
         /** Disclosure */
         Disclosure: {
             /** Accession */
             accession: string;
+            /** Form */
+            form: string;
             /**
              * Accepted At
              * Format: date-time
@@ -309,8 +325,49 @@ export interface components {
              */
             as_of: string;
             event: components["schemas"]["Event"];
+            shock_card: components["schemas"]["ShockCard"] | null;
+            /** Targets */
+            targets: components["schemas"]["Target"][] | null;
             /** Moves With */
             moves_with: components["schemas"]["Partner"][];
+        };
+        /** Guidance */
+        Guidance: {
+            /** Accession */
+            accession: string;
+            /**
+             * Item
+             * @enum {string}
+             */
+            item: "revenue" | "eps_diluted_gaap" | "eps_adjusted" | "gross_margin" | "operating_margin" | "operating_income" | "free_cash_flow" | "capital_expenditures" | "other";
+            /** Label */
+            label: string;
+            /** Horizon */
+            horizon: string;
+            /** Horizon End */
+            horizon_end: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "given" | "withdrawn";
+            /** Low Text */
+            low_text: string | null;
+            /** High Text */
+            high_text: string | null;
+            /** Low */
+            low: number | null;
+            /** High */
+            high: number | null;
+            /**
+             * Scale
+             * @enum {string}
+             */
+            scale: "units" | "thousands" | "millions" | "billions";
+            /** Currency */
+            currency: string;
+            /** Percent */
+            percent: boolean;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -326,6 +383,72 @@ export interface components {
             holdings: components["schemas"]["Position"][];
             /** Watchlist */
             watchlist: number[];
+        };
+        /**
+         * Link
+         * @description A Link seen from one of its firms: the other firm, by its role toward that one.
+         */
+        Link: {
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "customer" | "supplier" | "competitor";
+            company: components["schemas"]["Company"] | null;
+            /** Name */
+            name: string;
+            /**
+             * Since
+             * Format: date-time
+             */
+            since: string;
+            /**
+             * Flow
+             * @enum {string}
+             */
+            flow: "goods" | "services" | "ip_license" | "distribution" | "unknown" | "not_applicable";
+            /** Revenue Share */
+            revenue_share: number | null;
+            /**
+             * Supplier Dependency
+             * @enum {string}
+             */
+            supplier_dependency: "largest_customer" | "significant_customer" | "mentioned" | "not_applicable";
+            /**
+             * Customer Dependency
+             * @enum {string}
+             */
+            customer_dependency: "sole_source" | "limited_sources" | "one_of_several" | "mentioned" | "not_applicable";
+            /**
+             * Specificity
+             * @enum {string}
+             */
+            specificity: "unknown" | "specific" | "generic" | "not_applicable";
+            /**
+             * Prominence
+             * @enum {string}
+             */
+            prominence: "principal" | "listed" | "not_applicable";
+            /** Evidence */
+            evidence: components["schemas"]["LinkEvidence"][];
+        };
+        /**
+         * LinkEvidence
+         * @description One annual report's statement of a Link, with its Verified quotes.
+         */
+        LinkEvidence: {
+            discloser: components["schemas"]["Company"];
+            /** Accession */
+            accession: string;
+            /**
+             * Accepted At
+             * Format: date-time
+             */
+            accepted_at: string;
+            /** Url */
+            url: string;
+            /** Quotes */
+            quotes: string[];
         };
         /**
          * Partner
@@ -459,6 +582,34 @@ export interface components {
             /** Expected */
             expected: number | null;
         };
+        /** ReportedFigure */
+        ReportedFigure: {
+            /** Accession */
+            accession: string;
+            /**
+             * Item
+             * @enum {string}
+             */
+            item: "eps_diluted_gaap" | "eps_adjusted" | "revenue";
+            /**
+             * Period
+             * @enum {string}
+             */
+            period: "quarter" | "half_year" | "nine_months" | "full_year" | "month";
+            /** Period End */
+            period_end: string | null;
+            /** Value Text */
+            value_text: string;
+            /** Value */
+            value: number | null;
+            /**
+             * Scale
+             * @enum {string}
+             */
+            scale: "units" | "thousands" | "millions" | "billions";
+            /** Currency */
+            currency: string;
+        };
         /** Serving */
         Serving: {
             /**
@@ -471,6 +622,87 @@ export interface components {
             /** Code Dirty */
             code_dirty: boolean;
         };
+        /**
+         * ShockCard
+         * @description An Event's content as known at the moment: its Release kind, Shock statements, Reported
+         *     figures and guidance, from the disclosures read so far.
+         */
+        ShockCard: {
+            /** Release Kind */
+            release_kind: ("scheduled_release" | "preliminary_release" | "update") | null;
+            /** Statements */
+            statements: components["schemas"]["ShockStatement"][];
+            /** Figures */
+            figures: components["schemas"]["ReportedFigure"][];
+            /** Guidance */
+            guidance: components["schemas"]["Guidance"][];
+        };
+        /**
+         * ShockStatement
+         * @description One economic claim of a disclosure, typed, with its Verified quote (spec 6.3).
+         */
+        ShockStatement: {
+            /** Accession */
+            accession: string;
+            /**
+             * Channel
+             * @enum {string}
+             */
+            channel: "demand" | "supply" | "input_cost" | "pricing" | "inventory" | "investment" | "financial_condition" | "corporate_control" | "reporting_integrity" | "regulation" | "idiosyncratic";
+            /** Subject */
+            subject: string;
+            /**
+             * Quantity Direction
+             * @enum {string}
+             */
+            quantity_direction: "up" | "down" | "not_applicable";
+            /**
+             * Tone
+             * @enum {string}
+             */
+            tone: "positive" | "negative";
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "firm_specific" | "market_wide" | "economy_wide";
+            /**
+             * Timing
+             * @enum {string}
+             */
+            timing: "realized" | "forward_looking";
+            /**
+             * Magnitude
+             * @enum {string}
+             */
+            magnitude: "minor" | "moderate" | "major";
+            /** Stated Change */
+            stated_change: string | null;
+            /**
+             * Control Subtype
+             * @enum {string}
+             */
+            control_subtype: "acquired" | "acquirer" | "divestiture" | "spin_off" | "not_applicable";
+            /** Novelty */
+            novelty: ("new" | "changed" | "reiterated") | null;
+            /** Quote */
+            quote: string;
+            /** Masked */
+            masked: boolean;
+            /** Counterparties */
+            counterparties: components["schemas"]["StatementCounterparty"][];
+        };
+        /** StatementCounterparty */
+        StatementCounterparty: {
+            /** Name */
+            name: string;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "customer" | "supplier" | "competitor" | "acquirer" | "acquired" | "other";
+            company: components["schemas"]["Company"] | null;
+        };
         /** Status */
         Status: {
             /** Api Version */
@@ -482,6 +714,49 @@ export interface components {
             filings_through: string | null;
             /** Notes */
             notes: string[];
+        };
+        /**
+         * Target
+         * @description A firm linked to an Event's Source that traded at the latest session, by its role toward
+         *     the Source.
+         */
+        Target: {
+            link: components["schemas"]["Link"];
+            /** Ranges */
+            ranges: components["schemas"]["Range"][];
+            /** Range Note */
+            range_note: string | null;
+        };
+        /**
+         * UnnamedDependency
+         * @description A disclosed reliance on a counterparty whose identity is not disclosed.
+         */
+        UnnamedDependency: {
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "customer" | "supplier";
+            /** Label */
+            label: string;
+            /** Share */
+            share: number | null;
+            /**
+             * Share Of
+             * @enum {string}
+             */
+            share_of: "revenue" | "purchases" | "receivables" | "other" | "not_stated";
+            /** Quote */
+            quote: string;
+            /** Accession */
+            accession: string;
+            /**
+             * Accepted At
+             * Format: date-time
+             */
+            accepted_at: string;
+            /** Url */
+            url: string;
         };
         /**
          * UpcomingEvent

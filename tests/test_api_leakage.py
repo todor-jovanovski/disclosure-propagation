@@ -4,6 +4,8 @@ only what was known at that moment.
 The truncated store is cut by each table's Knowledge time, written here independently of the API's
 own filters: prices at a session's close, filings at acceptance, names when known (with ends still
 to come read as open), and correlation partners at the close of the session they were measured on.
+The model steps' tables are cut by the acceptance of what each partition read, an annual report or a
+disclosure, and a Novelty judged with a disclosure accepted later is not known yet.
 """
 
 from datetime import date, datetime
@@ -20,7 +22,13 @@ from disprop.api.publish import publish
 from disprop.api.state import HoldingsStore
 from disprop.tables import Tables
 from tests import serving_store
-from tests.serving_store import ALPHA_EXIT_COSTS, BETA_EXIT_COSTS, at
+from tests.serving_store import (
+    ALPHA_EXIT_COSTS,
+    ALPHA_JULY_RELEASE,
+    BETA_EXIT_COSTS,
+    GAMMA_SIX_K,
+    at,
+)
 
 TOKEN = "test-token"
 HOLDINGS = Holdings(
@@ -58,11 +66,53 @@ def known_at(tables: Tables, moment: datetime, root: Path) -> Tables:
         "correlation_partners": tables.read("correlation_partners").filter(
             pl.col("as_of").is_in(closed.implode())
         ),
+        "disclosure_screens": tables.read("disclosure_screens").filter(
+            pl.col("accepted_at") <= moment
+        ),
+        "filings": tables.read("filings").filter(pl.col("accepted_at") <= moment),
+        "sic_history": tables.read("sic_history").filter(pl.col("known_at") <= moment),
+        "annual_reports": tables.read("annual_reports").filter(pl.col("accepted_at") <= moment),
+        "link_evidence": tables.read("link_evidence").filter(pl.col("accepted_at") <= moment),
+        "shock_cards": _cards_known_at(tables.read("shock_cards"), moment),
     }
     copy = Tables(root)
     for dataset, frame in frames.items():
-        copy.write(dataset, "all", frame, fingerprint="test")
+        partition = "development" if dataset == "shock_cards" else "all"
+        copy.write(dataset, partition, frame, fingerprint="test")
+    accepted = dict(
+        pl.concat(
+            [
+                tables.read(dataset).select("accession", "accepted_at")
+                for dataset in ("event_filings", "disclosure_screens", "annual_reports")
+            ]
+        ).iter_rows()
+    )
+    for dataset in (
+        "resolved_link_records",
+        "unnamed_dependencies",
+        "disclosure_classes",
+        "shock_statements",
+        "unmasked_quotes",
+        "release_kinds",
+        "reported_figures",
+        "guidance",
+    ):
+        for partition in tables.partitions(dataset):
+            if accepted[partition] <= moment:
+                copy.write(dataset, partition, tables.read(dataset, [partition]), "test")
     return copy
+
+
+def _cards_known_at(cards: pl.DataFrame, moment: datetime) -> pl.DataFrame:
+    """The statements known at the moment, with Novelty only where every statement of the Event
+    it was judged with is."""
+    complete = cards.group_by("event_id").agg((pl.col("accepted_at").max() <= moment).alias("done"))
+    return (
+        cards.filter(pl.col("accepted_at") <= moment)
+        .join(complete, on="event_id")
+        .with_columns(pl.when("done").then(pl.col("novelty")).alias("novelty"))
+        .drop("done")
+    )
 
 
 def client_for(tables: Tables, root: Path) -> TestClient:
@@ -89,7 +139,8 @@ def answers(client: TestClient, moment: datetime) -> dict[str, Any]:
         "/v1/companies?query=b",
         f"/v1/events/{BETA_EXIT_COSTS}",
         f"/v1/events/{ALPHA_EXIT_COSTS}",
-        "/v1/events/0000000001-06",
+        f"/v1/events/{ALPHA_JULY_RELEASE}",
+        f"/v1/events/{GAMMA_SIX_K}",
         "/v1/updates?since=2021-01-01T00:00:00Z",
     ]
     result = {}
@@ -127,5 +178,21 @@ def test_the_moments_exercise_what_they_should(store: tuple[Tables, TestClient])
 
     assert early["/v1/companies/3"][0] == 404
     assert merged[f"/v1/events/{ALPHA_EXIT_COSTS}"][0] == 200
-    assert len(merged["/v1/events/0000000001-06"][1]["event"]["disclosures"]) == 2
+    release = merged[f"/v1/events/{ALPHA_JULY_RELEASE}"][1]
+    assert len(release["event"]["disclosures"]) == 2
+    assert [statement["novelty"] for statement in release["shock_card"]["statements"]] == [
+        "changed",
+        "new",
+    ]
+    before_exit_costs = answers(full, at(date(2022, 7, 28), 11))
+    card = before_exit_costs[f"/v1/events/{ALPHA_JULY_RELEASE}"][1]["shock_card"]
+    assert [statement["novelty"] for statement in card["statements"]] == [None]
+
+    def competitors(moment: datetime) -> list[str]:
+        links = answers(full, moment)["/v1/companies/1"][1]["network"]["links"]
+        return [link["name"] for link in links if link["role"] == "competitor"]
+
+    # Gamma's delisting notice came on 3 October; its deregistration confirmed it on 1 November.
+    assert competitors(at(date(2022, 10, 27), 21, 5)) == ["Gamma Holdings"]
+    assert competitors(at(date(2022, 11, 15), 15)) == []
     assert all(status == 200 for status, _ in answers(full, MOMENTS[-1]).values())

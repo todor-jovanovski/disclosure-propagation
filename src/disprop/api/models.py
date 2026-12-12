@@ -8,10 +8,41 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from disprop.extraction import (
+    CustomerDependency,
+    Flow,
+    Prominence,
+    ShareOf,
+    Specificity,
+    SupplierDependency,
+    UnnamedRole,
+)
+from disprop.extraction import Role as LinkRole
+from disprop.figures import (
+    FigureItem,
+    FigurePeriod,
+    GuidanceStatus,
+    GuidedItem,
+    ReleaseKind,
+    Scale,
+)
+from disprop.novelty import Novelty
+from disprop.statements import (
+    Channel,
+    ControlSubtype,
+    CounterpartyRole,
+    Magnitude,
+    QuantityDirection,
+    Scope,
+    Timing,
+    Tone,
+)
+
 EventClass = Literal["earnings", "material"]
 Membership = Literal["holding", "watchlist"]
-# How a company on the calendar relates to the user's: held, watched, or moving with one of those.
-Relation = Literal["holding", "watchlist", "moves_with"]
+# How a company on the calendar relates to the user's: held, watched, linked to one of those by a
+# Link, or moving with one of those.
+Relation = Literal["holding", "watchlist", "linked", "moves_with"]
 
 
 class ApiModel(BaseModel):
@@ -65,7 +96,9 @@ class UpcomingEvent(ApiModel):
 
 class Disclosure(ApiModel):
     accession: str
+    form: str
     accepted_at: datetime
+    # An 8-K's items; a 6-K has none.
     items: list[str]
     url: str
 
@@ -92,6 +125,135 @@ class Partner(ApiModel):
     correlation: float
     # The session whose trailing returns the correlation was measured on.
     measured_on: date
+
+
+class LinkEvidence(ApiModel):
+    """One annual report's statement of a Link, with its Verified quotes."""
+
+    discloser: Company
+    accession: str
+    accepted_at: datetime
+    url: str
+    quotes: list[str]
+
+
+class Link(ApiModel):
+    """A Link seen from one of its firms: the other firm, by its role toward that one."""
+
+    role: LinkRole
+    # The other firm when it is a Listed firm; an External entity has no CIK.
+    company: Company | None
+    name: str
+    # The start of its current Validity period.
+    since: datetime
+    # Its attributes as each firm's latest report known at the moment states them (spec 5.6).
+    flow: Flow
+    revenue_share: float | None
+    supplier_dependency: SupplierDependency
+    customer_dependency: CustomerDependency
+    specificity: Specificity
+    prominence: Prominence
+    # The reports of its current Validity period known at the moment, latest first.
+    evidence: list[LinkEvidence]
+
+
+class UnnamedDependency(ApiModel):
+    """A disclosed reliance on a counterparty whose identity is not disclosed."""
+
+    role: UnnamedRole
+    label: str
+    share: float | None
+    share_of: ShareOf
+    quote: str
+    accession: str
+    accepted_at: datetime
+    url: str
+
+
+class CompanyNetwork(ApiModel):
+    # Whether the company's own annual reports are read for Links; other firms' reports can link
+    # it either way.
+    reports_read: bool
+    links: list[Link]
+    # From its latest annual report read, renewed within 15 months like a Link.
+    unnamed_dependencies: list[UnnamedDependency]
+    # Recent Events at its linked Listed firms, latest first.
+    linked_events: list[Event]
+
+
+class StatementCounterparty(ApiModel):
+    name: str
+    role: CounterpartyRole
+    # The Listed firm the name was resolved to, if any.
+    company: Company | None
+
+
+class ShockStatement(ApiModel):
+    """One economic claim of a disclosure, typed, with its Verified quote (spec 6.3)."""
+
+    accession: str
+    channel: Channel
+    subject: str
+    quantity_direction: QuantityDirection
+    tone: Tone
+    scope: Scope
+    timing: Timing
+    magnitude: Magnitude
+    stated_change: str | None
+    control_subtype: ControlSubtype
+    # Null until every disclosure of the Event it was judged with is known.
+    novelty: Novelty | None
+    # The quote as filed; still masked, with placeholders such as "[Company]", when the filing did
+    # not read it back.
+    quote: str
+    masked: bool
+    counterparties: list[StatementCounterparty]
+
+
+class ReportedFigure(ApiModel):
+    accession: str
+    item: FigureItem
+    period: FigurePeriod
+    period_end: date | None
+    value_text: str
+    value: float | None
+    scale: Scale
+    currency: str
+
+
+class Guidance(ApiModel):
+    accession: str
+    item: GuidedItem
+    label: str
+    horizon: str
+    horizon_end: date | None
+    status: GuidanceStatus
+    low_text: str | None
+    high_text: str | None
+    low: float | None
+    high: float | None
+    scale: Scale
+    currency: str
+    percent: bool
+
+
+class ShockCard(ApiModel):
+    """An Event's content as known at the moment: its Release kind, Shock statements, Reported
+    figures and guidance, from the disclosures read so far."""
+
+    release_kind: ReleaseKind | None
+    statements: list[ShockStatement]
+    figures: list[ReportedFigure]
+    guidance: list[Guidance]
+
+
+class Target(ApiModel):
+    """A firm linked to an Event's Source that traded at the latest session, by its role toward
+    the Source."""
+
+    link: Link
+    ranges: list[Range]
+    range_note: str | None
 
 
 class Position(ApiModel):
@@ -146,8 +308,10 @@ class PortfolioHistory(ApiModel):
 class CalendarEntry(ApiModel):
     event: UpcomingEvent
     relation: Relation
-    # For "moves_with", the holding or watched company it moves with.
+    # For "linked" and "moves_with", the holding or watched company it is linked to or moves with.
     via: Company | None = None
+    # For "linked", its role toward that company.
+    role: LinkRole | None = None
 
 
 class Calendar(ApiModel):
@@ -168,12 +332,18 @@ class CompanyDetail(ApiModel):
     range_note: str | None
     next_event: UpcomingEvent | None
     recent_events: list[Event]
+    # Null until the company network is published.
+    network: CompanyNetwork | None
     moves_with: list[Partner]
 
 
 class EventDetail(ApiModel):
     as_of: datetime
     event: Event
+    # Null until one of the Event's disclosures has been read for Shock statements.
+    shock_card: ShockCard | None
+    # The Source's linked Listed firms; null until the company network is published.
+    targets: list[Target] | None
     moves_with: list[Partner]
 
 

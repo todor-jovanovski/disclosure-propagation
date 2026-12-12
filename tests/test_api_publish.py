@@ -4,6 +4,7 @@ import duckdb
 import pytest
 
 from disprop.api.publish import (
+    MODEL_TABLES,
     SERVING_TABLES,
     SERVING_VERSION,
     InputChangedError,
@@ -46,6 +47,35 @@ def test_officer_changes_wait_for_their_classification(tables: Tables, tmp_path:
         }
     assert serving_store.BETA_EXIT_COSTS in accessions
     assert serving_store.BETA_OFFICER_CHANGE not in accessions
+
+
+def test_model_tables_publish_empty_with_their_steps_schemas_until_their_run(
+    tmp_path: Path,
+) -> None:
+    tables = serving_store.build(tmp_path / "tables", model_tables=False)
+    target = tmp_path / "disprop.duckdb"
+
+    published = publish(tables, target)
+
+    with duckdb.connect(str(target), read_only=True) as con:
+        partitions = dict(con.execute("SELECT dataset, partitions FROM inputs").fetchall())
+        columns = {row[0] for row in con.execute("DESCRIBE statements").fetchall()}
+    assert {dataset: partitions[dataset] for dataset in MODEL_TABLES} == dict.fromkeys(
+        MODEL_TABLES, 0
+    )
+    assert published.rows["link_evidence"] == published.rows["statements"] == 0
+    assert {"quote", "masked_quote", "names", "novelty_known_at"} <= columns
+    assert published.rows["event_disclosures"] == 18
+
+
+def test_classified_disclosures_join_the_events(tables: Tables, tmp_path: Path) -> None:
+    target = tmp_path / "disprop.duckdb"
+    publish(tables, target)
+
+    with duckdb.connect(str(target), read_only=True) as con:
+        forms = dict(con.execute("SELECT accession, form FROM event_disclosures").fetchall())
+    assert forms[serving_store.GAMMA_SIX_K] == "6-K"
+    assert serving_store.BETA_OFFICER_CHANGE not in forms
 
 
 def test_only_names_are_published_as_names(tables: Tables, tmp_path: Path) -> None:

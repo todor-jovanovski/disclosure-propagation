@@ -5,6 +5,12 @@ acceptance, a name from when it was known and valid, and the return-correlation 
 close of the session they were measured on. Sessions themselves are the exchange calendar, known in
 advance. A Source's Events are merged from its disclosures known at the moment, so a disclosure that
 joins an Event later never shows in an earlier view of it.
+
+The model steps' outputs are known at the acceptance of what they read: Link evidence at its
+annual report's, Shock statements, Release kinds and Reported figures at their disclosure's. Links'
+Validity periods are computed from the evidence, reports and delistings known at the moment, and a
+statement's Novelty, judged with the rest of its Event, is known once the Event's last disclosure
+with statements is.
 """
 
 import threading
@@ -18,7 +24,9 @@ import polars as pl
 
 from disprop.api import models
 from disprop.api.publish import SERVING_VERSION
+from disprop.network import RENEWAL_MONTHS, add_months
 from disprop.steps.events import merge_events
+from disprop.steps.network import links_known_at
 
 EDGAR_ARCHIVES = "https://www.sec.gov/Archives/edgar/data"
 
@@ -288,6 +296,118 @@ class View:
         )
         return rows[0][0] if rows else None
 
+    def published(self, dataset: str) -> bool:
+        """Whether a pipeline table had any partitions when the database was published."""
+        rows = self.rows(
+            "SELECT partitions FROM inputs WHERE dataset = $dataset", {"dataset": dataset}
+        )
+        return bool(rows and rows[0][0])
+
+    def links(self, ciks: Sequence[int]) -> tuple[pl.DataFrame, pl.DataFrame]:
+        """The companies' Links whose Validity periods are open at the moment, as computed from
+        what was known then, and the evidence of each one's current period."""
+        evidence = self.frame(
+            """
+            SELECT * FROM link_evidence
+            WHERE (a_cik IN (SELECT unnest($ciks::BIGINT[]))
+                    OR b_cik IN (SELECT unnest($ciks::BIGINT[])))
+                AND accepted_at <= $moment
+            """,
+            {"ciks": list(ciks), "moment": self.moment},
+        )
+        firms = sorted(
+            set(evidence.get_column("a_cik").drop_nulls())
+            | set(evidence.get_column("b_cik").drop_nulls())
+        )
+        known = {"ciks": firms, "moment": self.moment}
+        periods = links_known_at(
+            evidence,
+            self.frame(
+                """
+                SELECT cik, accepted_at FROM link_reports
+                WHERE cik IN (SELECT unnest($ciks::BIGINT[])) AND accepted_at <= $moment
+                """,
+                known,
+            ),
+            self.frame(
+                """
+                SELECT cik, form, accepted_at FROM delisting_filings
+                WHERE cik IN (SELECT unnest($ciks::BIGINT[])) AND accepted_at <= $moment
+                """,
+                known,
+            ),
+            self.frame(
+                """
+                SELECT cik, known_at, sic FROM sic_history
+                WHERE cik IN (SELECT unnest($ciks::BIGINT[])) AND known_at <= $moment
+                """,
+                known,
+            ),
+            self.moment,
+        )
+        current = evidence.join(periods.select("link_id", "valid_from"), on="link_id").filter(
+            pl.col("accepted_at") >= pl.col("valid_from")
+        )
+        return periods, current
+
+    def external_names(self, keys: Sequence[str]) -> dict[str, str]:
+        """How the latest report known at the moment that names each External entity spells it."""
+        rows = self.rows(
+            """
+            SELECT key, arg_max(name, accepted_at) FROM external_names
+            WHERE key IN (SELECT unnest($keys::VARCHAR[])) AND accepted_at <= $moment
+            GROUP BY key
+            """,
+            {"keys": list(keys), "moment": self.moment},
+        )
+        return dict(rows)
+
+    def reports_read(self, cik: int) -> list[tuple[str, datetime]]:
+        """The company's annual reports read for Links and known at the moment, latest first."""
+        return [
+            (accession, accepted_at)
+            for accession, accepted_at in self.rows(
+                """
+                SELECT accession, accepted_at FROM link_reports
+                WHERE cik = $cik AND accepted_at <= $moment ORDER BY accepted_at DESC
+                """,
+                {"cik": cik, "moment": self.moment},
+            )
+        ]
+
+    def unnamed_dependencies(self, cik: int) -> pl.DataFrame:
+        """The Unnamed dependencies of the company's latest annual report read for Links, unless
+        15 months have passed since it without another."""
+        reports = self.reports_read(cik)
+        if not reports or add_months(reports[0][1], RENEWAL_MONTHS) <= self.moment:
+            return pl.DataFrame()
+        return self.frame(
+            "SELECT * FROM unnamed_dependencies WHERE accession = $accession ORDER BY passage",
+            {"accession": reports[0][0]},
+        )
+
+    def card_reads(self, accessions: Sequence[str]) -> set[str]:
+        """The disclosures among `accessions` read for their Shock card."""
+        rows = self.rows(
+            """
+            SELECT accession FROM card_reads
+            WHERE accession IN (SELECT unnest($accessions::VARCHAR[]))
+            """,
+            {"accessions": list(accessions)},
+        )
+        return {row[0] for row in rows}
+
+    def card_rows(self, table: str, accessions: Sequence[str]) -> pl.DataFrame:
+        """A Shock card table's rows of the disclosures, known at the moment."""
+        return self.frame(
+            f"""
+            SELECT * FROM {table}
+            WHERE accession IN (SELECT unnest($accessions::VARCHAR[])) AND accepted_at <= $moment
+            ORDER BY accepted_at, accession
+            """,
+            {"accessions": list(accessions), "moment": self.moment},
+        )
+
     def known_ciks(self, ciks: Sequence[int]) -> set[int]:
         """The companies among `ciks` that have prices at all."""
         rows = self.rows(
@@ -297,12 +417,16 @@ class View:
         return {row[0] for row in rows}
 
 
+def filing_url(cik: int, accession: str) -> str:
+    """A filing's index page on EDGAR."""
+    return f"{EDGAR_ARCHIVES}/{cik}/{accession.replace('-', '')}/{accession}-index.htm"
+
+
 def _disclosure(row: Mapping[str, Any]) -> models.Disclosure:
-    accession = row["accession"]
-    folder = accession.replace("-", "")
     return models.Disclosure(
-        accession=accession,
+        accession=row["accession"],
+        form=row["form"],
         accepted_at=row["accepted_at"],
         items=row["items"],
-        url=f"{EDGAR_ARCHIVES}/{row['cik']}/{folder}/{accession}-index.htm",
+        url=filing_url(row["cik"], row["accession"]),
     )

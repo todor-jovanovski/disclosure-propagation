@@ -5,6 +5,7 @@ with the returns after it (spec 16.3).
 """
 
 import math
+from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
 from typing import Any
@@ -15,9 +16,12 @@ import polars as pl
 from disprop.api import models
 from disprop.api.calendar import estimate_release
 from disprop.api.history import adjusted_closes, holdings_values
-from disprop.api.serving import View
+from disprop.api.serving import View, filing_url
 from disprop.baseline_ranges import COVERAGES, HORIZONS
+from disprop.masking import fill_names
+from disprop.network import LEVELS, link_attributes
 from disprop.portfolio import portfolio_ranges, portfolio_series
+from disprop.steps.novelty import KIND_STRENGTH
 
 EASTERN = ZoneInfo("America/New_York")
 # Returns read for a portfolio's range: the 12 calibration months and the volatility's warm-up.
@@ -37,7 +41,11 @@ NOTES = (
     "officer.",
     '"Moves with" lists the companies whose returns moved most with a company\'s; it is not a '
     "company link.",
+    "Links are rebuilt as of each moment from the annual reports known then, and a delisting "
+    "ends a company's Links once its deregistration is filed.",
+    "Shock statements were typed with the company's names masked; their quotes are shown as filed.",
 )
+ROLES = ("customer", "supplier", "competitor")
 
 
 def status(view: View, api_version: str) -> models.Status:
@@ -225,24 +233,33 @@ def portfolio_history(
 
 def calendar(view: View, holdings: models.Holdings) -> models.Calendar:
     """The Earnings Events expected over the coming five sessions at the held and watched
-    companies and at the companies whose returns move with theirs."""
+    companies, at the Listed firms linked to them (the Network event calendar), and at the
+    companies whose returns move with theirs."""
     sessions = view.sessions_after(CALENDAR_SESSIONS)
     held = [position.cik for position in holdings.holdings]
-    relations: dict[int, tuple[models.Relation, models.Company | None]] = {}
-    relations |= dict.fromkeys(held, ("holding", None))
-    relations |= dict.fromkeys(holdings.watchlist, ("watchlist", None))
-    for cik in list(relations):
+    own = [*held, *holdings.watchlist]
+    companies = view.companies(own)
+    # Each company's relation, the company of the user's it relates through, and its role.
+    relations: dict[int, tuple[models.Relation, models.Company | None, models.LinkRole | None]]
+    relations = {cik: ("holding" if cik in held else "watchlist", None, None) for cik in own}
+    links = links_of(view, own)
+    for cik in own:
+        for link in links[cik]:
+            if link.company is not None and link.company.cik not in relations:
+                relations[link.company.cik] = ("linked", companies[cik], link.role)
+    for cik in own:
         for partner in view.partners(cik, CALENDAR_PARTNERS):
             if partner.company.cik not in relations:
-                via = view.companies([cik])[cik]
-                relations[partner.company.cik] = ("moves_with", via)
+                relations[partner.company.cik] = ("moves_with", companies[cik], None)
     releases = next_releases(view, list(relations)) if sessions else {}
     entries = [
-        models.CalendarEntry(event=release, relation=relations[cik][0], via=relations[cik][1])
+        models.CalendarEntry(
+            event=release, relation=relations[cik][0], via=relations[cik][1], role=relations[cik][2]
+        )
         for cik, release in releases.items()
         if sessions[0] <= release.release_date <= sessions[-1]
     ]
-    order = {"holding": 0, "watchlist": 1, "moves_with": 2}
+    order = {"holding": 0, "watchlist": 1, "linked": 2, "moves_with": 3}
     entries.sort(key=lambda entry: (entry.event.release_date, order[entry.relation]))
     prices = {row["cik"]: row for row in view.prices(held).iter_rows(named=True)}
     values = {
@@ -273,7 +290,203 @@ def company_detail(view: View, cik: int) -> models.CompanyDetail | None:
         range_note=note,
         next_event=next_releases(view, [cik]).get(cik),
         recent_events=view.events([cik])[:RECENT_EVENTS],
+        network=company_network(view, cik),
         moves_with=view.partners(cik, PARTNERS),
+    )
+
+
+def _role(link_type: str, side: str) -> models.LinkRole:
+    """The role of a Link's other firm toward the firm on `side`: a Supply link runs from its
+    Supplier (a) to its Customer (b)."""
+    if link_type == "competition":
+        return "competitor"
+    return "customer" if side == "a" else "supplier"
+
+
+def _order(link: models.Link) -> tuple[Any, ...]:
+    """Customers, suppliers, then competitors, each the most depended on first."""
+    if link.role == "customer":
+        strength = (
+            link.revenue_share or 0.0,
+            LEVELS["supplier_dependency"].index(link.supplier_dependency),
+        )
+    elif link.role == "supplier":
+        strength = (
+            LEVELS["customer_dependency"].index(link.customer_dependency),
+            LEVELS["specificity"].index(link.specificity),
+        )
+    else:
+        strength = (LEVELS["prominence"].index(link.prominence), 0)
+    return (
+        ROLES.index(link.role),
+        [-value for value in strength],
+        link.company is None,
+        link.name.casefold(),
+    )
+
+
+def links_of(view: View, ciks: Sequence[int]) -> dict[int, list[models.Link]]:
+    """Each company's Links open at the moment, seen from it."""
+    result: dict[int, list[models.Link]] = {cik: [] for cik in ciks}
+    periods, evidence = view.links(ciks)
+    if periods.is_empty():
+        return result
+    attributes = {row["link_id"]: row for row in link_attributes(evidence).iter_rows(named=True)}
+    firms = {
+        cik
+        for column in ("a_cik", "b_cik")
+        for cik in periods.get_column(column).drop_nulls().to_list()
+    }
+    companies = view.companies(sorted(firms | set(evidence.get_column("discloser").to_list())))
+    keys = {
+        key
+        for column in ("a_external", "b_external")
+        for key in periods.get_column(column).drop_nulls().to_list()
+    }
+    names = view.external_names(sorted(keys))
+    reports: dict[str, list[models.LinkEvidence]] = defaultdict(list)
+    for row in evidence.sort("accepted_at", descending=True).iter_rows(named=True):
+        reports[row["link_id"]].append(
+            models.LinkEvidence(
+                discloser=companies[row["discloser"]],
+                accession=row["accession"],
+                accepted_at=row["accepted_at"],
+                url=filing_url(row["discloser"], row["accession"]),
+                quotes=row["quotes"],
+            )
+        )
+    for period in periods.iter_rows(named=True):
+        stated = attributes[period["link_id"]]
+        for side, other in (("a", "b"), ("b", "a")):
+            if period[f"{side}_cik"] not in result:
+                continue
+            other_cik: int | None = period[f"{other}_cik"]
+            key: str = period[f"{other}_external"] or ""
+            company = None if other_cik is None else companies[other_cik]
+            name = names.get(key, key) if company is None else company.name
+            result[period[f"{side}_cik"]].append(
+                models.Link(
+                    role=_role(period["link_type"], side),
+                    company=company,
+                    name=name or str(other_cik),
+                    since=period["valid_from"],
+                    flow=stated["flow"],
+                    revenue_share=stated["revenue_share"],
+                    supplier_dependency=stated["supplier_dependency"],
+                    customer_dependency=stated["customer_dependency"],
+                    specificity=stated["specificity"],
+                    prominence=stated["prominence"],
+                    evidence=reports[period["link_id"]],
+                )
+            )
+    for links in result.values():
+        links.sort(key=_order)
+    return result
+
+
+def company_network(view: View, cik: int) -> models.CompanyNetwork | None:
+    """A company's Links, Unnamed dependencies and its linked firms' recent Events; None until
+    the company network is published."""
+    if not view.published("resolved_link_records"):
+        return None
+    links = links_of(view, [cik])[cik]
+    linked = sorted({link.company.cik for link in links if link.company is not None})
+    return models.CompanyNetwork(
+        reports_read=bool(view.reports_read(cik)),
+        links=links,
+        unnamed_dependencies=[
+            models.UnnamedDependency(
+                role=row["role"],
+                label=row["label"],
+                share=row["share"],
+                share_of=row["share_of"],
+                quote=row["quote"],
+                accession=row["accession"],
+                accepted_at=row["accepted_at"],
+                url=filing_url(cik, row["accession"]),
+            )
+            for row in view.unnamed_dependencies(cik).iter_rows(named=True)
+        ],
+        linked_events=view.events(linked)[:RECENT_EVENTS],
+    )
+
+
+def targets(view: View, cik: int) -> list[models.Target] | None:
+    """The firms linked to a Source that traded at the latest session, with their ranges; None
+    until the company network is published."""
+    if not view.published("resolved_link_records"):
+        return None
+    links = links_of(view, [cik])[cik]
+    linked = [link.company.cik for link in links if link.company is not None]
+    prices = {row["cik"]: row for row in view.prices(linked).iter_rows(named=True)}
+    result = []
+    for link in links:
+        if link.company is None or link.company.cik not in prices:
+            continue
+        ranges, note = company_ranges(prices[link.company.cik])
+        result.append(models.Target(link=link, ranges=ranges, range_note=note))
+    return result
+
+
+def shock_card(view: View, event: models.Event) -> models.ShockCard | None:
+    """The Event's Shock card from its disclosures known and read at the moment; None until one
+    of them is read."""
+    accessions = [disclosure.accession for disclosure in event.disclosures]
+    if not view.card_reads(accessions):
+        return None
+    statements = view.card_rows("statements", accessions).sort("accepted_at", "statement")
+    resolved = {
+        party["cik"]
+        for parties in statements.get_column("counterparties").to_list()
+        for party in parties
+        if party["cik"] is not None
+    }
+    companies = view.companies(sorted(resolved))
+    kinds = view.card_rows("release_kinds", accessions).get_column("release_kind").to_list()
+    return models.ShockCard(
+        release_kind=min(kinds, key=KIND_STRENGTH.__getitem__) if kinds else None,
+        statements=[
+            _statement(row, companies, view.moment) for row in statements.iter_rows(named=True)
+        ],
+        figures=[
+            models.ReportedFigure(
+                **{field: row[field] for field in models.ReportedFigure.model_fields}
+            )
+            for row in view.card_rows("reported_figures", accessions).iter_rows(named=True)
+        ],
+        guidance=[
+            models.Guidance(**{field: row[field] for field in models.Guidance.model_fields})
+            for row in view.card_rows("guidance", accessions).iter_rows(named=True)
+        ],
+    )
+
+
+def _statement(
+    row: Mapping[str, Any], companies: Mapping[int, models.Company], moment: datetime
+) -> models.ShockStatement:
+    names = {name["placeholder"]: name["name"] for name in row["names"] or []}
+    return models.ShockStatement(
+        accession=row["accession"],
+        channel=row["channel"],
+        subject=fill_names(row["subject"], names),
+        quantity_direction=row["quantity_direction"],
+        tone=row["tone"],
+        scope=row["scope"],
+        timing=row["timing"],
+        magnitude=row["magnitude"],
+        stated_change=row["stated_change"] or None,
+        control_subtype=row["control_subtype"],
+        novelty=row["novelty"] if row["novelty_known_at"] <= moment else None,
+        quote=row["quote"] or row["masked_quote"],
+        masked=row["quote"] is None,
+        counterparties=[
+            models.StatementCounterparty(
+                name=party["name"],
+                role=party["role"],
+                company=None if party["cik"] is None else companies[party["cik"]],
+            )
+            for party in row["counterparties"]
+        ],
     )
 
 
@@ -288,7 +501,11 @@ def event_detail(view: View, event_id: str) -> models.EventDetail | None:
         if any(disclosure.accession == event_id for disclosure in event.disclosures)
     )
     return models.EventDetail(
-        as_of=view.moment, event=event, moves_with=view.partners(cik, PARTNERS)
+        as_of=view.moment,
+        event=event,
+        shock_card=shock_card(view, event),
+        targets=targets(view, cik),
+        moves_with=view.partners(cik, PARTNERS),
     )
 
 

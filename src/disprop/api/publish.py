@@ -4,32 +4,118 @@ Each serving table is a query over pipeline tables, run by DuckDB straight from 
 files. The file is built under a temporary name and renamed, so the API never sees it half
 written, and it records a Run manifest: the code commit and the digest of every table it read.
 Tables keep their Knowledge time columns, since the API answers as of any moment.
+
+The tables that the Research model's steps feed are read as empty, with their steps' schemas, until
+their run lands, so the API and the app take their final shape first and the next publish after
+the run fills them in.
 """
 
 import subprocess
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
 import duckdb
+import polars as pl
 
+from disprop.network import LINK_EVIDENCE_SCHEMA
+from disprop.steps.cards import SHOCK_CARDS_SCHEMA
+from disprop.steps.classification import CLASSES_SCHEMA
+from disprop.steps.coverage import DELISTING_FORMS, DEREGISTRATION_FORMS
+from disprop.steps.disclosures import SIX_K_FORMS
+from disprop.steps.events import event_disclosures
+from disprop.steps.figures import GUIDANCE_SCHEMA, RELEASE_KINDS_SCHEMA, REPORTED_FIGURES_SCHEMA
+from disprop.steps.links import UNNAMED_SCHEMA
+from disprop.steps.resolution import RESOLVED_SCHEMA
+from disprop.steps.statements import SHOCK_STATEMENTS_SCHEMA, UNMASKED_QUOTES_SCHEMA
 from disprop.tables import Tables
 
 # Raised whenever the serving tables change shape, so the API refuses a file it cannot read.
-SERVING_VERSION = 1
+SERVING_VERSION = 2
 REPOSITORY = Path(__file__).resolve().parents[3]
+
+# The pipeline tables that the Research model's steps feed, with their steps' schemas.
+MODEL_TABLES: dict[str, dict[str, pl.DataType]] = {
+    "disclosure_classes": CLASSES_SCHEMA,
+    "resolved_link_records": RESOLVED_SCHEMA,
+    "link_evidence": LINK_EVIDENCE_SCHEMA,
+    "unnamed_dependencies": UNNAMED_SCHEMA,
+    "shock_statements": SHOCK_STATEMENTS_SCHEMA,
+    "unmasked_quotes": UNMASKED_QUOTES_SCHEMA,
+    "shock_cards": SHOCK_CARDS_SCHEMA,
+    "release_kinds": RELEASE_KINDS_SCHEMA,
+    "reported_figures": REPORTED_FIGURES_SCHEMA,
+    "guidance": GUIDANCE_SCHEMA,
+}
 
 
 @dataclass(frozen=True)
 class ServingTable:
     """A table of the serving database: a query whose `{dataset}` placeholders read the named
-    pipeline tables."""
+    pipeline tables, or a function that builds it from them where the pipeline's own Python
+    logic is needed."""
 
     name: str
     inputs: tuple[str, ...]
-    query: str
+    query: str = ""
+    build: Callable[[Tables], pl.DataFrame] | None = None
+
+
+def _read(tables: Tables, dataset: str) -> pl.DataFrame:
+    """A pipeline table, or a model step's table as empty until its run lands."""
+    if tables.partitions(dataset) or dataset not in MODEL_TABLES:
+        return tables.read(dataset)
+    return pl.DataFrame(schema=MODEL_TABLES[dataset])
+
+
+def _event_disclosures(tables: Tables) -> pl.DataFrame:
+    """The disclosures that are Events on their own, timed as the pipeline times them: 8-Ks with
+    an Event item, those whose only one is 5.02 once classified as a CEO or CFO change, and 6-Ks
+    once classified as releases of results or guidance."""
+    filings = tables.read("event_filings")
+    classes = _read(tables, "disclosure_classes").select("accession", "is_event")
+    classified = classes.get_column("accession").implode()
+    six_ks = tables.read("disclosure_screens").filter(
+        pl.col("form").is_in(SIX_K_FORMS), pl.col("accession").is_in(classified)
+    )
+    timed = event_disclosures(
+        filings.filter(~pl.col("needs_classification") | pl.col("accession").is_in(classified)),
+        six_ks.select("cik", "accession", "accepted_at", "stated_date"),
+        classes,
+        tables.read("sessions"),
+    )
+    # Co-registrants file one accession under each of their CIKs.
+    forms = pl.concat(
+        [
+            filings.select("cik", "accession", pl.lit("8-K").alias("form"), "items"),
+            six_ks.select(
+                "cik", "accession", "form", pl.lit([], pl.List(pl.String)).alias("items")
+            ),
+        ]
+    )
+    return timed.join(forms, on=["cik", "accession"]).sort("cik", "accepted_at", "accession")
+
+
+def _link_reports(tables: Tables) -> pl.DataFrame:
+    """The annual reports read for Links, which renew Links or end them by their silence."""
+    read_reports = tables.partitions("resolved_link_records")
+    return (
+        tables.read("annual_reports")
+        .filter(pl.col("accession").is_in(read_reports))
+        .select("cik", "accession", "accepted_at")
+        .unique()
+        .sort("cik", "accepted_at")
+    )
+
+
+def _card_reads(tables: Tables) -> pl.DataFrame:
+    """The disclosures read for their Shock card, for Shock statements or Reported figures, with
+    or without any found."""
+    read_disclosures = set(tables.partitions("shock_statements"))
+    read_disclosures |= set(tables.partitions("reported_figures"))
+    return pl.DataFrame({"accession": sorted(read_disclosures)}, schema={"accession": pl.String})
 
 
 SERVING_TABLES = (
@@ -64,17 +150,11 @@ SERVING_TABLES = (
         """,
     ),
     # The disclosures that are Events on their own, known at acceptance; the API merges a Source's
-    # disclosures as known at its moment. 8-Ks whose only Event item is 5.02 wait for the CEO or
-    # CFO classification.
+    # disclosures as known at its moment.
     ServingTable(
         "event_disclosures",
-        ("event_filings",),
-        """
-        SELECT cik, accession, event_class, material_kinds, items, accepted_at, event_date,
-            filing_lag, day0, day0_basis, window_end
-        FROM {event_filings} WHERE NOT needs_classification
-        ORDER BY cik, accepted_at, accession
-        """,
+        ("event_filings", "disclosure_classes", "disclosure_screens", "sessions"),
+        build=_event_disclosures,
     ),
     # Every Event filing's Announcement window, known at acceptance, including officer changes
     # awaiting classification: the days a portfolio's Baseline range is calibrated without, the
@@ -94,6 +174,97 @@ SERVING_TABLES = (
         """
         SELECT cik, as_of, partner, rank, correlation FROM {correlation_partners}
         ORDER BY cik, as_of, rank
+        """,
+    ),
+    # Each annual report's evidence of a Link, known at the report's acceptance. The API computes
+    # the Validity periods open at its moment from the evidence, reports and delistings known
+    # then, since a delisting is only confirmed by a deregistration that may come months later.
+    ServingTable(
+        "link_evidence",
+        ("link_evidence",),
+        """
+        SELECT link_id, link_type, a_cik, a_external, b_cik, b_external, discloser, accession,
+            accepted_at, quotes, flow, revenue_share, supplier_dependency, customer_dependency,
+            specificity, prominence
+        FROM {link_evidence} ORDER BY link_id, accepted_at
+        """,
+    ),
+    ServingTable("link_reports", ("annual_reports", "resolved_link_records"), build=_link_reports),
+    ServingTable(
+        "delisting_filings",
+        ("filings",),
+        f"""
+        SELECT cik, form, accepted_at FROM {{filings}}
+        WHERE form IN ({", ".join(f"'{form}'" for form in DELISTING_FORMS + DEREGISTRATION_FORMS)})
+        ORDER BY cik, accepted_at
+        """,
+    ),
+    ServingTable(
+        "sic_history",
+        ("sic_history",),
+        "SELECT cik, known_at, sic FROM {sic_history} ORDER BY cik, known_at",
+    ),
+    # How the reports that name an External entity spell it, known at each report's acceptance.
+    ServingTable(
+        "external_names",
+        ("resolved_link_records",),
+        """
+        SELECT counterparty_key AS key, accepted_at, min(counterparty) AS name
+        FROM {resolved_link_records} WHERE counterparty_cik IS NULL
+        GROUP BY counterparty_key, accepted_at ORDER BY key, accepted_at
+        """,
+    ),
+    ServingTable(
+        "unnamed_dependencies",
+        ("unnamed_dependencies",),
+        """
+        SELECT cik, accession, accepted_at, passage, role, label, share, share_of, quote
+        FROM {unnamed_dependencies} WHERE quote_verified ORDER BY cik, accepted_at, passage
+        """,
+    ),
+    ServingTable("card_reads", ("shock_statements", "reported_figures"), build=_card_reads),
+    # Each verified Shock statement, known at its disclosure's acceptance, with its quote as filed.
+    # Novelty compares an Event's statements together, so it is known once the last disclosure
+    # with statements of its Event is.
+    ServingTable(
+        "statements",
+        ("shock_cards", "unmasked_quotes"),
+        """
+        SELECT cards.accession, cards.accepted_at, cards.statement, cards.channel, cards.subject,
+            cards.quantity_direction, cards.tone, cards.scope, cards.timing, cards.magnitude,
+            cards.stated_change, cards.control_subtype, cards.novelty,
+            max(cards.accepted_at) OVER (PARTITION BY cards.event_id) AS novelty_known_at,
+            cards.quote AS masked_quote, quotes.quote, quotes.names, cards.counterparties
+        FROM {shock_cards} AS cards
+        LEFT JOIN {unmasked_quotes} AS quotes USING (accession, statement)
+        ORDER BY cards.accession, cards.statement
+        """,
+    ),
+    ServingTable(
+        "release_kinds",
+        ("release_kinds",),
+        """
+        SELECT accession, accepted_at, release_kind FROM {release_kinds} WHERE kind_verified
+        ORDER BY accession
+        """,
+    ),
+    ServingTable(
+        "reported_figures",
+        ("reported_figures",),
+        """
+        SELECT accession, accepted_at, item, period, period_end, value_text, value, scale, currency
+        FROM {reported_figures} WHERE quote_verified AND value_found
+        ORDER BY accession, item, period_end
+        """,
+    ),
+    ServingTable(
+        "guidance",
+        ("guidance",),
+        """
+        SELECT accession, accepted_at, item, label, horizon, horizon_end, status, low_text,
+            high_text, low, high, scale, currency, percent
+        FROM {guidance} WHERE quote_verified AND values_found
+        ORDER BY accession, item, horizon_end
         """,
     ),
 )
@@ -138,10 +309,15 @@ def publish(
 
 def _create(con: duckdb.DuckDBPyConnection, tables: Tables, table: ServingTable) -> int:
     """Create a serving table and count its rows."""
-    sources = {dataset: _scan(tables, dataset) for dataset in table.inputs}
-    con.execute(f"CREATE TABLE {table.name} AS {table.query.format(**sources)}")
-    count = con.execute(f"SELECT count(*) FROM {table.name}").fetchone()
-    return count[0] if count else 0
+    if table.build is not None:
+        con.register("built", table.build(tables))
+        con.execute(f"CREATE TABLE {table.name} AS SELECT * FROM built")
+        con.unregister("built")
+    else:
+        sources = {dataset: _scan(con, tables, dataset) for dataset in table.inputs}
+        con.execute(f"CREATE TABLE {table.name} AS {table.query.format(**sources)}")
+    [(count,)] = con.execute(f"SELECT count(*) FROM {table.name}").fetchall()
+    return count
 
 
 def _remove(database: Path) -> None:
@@ -150,10 +326,14 @@ def _remove(database: Path) -> None:
     database.with_name(f"{database.name}.wal").unlink(missing_ok=True)
 
 
-def _scan(tables: Tables, dataset: str) -> str:
-    if not tables.partitions(dataset):
+def _scan(con: duckdb.DuckDBPyConnection, tables: Tables, dataset: str) -> str:
+    if tables.partitions(dataset):
+        return "read_parquet('{}')".format(tables.glob(dataset).replace("'", "''"))
+    if dataset not in MODEL_TABLES:
         raise FileNotFoundError(f"dataset {dataset!r} has no partitions")
-    return "read_parquet('{}')".format(tables.glob(dataset).replace("'", "''"))
+    empty = f"empty_{dataset}"
+    con.register(empty, _read(tables, dataset))
+    return empty
 
 
 def _write_manifest(
