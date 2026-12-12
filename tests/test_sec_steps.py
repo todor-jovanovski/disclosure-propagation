@@ -1,15 +1,17 @@
 import zipfile
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+import httpx
 import orjson
 import polars as pl
 import pytest
 
 from disprop.config import Settings
-from disprop.pipeline import Context, Registry, Runner
+from disprop.http import HttpClient
+from disprop.pipeline import Context, Registry, RunFailedError, Runner
 from disprop.raw import RawStore
-from disprop.steps import sec
+from disprop.steps import industries, sec
 from disprop.tables import Tables
 from tests.test_edgar import ANNUAL, EARNINGS, columns, full_index
 
@@ -62,9 +64,8 @@ def context_with_snapshot(
 
 
 def runner_for(context: Context) -> Runner:
-    return Runner(
-        Registry([sec.SEC_SUBMISSIONS, sec.SEC_FULL_INDEX, sec.FILINGS, sec.COMPANIES]), context
-    )
+    steps = [industries.FSDS_SUBMISSIONS, sec.SEC_SUBMISSIONS, sec.SEC_FULL_INDEX, sec.FILINGS]
+    return Runner(Registry([*steps, sec.COMPANIES]), context)
 
 
 def test_filings_listed_on_two_pages_appear_once(tmp_path: Path) -> None:
@@ -140,10 +141,88 @@ def test_the_full_index_is_read_for_every_quarter_since_2015() -> None:
     assert sec.index_quarters(date(2015, 3, 31)) == [(2015, 1)]
 
 
-def test_cover_pages_still_rendering_are_deferred_and_absent_ones_recorded(tmp_path: Path) -> None:
-    import httpx
+EARNINGS_ACCEPTED = datetime(2026, 11, 2, 21, 30, 23, tzinfo=UTC)
 
-    from disprop.http import HttpClient, HttpError
+
+def fsds_row(accepted_at: datetime) -> pl.DataFrame:
+    """The Financial Statement Data Sets' row of Apple's earnings release."""
+    row = {
+        "accession": EARNINGS["accessionNumber"],
+        "cik": APPLE,
+        "form": "8-K",
+        "filed": date(2026, 11, 2),
+        "accepted_at": accepted_at,
+    }
+    schema = industries.FSDS_SUBMISSIONS_SCHEMA
+    return pl.DataFrame([{name: row.get(name) for name in schema}], schema=schema)
+
+
+def test_acceptance_times_within_the_data_sets_rounding_agree() -> None:
+    filings = pl.DataFrame(
+        {
+            "cik": [APPLE],
+            "accession": [EARNINGS["accessionNumber"]],
+            "accepted_at": [EARNINGS_ACCEPTED],
+        }
+    )
+    rounded = EARNINGS_ACCEPTED.replace(second=0)
+    assert sec.contradicted_acceptances(filings, fsds_row(rounded)).is_empty()
+    # Eastern time given as UTC, as SEC's file of 11 December 2026 gave some filers' times.
+    early = EARNINGS_ACCEPTED - timedelta(hours=5)
+    contradicted = sec.contradicted_acceptances(
+        filings.with_columns(accepted_at=early), fsds_row(rounded)
+    )
+    assert contradicted.get_column("accession").to_list() == [EARNINGS["accessionNumber"]]
+
+
+def downloading_context(tmp_path: Path, archive: Path, fsds_accepted_at: datetime) -> Context:
+    """A store with the Data Sets' row of Apple's earnings, and SEC serving `archive`."""
+    content = archive.read_bytes()
+    context = Context(
+        settings=Settings(data_dir=tmp_path, sec_user_agent=""),
+        tables=Tables(tmp_path / "tables"),
+        raw=RawStore(tmp_path / "raw"),
+    )
+    context._http = HttpClient(
+        user_agent="t",
+        limits={},
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, content=content)),
+        sleep=lambda _: None,
+    )
+    context.tables.write(
+        "fsds_submissions", "2026q4", fsds_row(fsds_accepted_at), fingerprint="test"
+    )
+    return context
+
+
+def test_a_submissions_file_the_data_sets_contradict_is_not_kept(tmp_path: Path) -> None:
+    archive = tmp_path / "submissions.zip"
+    wrong = {**EARNINGS, "acceptanceDateTime": "2026-11-02T16:30:23.000Z"}
+    with zipfile.ZipFile(archive, "w") as bundle:
+        bundle.writestr("CIK0000320193.json", orjson.dumps({"filings": {"recent": columns(wrong)}}))
+    context = downloading_context(tmp_path, archive, EARNINGS_ACCEPTED)
+
+    with pytest.raises(RunFailedError, match="1 acceptance times of 1 filers"):
+        runner_for(context).run("sec_submissions")
+
+    assert context.tables.partitions("sec_submissions") == []
+
+
+def test_a_submissions_file_the_data_sets_confirm_is_kept(tmp_path: Path) -> None:
+    archive = tmp_path / "submissions.zip"
+    with zipfile.ZipFile(archive, "w") as bundle:
+        bundle.writestr(
+            "CIK0000320193.json", orjson.dumps({"filings": {"recent": columns(EARNINGS)}})
+        )
+    context = downloading_context(tmp_path, archive, EARNINGS_ACCEPTED.replace(second=0))
+
+    report = runner_for(context).run("sec_submissions")
+
+    assert context.tables.partitions("sec_submissions") == report.computed
+
+
+def test_cover_pages_still_rendering_are_deferred_and_absent_ones_recorded(tmp_path: Path) -> None:
+    from disprop.http import HttpError
     from disprop.steps.sec import fetch_cover_page
 
     requests: list[str] = []

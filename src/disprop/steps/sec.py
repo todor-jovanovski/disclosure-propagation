@@ -2,11 +2,14 @@
 
 SEC's bulk submissions file lists every filer's filings, but it is rebuilt every night, and one
 night's build listed some 52,000 filings that EDGAR never disseminated, test submissions among
-them. A filing therefore counts only if EDGAR's full index, the quarterly record of its
-dissemination feed, lists it for the same filer.
+them, and gave hundreds of filers' acceptance times four or five hours early. A filing therefore
+counts only if EDGAR's full index, the quarterly record of its dissemination feed, lists it for
+the same filer, and a file whose acceptance times the Financial Statement Data Sets contradict is
+not kept as a snapshot, so every step goes on reading the last one.
 """
 
 import logging
+from collections.abc import Callable, Set
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
@@ -124,8 +127,70 @@ def _store(context: Context, partition: str, url: str, key: str) -> RawObject:
     )
 
 
-def _download(url: str, key: str, context: Context, partition: str) -> pl.DataFrame:
+# The Financial Statement Data Sets give acceptance times to the minute.
+ACCEPTANCE_TOLERANCE = timedelta(minutes=1)
+
+
+def submission_acceptances(archive: Path, ciks: Set[int]) -> pl.DataFrame:
+    """The accession and acceptance time of every filing that some filers' documents list."""
+    filers: list[int] = []
+    accessions: list[str] = []
+    accepted: list[str] = []
+    for cik, is_main, document in edgar.iter_submission_documents(archive, ciks=ciks):
+        columns = edgar.filing_columns(document, is_main)
+        listed = columns.get("accessionNumber", [])
+        filers.extend([cik] * len(listed))
+        accessions.extend(listed)
+        accepted.extend(columns.get("acceptanceDateTime", []))
+    return pl.DataFrame(
+        {"cik": filers, "accession": accessions, "accepted_at": accepted},
+        schema={"cik": pl.Int64(), "accession": pl.String(), "accepted_at": pl.String()},
+    ).with_columns(
+        pl.col("accepted_at").str.to_datetime(
+            "%Y-%m-%dT%H:%M:%S%.3fZ", time_unit="us", time_zone="UTC"
+        )
+    )
+
+
+def contradicted_acceptances(filings: pl.DataFrame, fsds: pl.DataFrame) -> pl.DataFrame:
+    """The filings whose acceptance time differs from the Financial Statement Data Sets' own."""
+    recorded = fsds.select("accession", pl.col("accepted_at").alias("fsds_accepted_at"))
+    difference = (pl.col("accepted_at") - pl.col("fsds_accepted_at")).abs()
+    return filings.join(recorded, on="accession").filter(difference > ACCEPTANCE_TOLERANCE)
+
+
+def verify_submissions(context: Context, archive: Path, snapshot: str) -> None:
+    """Refuse a submissions file whose acceptance times SEC's Data Sets contradict.
+
+    SEC publishes each quarter's Financial Statement Data Sets once, so they keep every XBRL
+    filing's acceptance time as EDGAR recorded it, while the bulk file is rebuilt every night. The
+    wrong times of one night's build came by whole filer documents, so reading only the documents
+    of filers with XBRL filings, about half the file, finds such a build.
+    """
+    fsds = context.tables.read("fsds_submissions").select("cik", "accession", "accepted_at")
+    filers = set(fsds.get_column("cik").unique().to_list())
+    contradicted = contradicted_acceptances(submission_acceptances(archive, filers), fsds)
+    if contradicted.is_empty():
+        return
+    example = contradicted.sort("accession").row(0, named=True)
+    raise RuntimeError(
+        f"SEC's submissions file of {snapshot} gives {contradicted.height} acceptance times of "
+        f"{contradicted.get_column('cik').n_unique()} filers that the Financial Statement Data "
+        f"Sets contradict, such as {example['accession']} at {example['accepted_at']} instead of "
+        f"{example['fsds_accepted_at']}; it is not kept, and the steps go on reading the last one"
+    )
+
+
+# Checks a downloaded file against EDGAR's own record and raises if it must not be kept.
+Verify = Callable[[Context, Path, str], None]
+
+
+def _download(
+    url: str, key: str, verify: Verify | None, context: Context, partition: str
+) -> pl.DataFrame:
     stored = _store(context, partition, url, key)
+    if verify is not None:
+        verify(context, context.raw.path(stored.sha256), partition)
     row = {
         "snapshot": date.fromisoformat(partition),
         "sha256": stored.sha256,
@@ -162,13 +227,16 @@ def _full_index(context: Context, partition: str) -> pl.DataFrame:
     return pl.DataFrame(rows, schema=FULL_INDEX_SCHEMA)
 
 
-def _bulk_download(name: str, url: str, key: str) -> Step:
-    """A daily snapshot of one of EDGAR's nightly bulk archives."""
+def _bulk_download(
+    name: str, url: str, key: str, verify: Verify | None = None, inputs: tuple[str, ...] = ()
+) -> Step:
+    """A daily snapshot of one of EDGAR's nightly bulk archives, kept only if `verify` passes."""
     return Step(
         name=name,
         version="1",
-        compute=partial(_download, url, key),
+        compute=partial(_download, url, key, verify),
         partitions=today,
+        inputs=inputs,
         volatile=True,
         checks=(checks.schema(SNAPSHOT_SCHEMA),),
     )
@@ -306,7 +374,11 @@ def _xbrl_facts(context: Context, _: str) -> pl.DataFrame:
 
 
 SEC_SUBMISSIONS = _bulk_download(
-    "sec_submissions", edgar.BULK_SUBMISSIONS_URL, "bulkdata/submissions.zip"
+    "sec_submissions",
+    edgar.BULK_SUBMISSIONS_URL,
+    "bulkdata/submissions.zip",
+    verify=verify_submissions,
+    inputs=("fsds_submissions",),
 )
 SEC_COMPANYFACTS = _bulk_download(
     "sec_companyfacts", edgar.BULK_COMPANYFACTS_URL, "xbrl/companyfacts.zip"
