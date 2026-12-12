@@ -11,9 +11,9 @@ An individual investor holding US stocks cannot see how disclosures by other com
 
 - Holdings entry (tickers and share counts) and a watchlist.
 - Portfolio: the value of today's holdings over past closes with the portfolio's ranges fanning out over the next sessions, each holding's share, Baseline range and next relevant Event.
-- This week: the Network event calendar as a strip of the coming sessions, with Implied moves as context.
-- Event detail: the Event's timeline from its date through its filings to Day 0, the Shock card with verbatim quotes, Reported figures next to consensus, the "spreads to" list with ranges and the filing evidence behind each Link, and a one-hop graph.
-- Stock detail: the price over past closes with the company's ranges fanning out, customers, suppliers and competitors with evidence, Unnamed dependencies, the companies that move with it as a graph, headlines and the Track record.
+- This week: the Network event calendar as a strip of the coming sessions: the Earnings Events of the held and watched companies, of the companies linked to them and of those that move with them, with Implied moves as context.
+- Event detail: the Event's timeline from its date through its filings to Day 0, the Shock card with its statements by Channel and their quotes as filed, Reported figures and guidance (next to consensus once a feed exists), the linked companies with their ranges and the filing evidence behind each Link, and the one-hop graph.
+- Stock detail: the price over past closes with the company's ranges fanning out, customers, suppliers and competitors as a one-hop graph and by role, each opening the quotes of the filings that state it, Unnamed dependencies, recent Events at linked companies, the companies that move with it as a dashed graph, headlines and the Track record.
 - Exposure: Hidden exposure through firms the user does not hold.
 - Notifications on relevant disclosures, routed through the Ambient Intelligence component, and an offline cache of the last state.
 
@@ -45,18 +45,19 @@ Times are typed on the phone's clock; those below are Central European Summer Ti
 5. Open This week: NVIDIA's release is expected on Wednesday 25 May, marked on the strip of the week's sessions, with the portfolio's 5-day range.
 6. Open NVDA: its price with its ranges, its recent Events and the graph of the companies whose returns move with it, drawn dashed and labelled as a correlation rather than a company link.
 7. Replay as of `2022-05-26 08:00`: the notification of NVIDIA's release arrives; tapping it opens the Event, and its disclosure opens the 8-K on EDGAR.
-8. Once the network and the Shock cards are published: the Event's Shock card with its quotes, the companies it spreads to, and a Link followed to its quote in the filing.
+8. Once the model steps have run and `uv run disprop api publish` has published their tables: NVIDIA's release shows its Shock card with its quotes as filed, its Reported figures and the companies linked to NVIDIA with their ranges; on NVDA, a Link opens the quote of the filing that states it, and This week lists the releases of the companies linked to the holdings.
 
 ## Status
 
 - [x] TypeScript workspace (pnpm), API skeleton with the device token, and the client generated from its OpenAPI schema
 - [x] Publishing the serving database (`uv run disprop api publish`), with its Run manifest
 - [x] API endpoints for holdings, companies, Events, the portfolio, the calendar and updates, answering as of a moment, with leakage tests
-- [ ] Links, Shock cards and Exposure in the API, once the model tables are published
+- [x] Links, Unnamed dependencies, Shock cards, Reported figures, Targets and the linked calendar in the API and the app, built ahead of the model steps' run: published empty from the steps' schemas until then, checked on a stand-in store
+- [ ] Exposure, once the Predictive track exists (phase 10)
 - [x] App shell: tabs and stacks (Expo Router), the generated client, the connection with its device token in the secure store, the "as of" replay setting, and the offline cache (TanStack Query persisted to SQLite)
 - [x] Screens: Portfolio, holdings entry, This week, Stock detail, Event detail and Settings
 - [x] Design: a palette for ranges, relations and Event classes in light and dark, company monograms, range gauges on one scale per screen, price and portfolio charts with the ranges as a fan (Skia), the week as a strip of sessions, the Event as a timeline, the moves-with graph, and the app icon
-- [ ] Exposure and Track record screens, once Links and forecasts exist
+- [ ] Exposure and Track record screens, once forecasts exist
 - [x] Notifications: the updates feed, checked in the foreground and by a background task, passes each update through the delivery-policy seam in `src/ambient/` to a local notification, and a tap opens the Event
 - [ ] Remote push through Expo's service, once the accounts it needs exist (an Expo account, a Firebase project, and the paid Apple Developer Program for iOS)
 - [x] Demo script, replaying the real data of May 2022

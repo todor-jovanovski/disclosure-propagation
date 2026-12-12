@@ -297,6 +297,12 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
 - 2026-12-11: The Resolver offered at most 20 candidates per name, cut before candidates were ranked by listing and size, so the cut fell by alias order (lowest CIKs first): "CF" matched 31 companies' aliases in 2020, and CF Industries was cut in favor of companies with lower CIKs whose acronym is "CF".
   24 of the sample's 27,683 names have more than 20 exact or alias matches (14 with the earlier aliases); the 20 offered are now the best ranked, exact, alias and fuzzy, listed and larger first.
 
+- 2026-12-12: A Link's end is not always known when its Validity period ends, so a view of the network as of a moment recomputes the periods from what was known then instead of cutting the `links` table.
+  Renewal ends are known at their time: a lapse at the later of both firms' next annual reports read for Links, or an expiry 15 months after the last evidence.
+  Delisting ends are not: the end falls on the delisting notice (Form 25), which counts only once a deregistration (Form 15) follows within 120 days, and the table takes each firm's latest notice, which replaces an earlier one.
+  Checked on the dry store's stand-in Links (2,951 periods of the sample's 190 reports) at 168 moments from 2019 to 2025: of 108,554 Link-moments open in the table, the table and a recomputation from the evidence, reports, delisting filings and industry codes known at the moment disagree on 909 (814 open only in the table, 95 only in the recomputation), every one at a firm with a delisting notice, and none from renewals.
+  The app recomputes them (`links_known_at`), and the research use of Links at an Event should too, or carry when each end became known.
+
 ## 5. Typing disclosure content (RQ2)
 
 - 2026-12-05: Reported figures at Release come from the press release itself, because 8-K earnings exhibits carry no XBRL financial statements; the 10-Q or 10-K filed weeks later supplies the XBRL facts that check them automatically.
@@ -355,6 +361,11 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   Cardinal Health tags some quarters' EPS only as continuing operations, but continuing-operations EPS as a fallback was rejected: only 2,950 of 202,608 company-quarters (1.5%) have it without net EPS, and where both are tagged they agree to the cent in only 48%.
 - 2026-12-13: Releases often state a guidance horizon without its year ("fourth quarter" at Broadcom and Corning, "full-year" at GM, Intel and Lear in 2022), so matching guidance by the horizon as written would fail; the Reported figures task (version 2) now also reads each guidance item's place in the fiscal year (quarter, half or full year) and its fiscal year as the company numbers it, which together with the item, and the label of an item outside the list, match it to the Source's latest earlier guidance.
 - 2026-12-13: A dry run of the surprise steps on the development corpus, with Reported figures stood in from each quarter's XBRL facts as a perfect reader would give them: 765 partitions in 15 seconds, all current on a rerun; of the 2021-2023 releases with a quarterly figure, SUE is computed for 96.6% of 532 and revenue surprise for 99.8% of 562, with the year-ago quarter from XBRL 600 times, from its own release 82 times and derived 10 times; SUE's 5th, 50th and 95th percentiles are -2.4, 0.13 and 3.1.
+
+- 2026-12-12: A Shock statement's quote is read back as filed for the app, since the Research model quotes the masked text ("[Company] saw record [Brand 1] demand").
+  The step `unmasked_quotes` masks the statement's window again with the Source's Mask as of the disclosure, keeping for each masked character the span of the original it stands for, finds the quote's fragments as quote verification finds them, and maps them back; the names each placeholder stood for fill in the model's subject labels.
+  On the dry store's 3,513 stand-in statements (1,341 disclosures, quotes cut from the masked windows), all 3,513 read back, 774 of them with placeholders, at about 0.15 seconds a disclosure; the Mask masked all 3,513 windows exactly as before it kept the spans.
+  It is a pipeline step rather than part of publishing, which would parse every disclosure again on each publish, and a table of its own keeps the unmasked text out of the model steps' inputs.
 
 ## 6. Propagation (RQ3)
 
@@ -451,6 +462,10 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   Charts show closes adjusted by chaining total returns back from the latest close, so NVIDIA's 4-for-1 split of July 2021 leaves no cliff, and a portfolio's chart values today's holdings at past closes.
   Charts carry no Event markers and Event detail has no chart, so no screen pairs an Event with the returns after it before the Pre-registration; Event detail instead lays the Event out as a timeline, which shows Microsoft's January 2024 cybersecurity incident with Day 0 on its Event date, two days before its 8-K.
   The return-correlation partners are a graph of dashed lines, closer for a higher correlation, apart from the solid Links that the one-hop graph will draw; Skia (ADR-0020) draws the lines and paths, while marks, labels and touch targets stay ordinary views that screen readers and taps reach as everywhere else.
+- 2026-12-12: The app's model-table side is built before the model steps' run: publishing reads each table those steps feed as empty, with its step's schema, until it has partitions, so the API answers in its final shape and the publish after the run fills Links, Unnamed dependencies, Shock cards, Reported figures, the Event's Targets and the linked companies on the calendar.
+  Each answer stays as of its moment: Link evidence is known at its report's acceptance and Shock statements, Release kinds and Reported figures at their disclosure's, and a statement's Novelty, judged over the Event's statements together, only once the Event's last disclosure with statements is known.
+  The leakage test cuts every such table by Knowledge time, and fails when the Novelty gate, the cut of the evidence or the cut of the delisting filings is removed.
+  Exposure waits for the Predictive track (phase 10), since Hidden exposure is a share of Expected impact; until then the Event's Targets carry Baseline ranges.
 - 2026-12-14: Code availability: the repository is public on GitHub under the MIT license, and the data is not, since Alpaca's personal-use terms forbid sharing its prices or tables derived from them (ADR-0018).
   Reproducing the results takes one's own Alpaca account, a declared SEC User-Agent and a server for gpt-oss-20b; SEC's filings are public.
   A fresh clone with no data and no `.env` passes every check, which the CI on GitHub Actions repeats on each push.
