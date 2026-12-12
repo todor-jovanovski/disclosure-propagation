@@ -227,12 +227,12 @@ def normalize_text(text: str) -> str:
 
 
 # An ellipsis joining quoted fragments, bare or in brackets; NFKC turns "\u2026" into "...".
-_ELLIPSIS = re.compile(r"\s*[\[(]?\.{3,}[\])]?\s*")
+ELLIPSIS = re.compile(r"\s*[\[(]?\.{3,}[\])]?\s*")
 
 
 def verified(quote: str, passage: str) -> bool:
     """Whether a quote's fragments appear verbatim in its passage, in the order quoted."""
-    fragments = [fragment for fragment in _ELLIPSIS.split(normalize_text(quote)) if fragment]
+    fragments = [fragment for fragment in ELLIPSIS.split(normalize_text(quote)) if fragment]
     if not fragments or max(len(fragment) for fragment in fragments) < MIN_QUOTE_LENGTH:
         return False
     text = normalize_text(passage)

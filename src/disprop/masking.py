@@ -17,14 +17,19 @@ after an exchange's name, and every symbol after an exchange's name is masked, s
 "TWSE: 2330" does not name TSMC either. Web and e-mail addresses are masked whole, since they carry
 the name. Brands keep a number per Source in the order the Source's reports first list them, so a
 brand has the same placeholder in all of its disclosures.
+
+A masked text keeps, for each of its characters, the span of the original it stands for, so a quote
+of the masked text can be read back as filed: the app shows the Shock statements' quotes unmasked.
 """
 
 import re
-from collections.abc import Iterable, Sequence
+import unicodedata
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 
 from pydantic import BaseModel, ConfigDict
 
+from disprop.extraction import ELLIPSIS, normalize_text
 from disprop.llm import Task
 
 COMPANY = "[Company]"
@@ -60,6 +65,7 @@ _ADDRESS = re.compile(
     r"\b[\w\-]+(?:\.[\w\-]+)*\.(?:com|net|org|io|co|tw|nl|ca|de|jp|cn|kr|uk|eu)\b(?:/\S*)?",
     re.IGNORECASE,
 )
+PLACEHOLDER = re.compile(r"\[(?:Company|Ticker|Link|Brand \d+)\]")
 
 
 @dataclass(frozen=True)
@@ -187,6 +193,65 @@ def _literal_term(forms: Iterable[str], placeholder: str) -> _Term | None:
     )
 
 
+@dataclass(frozen=True)
+class Masked:
+    """A masked text with, for each of its characters, where the original text it stands for
+    starts and ends: a placeholder's characters all stand for the whole name it replaced."""
+
+    text: str
+    starts: list[int]
+    ends: list[int]
+
+    @classmethod
+    def of(cls, text: str) -> "Masked":
+        return cls(text, list(range(len(text))), list(range(1, len(text) + 1)))
+
+    def original(self, start: int, end: int) -> tuple[int, int]:
+        """The span of the original text that the masked span stands for."""
+        return self.starts[start], self.ends[end - 1]
+
+    def substitute(
+        self, pattern: re.Pattern[str], replace: Callable[[re.Match[str]], str]
+    ) -> "Masked":
+        """`pattern.sub(replace, text)`, keeping each character's original span. What a
+        replacement shares with the start and end of its match keeps its own spans."""
+        text: list[str] = []
+        starts: list[int] = []
+        ends: list[int] = []
+        position = 0
+        for match in pattern.finditer(self.text):
+            start, end = match.span()
+            text.append(self.text[position:start])
+            starts += self.starts[position:start]
+            ends += self.ends[position:start]
+            found, replacement = match.group(0), replace(match)
+            prefix = _common_prefix(found, replacement)
+            suffix = _common_prefix(found[prefix:][::-1], replacement[prefix:][::-1])
+            changed = len(replacement) - prefix - suffix
+            # The replaced characters, or the nearest one when the replacement only inserts.
+            first = min(start + prefix, end - 1)
+            last = max(end - suffix - 1, first)
+            text.append(replacement)
+            starts += self.starts[start : start + prefix] + [self.starts[first]] * changed
+            ends += self.ends[start : start + prefix] + [self.ends[last]] * changed
+            starts += self.starts[end - suffix : end]
+            ends += self.ends[end - suffix : end]
+            position = end
+        text.append(self.text[position:])
+        starts += self.starts[position:]
+        ends += self.ends[position:]
+        return Masked("".join(text), starts, ends)
+
+
+def _common_prefix(first: str, second: str) -> int:
+    length = 0
+    for left, right in zip(first, second, strict=False):
+        if left != right:
+            break
+        length += 1
+    return length
+
+
 class Mask:
     """Replaces one Source's names, tickers and brands in a text with placeholders."""
 
@@ -194,16 +259,20 @@ class Mask:
         self._terms = sorted(terms, key=lambda term: term.length, reverse=True)
 
     def __call__(self, text: str) -> str:
-        masked = _ADDRESS.sub(LINK, text)
-        masked = _EXCHANGE_SYMBOL.sub(rf"\1{TICKER}", masked)
-        words = set(_WORD.findall(masked.lower()))
+        return self.aligned(text).text
+
+    def aligned(self, text: str) -> Masked:
+        """The masked text, with the span of the original each of its characters stands for."""
+        masked = Masked.of(text).substitute(_ADDRESS, lambda _: LINK)
+        masked = masked.substitute(_EXCHANGE_SYMBOL, lambda match: match.group(1) + TICKER)
+        words = set(_WORD.findall(masked.text.lower()))
         present = [term for term in self._terms if term.first_word in words]
         if not present:
             return masked
         pattern = re.compile(
             "|".join(f"(?P<t{i}>{term.pattern})" for i, term in enumerate(present))
         )
-        lower_words = set(re.findall(r"\b[a-z][a-z0-9]*\b", masked))
+        lower_words = set(re.findall(r"\b[a-z][a-z0-9]*\b", masked.text))
 
         def replace(match: re.Match[str]) -> str:
             term = present[int((match.lastgroup or "t0")[1:])]
@@ -214,7 +283,61 @@ class Mask:
                 return found
             return term.placeholder
 
-        return pattern.sub(replace, masked)
+        return masked.substitute(pattern, replace)
+
+
+@dataclass(frozen=True)
+class Unmasked:
+    """A quote of a masked text as filed, and the names its placeholders stood for."""
+
+    quote: str
+    names: dict[str, str]
+
+
+def _normalized(text: str) -> tuple[str, list[int]]:
+    """`normalize_text` of a text, character by character, with each character's position in the
+    text."""
+    characters: list[str] = []
+    positions: list[int] = []
+    for position, character in enumerate(text):
+        for normal in normalize_text(unicodedata.normalize("NFKC", character)) or (
+            " " if character.isspace() else ""
+        ):
+            if normal == " " and (not characters or characters[-1] == " "):
+                continue
+            characters.append(normal)
+            positions.append(position)
+    if characters and characters[-1] == " ":
+        characters.pop()
+        positions.pop()
+    return "".join(characters), positions
+
+
+def unmask(quote: str, masked: Masked, original: str) -> Unmasked | None:
+    """A quote of the masked text as the original text reads, found as `verified` finds it: each
+    fragment between ellipses in order, compared as normalized text. None when it is not found."""
+    fragments = [fragment for fragment in ELLIPSIS.split(normalize_text(quote)) if fragment]
+    text, positions = _normalized(masked.text)
+    found: list[str] = []
+    names: dict[str, str] = {}
+    position = 0
+    for fragment in fragments:
+        start = text.find(fragment, position)
+        if start < 0:
+            return None
+        position = start + len(fragment)
+        first, last = positions[start], positions[position - 1] + 1
+        begin, finish = masked.original(first, last)
+        found.append(normalize_text(original[begin:finish]))
+        for placeholder in PLACEHOLDER.finditer(masked.text, first, last):
+            begin, finish = masked.original(*placeholder.span())
+            names.setdefault(placeholder.group(0), normalize_text(original[begin:finish]))
+    return Unmasked(" ... ".join(found), names) if found else None
+
+
+def fill_names(text: str, names: dict[str, str]) -> str:
+    """A model-written label with the placeholders it shares with its quote's names filled in."""
+    return PLACEHOLDER.sub(lambda match: names.get(match.group(0), match.group(0)), text)
 
 
 def build_mask(
