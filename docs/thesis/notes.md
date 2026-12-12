@@ -214,7 +214,8 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   A faulty file is refused, never repaired: a repaired snapshot would no longer equal its raw file, which the comparison relies on, a refused day only delays new filings that the research does not need yet, and the live system takes each new filing's acceptance time from its index page (spec 15).
   The check reads every document of the new file (34 seconds) and the documents that differ from the last snapshot kept (33 seconds), and fetched 73 pages once; on the 11 December file it stops at the first page it fetches.
   Rejected: refusing on the XBRL feed alone (it would refuse every file for its errors of 2019), fetching every suspect's page afresh on each run (73 requests a day for nothing), and checking every form (a file whose only errors were the 5 December file's two Form 4s would have been refused until SEC fixed them, for data the project never reads).
-  The Data Sets stay for the SIC history.
+  The Data Sets stay for the SIC history; of the 309,344 filings in the filings table that they hold, the feed lacks only 315 (294 of them 10-Ks of 2024), which the comparison covers once a kept snapshot lists them.
+  In the real store, the check refused SEC's rebuild of 12 December as 3,026 filings of 90 filers that differ from the feed or from the 5 December snapshot, at Procter & Gamble's index page, so the store stays on the 5 December snapshot until a file passes.
   What the checks still miss: a filing without XBRL whose header is wrong the first time a file lists it, caught for corpus filings by their index pages; and the company data of the same file (names, tickers, former names) and the bulk company-facts file, which are not checked.
 
 ## 4. Measuring the company network (RQ1)
