@@ -206,37 +206,44 @@ def test_notes_symbols_are_titled_only_as_notes_by_their_company() -> None:
     assert sorted(notes.rows()) == [(2, "FNGU"), (3, "CTBB")]
 
 
-def test_security_kinds_find_notes_through_renames_and_funds_still_trading() -> None:
+def test_security_kinds_find_notes_through_renames_and_funds_still_trading_or_archived() -> None:
+    names_of = ["fngu", "fngb", "msft", "etf", "old", "ia", "unov", "gpja", "spcx", "hart", "circ"]
     owners = pl.DataFrame(
         {
-            "cik": [2, 2, 1, 4, 5, 6, 7, 8, 9],
-            "symbol": ["FNGU", "FNGB", "MSFT", "MGC", "OLD", "IA", "UNOV", "GPJA", "SPCX"],
-            "security": ["fngu", "fngb", "msft", "etf", "old", "ia", "unov", "gpja", "spcx"],
+            "cik": [2, 2, 1, 4, 5, 6, 7, 8, 9, 10, 11],
+            "symbol": [
+                "FNGU", "FNGB", "MSFT", "MGC", "OLD", "IA", "UNOV", "GPJA", "SPCX", "HART", "CIRC"
+            ],
+            "security": names_of,
         }
-    )
+    )  # fmt: skip
+    symbols = dict(owners.select("security", "symbol").rows()[2:])
     intervals = pl.DataFrame(
         [
             # The old notes were renamed FNGA, and a new note took FNGU from FNGB.
-            ("fngu", "FNGU", day(50)),
-            ("fngu", "FNGA", None),
-            ("fngb", "FNGB", day(60)),
-            ("fngb", "FNGU", None),
-            ("msft", "MSFT", None),
-            ("etf", "MGC", None),
-            ("old", "OLD", None),
-            ("ia", "IA", None),
-            ("unov", "UNOV", None),
-            ("gpja", "GPJA", None),
-            ("spcx", "SPCX", None),
+            ("fngu", "FNGU", day(0), day(50)),
+            ("fngu", "FNGA", day(50), None),
+            ("fngb", "FNGB", day(0), day(60)),
+            ("fngb", "FNGU", day(60), None),
+            *((name, symbol, day(0), None) for name, symbol in symbols.items()),
         ],
-        schema={"security": pl.String, "symbol": pl.String, "valid_to": pl.Date},
+        schema={
+            "security": pl.String,
+            "symbol": pl.String,
+            "valid_from": pl.Date,
+            "valid_to": pl.Date,
+        },
         orient="row",
     )
+    # The old company's history ended long before a fund took its symbol; HART and CIRC stopped
+    # trading too.
+    last = {"old": 10, "hart": 40, "circ": 40}
     segments = pl.DataFrame(
         {
-            "security": ["fngu", "fngb", "msft", "etf", "old", "ia", "unov", "gpja", "spcx"],
-            # The old company's history ended long before a fund took its symbol.
-            "last_ordinal": [100, 100, 100, 98, 10, 100, 100, 100, 100],
+            "security": names_of,
+            "first_session": [day(0)] * len(names_of),
+            "last_session": [day(last.get(name, 100)) for name in names_of],
+            "last_ordinal": [last.get(name, 100) for name in names_of],
         }
     )
     notes = pl.DataFrame({"cik": [2], "symbol": ["FNGU"]})
@@ -253,8 +260,23 @@ def test_security_kinds_find_notes_through_renames_and_funds_still_trading() -> 
             ],
         }
     )
+    # Archived captures of the fund file list HART and CIRC while they traded and OLD after its
+    # history ended; a capture of the company file a month later also lists CIRC.
+    fund_captures = pl.DataFrame(
+        {"captured": [day(20), day(20), day(30)], "symbol": ["HART", "CIRC", "OLD"]}
+    )
+    company_captures = pl.DataFrame({"captured": [day(50)], "symbol": ["CIRC"]})
     # IA is in the fund file too, but a company lists it, so the caller leaves it out.
-    kinds = security_kinds(owners, intervals, segments, notes, {"MGC", "OLD", "SPCX"}, names)
+    kinds = security_kinds(
+        owners,
+        intervals,
+        segments,
+        notes,
+        {"MGC", "OLD", "SPCX"},
+        names,
+        fund_captures,
+        company_captures,
+    )
     assert dict(kinds.rows()) == {
         "fngu": "notes",
         "fngb": "notes",
@@ -265,4 +287,6 @@ def test_security_kinds_find_notes_through_renames_and_funds_still_trading() -> 
         "unov": "fund",
         "gpja": "notes",
         "spcx": "equity",
+        "hart": "fund",
+        "circ": "equity",
     }

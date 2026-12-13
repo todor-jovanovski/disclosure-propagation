@@ -14,10 +14,12 @@ exchange-traded notes or other debt, which a company's cover pages title only as
 Montreal's MicroSectors notes FNGU, renamed FNGA), and funds. A security still trading is also
 recognized by its name in Alpaca's asset list ("Innovator U.S. Equity Ultra Buffer ETF", "Qwest
 Corporation 6.500% Senior Notes due 2051") and by SEC's ticker file of funds (Vanguard's MGC under
-a shell's old cover-page symbol). Both lists are current, so a fund or note that stopped trading is
-recognized only by its cover-page title. When a company also lists a fund symbol, the company is
-trusted, because the fund file keeps the symbols of funds that closed or never launched (IA, which
-Innovative Solutions & Support took in 2026).
+a shell's old cover-page symbol). Both lists are current, so a security that stopped trading is a
+fund if an archived capture of the fund file, taken while it traded, lists its symbol of the time
+(the HART ETF under a non-traded REIT's symbol). When a company also lists a fund symbol, in the
+current company file or in a capture of it within three months, the company is trusted, because
+the fund file keeps the symbols of funds that closed or never launched (IA, which Innovative
+Solutions & Support took in 2026).
 """
 
 import hashlib
@@ -35,6 +37,9 @@ from disprop.steps.prices import MARKET_SYMBOL
 MAX_IDLE_SESSIONS = 10
 # A company must have filed within this many days of its security's trading segment.
 FILING_SLACK_DAYS = 92
+# How near a capture of SEC's company ticker file must be to a capture of its fund ticker file for
+# the company to vouch for the symbol.
+COMPANY_FILE_WINDOW_DAYS = 92
 
 OWNERS_SCHEMA: dict[str, pl.DataType] = {
     "cik": pl.Int64(),
@@ -369,6 +374,45 @@ NOTES_NAME = r"(?i)\bETNs?\b|\bnotes?\b|\bdebentures?\b"
 EQUITY_NAME = r"(?i)common stock|common shares|ordinary shares|depositary"
 
 
+def archived_funds(
+    intervals: pl.DataFrame,
+    segments: pl.DataFrame,
+    fund_captures: pl.DataFrame,
+    company_captures: pl.DataFrame,
+) -> pl.DataFrame:
+    """The securities that traded under a symbol which a capture of SEC's fund file listed then
+    and no capture of its company file within COMPANY_FILE_WINDOW_DAYS lists.
+
+    `intervals` holds each security's symbols over time, `segments` its first and last sessions,
+    and both kinds of capture (captured, symbol).
+    """
+    sighted = (
+        intervals.join(segments.select("security", "first_session", "last_session"), on="security")
+        .join(fund_captures, on="symbol")
+        .filter(
+            pl.col("captured") >= pl.col("valid_from"),
+            pl.col("valid_to").is_null() | (pl.col("captured") < pl.col("valid_to")),
+            pl.col("captured").is_between(pl.col("first_session"), pl.col("last_session")),
+        )
+        .select("security", "symbol", "captured")
+        .unique()
+    )
+    vouched = (
+        sighted.join(company_captures.rename({"captured": "listed"}), on="symbol")
+        .filter(
+            (pl.col("listed") - pl.col("captured")).dt.total_days().abs()
+            <= COMPANY_FILE_WINDOW_DAYS
+        )
+        .select("security", "symbol", "captured")
+        .unique()
+    )
+    return (
+        sighted.join(vouched, on=["security", "symbol", "captured"], how="anti")
+        .select("security")
+        .unique()
+    )
+
+
 def security_kinds(
     owners: pl.DataFrame,
     intervals: pl.DataFrame,
@@ -376,17 +420,22 @@ def security_kinds(
     notes: pl.DataFrame,
     fund_symbols: set[str],
     names: pl.DataFrame,
+    fund_captures: pl.DataFrame,
+    company_captures: pl.DataFrame,
 ) -> pl.DataFrame:
     """Each security's kind: notes, fund or equity.
 
     `owners` holds matched queries (cik, symbol, security); `intervals` each security's symbols
-    over time, `valid_to` null for the current one; `segments` each security's `last_ordinal`;
-    `notes` the (cik, symbol) pairs titled only as notes; `fund_symbols` the fund file's symbols
-    that no company lists; `names` the (symbol, name) of every security trading now.
+    over time, `valid_to` null for the current one; `segments` each security's first and last
+    sessions and `last_ordinal`; `notes` the (cik, symbol) pairs titled only as notes;
+    `fund_symbols` the fund file's symbols that no company lists; `names` the (symbol, name) of
+    every security trading now; `fund_captures` and `company_captures` the (captured, symbol) of
+    every archived capture of SEC's fund and company ticker files.
 
     A security is notes if a company that found it titles one of its symbols only as notes, so a
     renamed note goes with it. A security still trading is notes or a fund if its name says so, and
-    a fund if it trades under a fund symbol and its name does not call it shares.
+    a fund if it trades under a fund symbol and its name does not call it shares. A security that
+    stopped trading is a fund if an archived capture of the fund file lists its symbol of the time.
     """
     owned = owners.select("cik", "security").unique().join(intervals, on="security")
     noted = pl.concat(
@@ -401,9 +450,18 @@ def security_kinds(
         .with_columns(pl.col("name").fill_null(""))
     )
     named_notes = current.filter(pl.col("name").str.contains(NOTES_NAME))
-    funds = current.filter(
-        pl.col("name").str.contains(FUND_NAME)
-        | (pl.col("symbol").is_in(sorted(fund_symbols)) & ~pl.col("name").str.contains(EQUITY_NAME))
+    stopped = segments.filter(pl.col("last_ordinal") < pl.lit(latest) - MAX_IDLE_SESSIONS)
+    funds = pl.concat(
+        [
+            current.filter(
+                pl.col("name").str.contains(FUND_NAME)
+                | (
+                    pl.col("symbol").is_in(sorted(fund_symbols))
+                    & ~pl.col("name").str.contains(EQUITY_NAME)
+                )
+            ).select("security"),
+            archived_funds(intervals, stopped, fund_captures, company_captures),
+        ]
     )
     security = pl.col("security")
     return (
@@ -485,6 +543,19 @@ def _securities(context: Context, _: str) -> pl.DataFrame:
     }
     fund_tickers = context.tables.read("fund_tickers", [latest_partition(context, "fund_tickers")])
     assets = context.tables.read("alpaca_assets", [latest_partition(context, "alpaca_assets")])
+    company_captures = (
+        context.tables.read("archived_tickers")
+        .select(
+            pl.col("captured_at").dt.date().alias("captured"),
+            pl.col("ticker").map_elements(normalize_symbol, pl.String).alias("symbol"),
+        )
+        .unique()
+    )
+    fund_captures = (
+        context.tables.read("archived_fund_tickers")
+        .select(pl.col("captured_at").dt.date().alias("captured"), "symbol")
+        .unique()
+    )
     kinds = security_kinds(
         owners.filter(pl.col("status") == "matched"),
         intervals,
@@ -492,6 +563,8 @@ def _securities(context: Context, _: str) -> pl.DataFrame:
         notes_symbols(context.tables.read("cover_pages")),
         set(fund_tickers.get_column("symbol").to_list()) - company_symbols,
         assets.filter(pl.col("status") == "active").select("symbol", "name"),
+        fund_captures,
+        company_captures,
     )
     is_market = pl.col("security").is_in(market.get_column("security").implode())
     return (
@@ -531,7 +604,7 @@ SECURITY_OWNERS = Step(
 
 SECURITIES = Step(
     name="securities",
-    version="7",
+    version="8",
     compute=_securities,
     partitions=lambda _: ["all"],
     inputs=(
@@ -544,6 +617,8 @@ SECURITIES = Step(
         "companies",
         "fund_tickers",
         "alpaca_assets",
+        "archived_tickers",
+        "archived_fund_tickers",
     ),
     reads=latest("fund_tickers", "alpaca_assets"),
     checks=(

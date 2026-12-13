@@ -345,7 +345,8 @@ def company_row(cik: int, document: Mapping[str, Any]) -> dict[str, Any]:
 
 def parse_fund_tickers(content: bytes) -> list[dict[str, Any]]:
     """Rows of SEC's fund ticker file, which lists its columns once and then every class."""
-    document: Mapping[str, Any] = orjson.loads(content)
+    # Archived captures may start with a UTF-8 byte order mark, which JSON parsers reject.
+    document: Mapping[str, Any] = orjson.loads(content.removeprefix(b"\xef\xbb\xbf"))
     fields = [str(name) for name in document["fields"]]
     named = (dict(zip(fields, values, strict=True)) for values in document["data"])
     return [

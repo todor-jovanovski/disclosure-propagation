@@ -292,6 +292,8 @@ def test_fund_tickers_pair_each_class_with_its_fund() -> None:
     assert edgar.parse_fund_tickers(content) == [
         {"cik": 36405, "series_id": "S000002277", "class_id": "C000005944", "symbol": "VOO"}
     ]
+    # The archive's captures can start with a byte order mark.
+    assert edgar.parse_fund_tickers(b"\xef\xbb\xbf" + content) == edgar.parse_fund_tickers(content)
 
 
 def full_index(*lines: str) -> bytes:

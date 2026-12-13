@@ -21,8 +21,9 @@ so a symbol's last sighting can fall after it stopped being valid, while its fir
 in the maintained file or the current list, else its latest cover page, else its first sighting in
 the stale file.
 
-SEC's separate ticker file of registered funds, a daily snapshot, names the ETFs whose prices some
-companies would otherwise carry (see the securities step).
+SEC's separate ticker file of registered funds, a daily snapshot, and the archive's captures of it
+since July 2021 name the ETFs whose prices some companies would otherwise carry (see the
+securities step).
 """
 
 import re
@@ -66,6 +67,14 @@ FUND_TICKERS_SCHEMA: dict[str, pl.DataType] = {
     "class_id": pl.String(),
     "symbol": pl.String(),
 }
+# Every symbol in each archived capture of SEC's fund ticker file; `cik` is the fund's registrant.
+ARCHIVED_FUND_TICKERS_SCHEMA: dict[str, pl.DataType] = {
+    "captured_at": pl.Datetime("us", "UTC"),
+    "cik": pl.Int64(),
+    "symbol": pl.String(),
+}
+# The archive's first capture of the fund ticker file is of July 2021.
+FIRST_FUND_ARCHIVE_YEAR = 2021
 # Reports that several registrants can file as one.
 JOINT_REPORT_FORMS = (
     "10-K", "10-K/A", "10-KT", "10-KT/A", "10-Q", "10-Q/A", "20-F", "20-F/A", "40-F", "40-F/A",
@@ -310,6 +319,29 @@ def _archived_tickers(context: Context, partition: str) -> pl.DataFrame:
     return pl.DataFrame(rows, schema=ARCHIVED_TICKERS_SCHEMA).sort("captured_at", "cik", "ticker")
 
 
+def _archived_fund_tickers(context: Context, partition: str) -> pl.DataFrame:
+    rows: list[dict[str, object]] = []
+    for timestamp in wayback.monthly_captures(context.http, edgar.FUND_TICKERS_URL, int(partition)):
+        content = context.fetch(
+            source="wayback",
+            key=f"company_tickers_mf/{timestamp}",
+            url=wayback.capture_url(timestamp, edgar.FUND_TICKERS_URL),
+        )
+        if content is None:
+            continue
+        captured_at = wayback.captured_at(timestamp)
+        rows.extend(
+            {"captured_at": captured_at, "cik": entry["cik"], "symbol": entry["symbol"]}
+            for entry in edgar.parse_fund_tickers(content)
+        )
+    return (
+        pl.DataFrame(rows, schema=ARCHIVED_FUND_TICKERS_SCHEMA)
+        .with_columns(pl.col("symbol").map_elements(normalize_symbol, return_dtype=pl.String))
+        .unique()
+        .sort("captured_at", "symbol", "cik")
+    )
+
+
 ARCHIVED_TICKERS = Step(
     name="archived_tickers",
     version="1",
@@ -336,6 +368,20 @@ LISTINGS = Step(
     ),
 )
 
+ARCHIVED_FUND_TICKERS = Step(
+    name="archived_fund_tickers",
+    version="1",
+    compute=_archived_fund_tickers,
+    partitions=lambda _: [
+        str(year) for year in range(FIRST_FUND_ARCHIVE_YEAR, datetime.now(UTC).year + 1)
+    ],
+    volatile=True,
+    checks=(
+        checks.schema(ARCHIVED_FUND_TICKERS_SCHEMA),
+        checks.not_null("captured_at", "cik", "symbol"),
+    ),
+)
+
 FUND_TICKERS = Step(
     name="fund_tickers",
     version="1",
@@ -348,4 +394,4 @@ FUND_TICKERS = Step(
     ),
 )
 
-STEPS = (ARCHIVED_TICKERS, FUND_TICKERS, LISTINGS)
+STEPS = (ARCHIVED_TICKERS, ARCHIVED_FUND_TICKERS, FUND_TICKERS, LISTINGS)
