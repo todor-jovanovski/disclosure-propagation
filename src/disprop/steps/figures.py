@@ -71,6 +71,10 @@ GUIDANCE_SCHEMA: dict[str, pl.DataType] = {
     "item": pl.String(),
     "label": pl.String(),
     "horizon": pl.String(),
+    # The guided period in the company's fiscal calendar (quarter_1 to quarter_4, half_1, half_2,
+    # full_year or other) and the fiscal year it belongs to, which match it across disclosures.
+    "horizon_period": pl.String(),
+    "fiscal_year": pl.String(),
     "horizon_end": pl.Date(),
     "status": pl.String(),
     "low_text": pl.String(),
@@ -158,6 +162,8 @@ def _guidance(context: Context, accession: str) -> pl.DataFrame:
             "item": item.item,
             "label": item.label,
             "horizon": item.horizon,
+            "horizon_period": item.horizon_period,
+            "fiscal_year": item.fiscal_year.strip(),
             "horizon_end": iso_date(item.horizon_end),
             "status": item.status,
             "low_text": item.low,
@@ -253,10 +259,12 @@ def masked_disclosure_reads(context: Context, accession: str) -> dict[str, Read]
     }
 
 
-def _figures_step(name: str, compute: Any, schema: dict[str, pl.DataType], *required: str) -> Step:
+def _figures_step(
+    name: str, version: str, compute: Any, schema: dict[str, pl.DataType], *required: str
+) -> Step:
     return Step(
         name=name,
-        version="1",
+        version=version,
         compute=compute,
         partitions=_earnings_accessions,
         inputs=(
@@ -274,12 +282,20 @@ def _figures_step(name: str, compute: Any, schema: dict[str, pl.DataType], *requ
 
 
 RELEASE_KINDS = _figures_step(
-    "release_kinds", _release_kinds, RELEASE_KINDS_SCHEMA, "release_kind", "kind_verified"
+    "release_kinds", "1", _release_kinds, RELEASE_KINDS_SCHEMA, "release_kind", "kind_verified"
 )
 REPORTED_FIGURES = _figures_step(
-    "reported_figures", _reported_figures, REPORTED_FIGURES_SCHEMA, "item", "period", "quote"
+    "reported_figures",
+    "1",
+    _reported_figures,
+    REPORTED_FIGURES_SCHEMA,
+    "item",
+    "period",
+    "quote",
 )
-GUIDANCE = _figures_step("guidance", _guidance, GUIDANCE_SCHEMA, "item", "status", "quote")
+GUIDANCE = _figures_step(
+    "guidance", "2", _guidance, GUIDANCE_SCHEMA, "item", "horizon_period", "status", "quote"
+)
 
 FIGURE_CHECKS = Step(
     name="figure_checks",

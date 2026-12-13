@@ -163,3 +163,12 @@ def test_the_output_schema_is_strict_and_quotes_come_first() -> None:
         definition = schema["$defs"][name]
         assert definition["additionalProperties"] is False
         assert definition["required"][0] == "quote"
+
+
+def test_the_figures_task_places_guidance_in_the_fiscal_calendar() -> None:
+    item = FIGURES_TASK.output.model_json_schema()["$defs"]["GuidanceItem"]
+    required = item["required"]
+    assert (
+        required.index("horizon") < required.index("horizon_period") < required.index("fiscal_year")
+    )
+    assert "quarter_4" in item["properties"]["horizon_period"]["enum"]

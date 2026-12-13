@@ -90,6 +90,17 @@ class GuidanceItem(BaseModel):
     ]
     label: str
     horizon: str
+    horizon_period: Literal[
+        "quarter_1",
+        "quarter_2",
+        "quarter_3",
+        "quarter_4",
+        "half_1",
+        "half_2",
+        "full_year",
+        "other",
+    ]
+    fiscal_year: str
     horizon_end: str
     status: Literal["given", "withdrawn"]
     low: str
@@ -148,8 +159,14 @@ List each item the disclosure guides for a coming period, and each item whose gu
 withdraws. Fields: quote, as above; item: revenue, eps_diluted_gaap, eps_adjusted, gross_margin, \
 operating_margin, operating_income, free_cash_flow, capital_expenditures or other; label: the item \
 as the disclosure names it ("adjusted EBIT"); horizon: the guided period as written ("fourth \
-quarter of fiscal 2022", "full-year 2023"); horizon_end: its last day as YYYY-MM-DD when the \
-disclosure shows it, else empty; status: given or withdrawn; low and high: the range's ends \
+quarter of fiscal 2022", "full-year 2023"); horizon_period: the guided period's place in the \
+company's fiscal year, quarter_1 to quarter_4, half_1 or half_2, full_year, or other for any other \
+period (a month, several years, a long-term target); fiscal_year: the fiscal year that period \
+belongs to as the company numbers its fiscal years, such as "2023" for "fiscal 2023" or for a \
+calendar-year company's "full-year 2023", read from the rest of the disclosure when the horizon \
+omits it (the "fourth quarter" in a third-quarter release of fiscal 2022 is in fiscal 2022), \
+empty if the disclosure does not show it; horizon_end: the period's last day as YYYY-MM-DD when \
+the disclosure shows it, else empty; status: given or withdrawn; low and high: the range's ends \
 exactly as written in the quote, the same number twice for a single value, empty when withdrawn; \
 scale and currency as above; percent: true for margins and other percentages.
 
@@ -157,7 +174,7 @@ Return empty lists when the disclosure reports no such figures or guidance."""
 
 FIGURES_TASK = Task(
     name="reported_figures",
-    version="1",
+    version="2",
     system=SYSTEM,
     output=ReportedFigures,
     max_tokens=MAX_OUTPUT_TOKENS,
