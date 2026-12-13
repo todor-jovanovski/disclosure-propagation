@@ -93,6 +93,8 @@ COMPANIES_SCHEMA: dict[str, pl.DataType] = {
 }
 
 # The securities each annual report lists on its cover page; `accepted_at` is the Knowledge time.
+# `cik` is the registrant that lists the security: in a combined report of several registrants,
+# the one the cover page states, else every one of them, once each.
 COVER_PAGES_SCHEMA: dict[str, pl.DataType] = {
     "cik": pl.Int64(),
     "accession": pl.String(),
@@ -565,10 +567,10 @@ def year_reports(year: str) -> Rows:
 
 
 def _cover_pages(context: Context, partition: str) -> pl.DataFrame:
+    filed = context.tables.select("filings", year_reports(partition)).filter(pl.col("is_xbrl"))
+    registrants = dict(filed.group_by("accession").agg(pl.col("cik").unique().sort()).iter_rows())
     reports = (
-        context.tables.select("filings", year_reports(partition))
-        .filter(pl.col("is_xbrl"))
-        .select("cik", "accession", "form", "accepted_at")
+        filed.select("cik", "accession", "form", "accepted_at")
         .sort("accession", "cik")
         .unique("accession", keep="first", maintain_order=True)
     )
@@ -585,10 +587,12 @@ def _cover_pages(context: Context, partition: str) -> pl.DataFrame:
             return []
         if html is None:
             return []
-        return [
-            {**report, **security}
-            for security in edgar.parse_cover_page(html.decode("utf-8", "replace"))
-        ]
+        rows = []
+        for security in edgar.parse_cover_page(html.decode("utf-8", "replace")):
+            stated = security.pop("registrant_cik")
+            for cik in [stated] if stated else registrants[report["accession"]]:
+                rows.append({**report, **security, "cik": cik})
+        return rows
 
     rows: list[dict[str, Any]] = []
     # Four workers reach the SEC rate limit; more only add load that SEC answers with 502s.
@@ -672,7 +676,8 @@ COMPANIES = Step(
 
 COVER_PAGES = Step(
     name="cover_pages",
-    version="1",
+    # Bump when the parsing of cover pages changes.
+    version="2",
     compute=_cover_pages,
     partitions=_years,
     inputs=("filings",),

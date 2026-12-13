@@ -6,9 +6,11 @@ import pytest
 from disprop.steps.listings import (
     ARCHIVED_TICKERS_SCHEMA,
     build_listings,
+    co_registrants,
     is_common_equity,
     is_notes_title,
     normalize_symbol,
+    without_co_registrants,
 )
 from disprop.steps.sec import COMPANIES_SCHEMA, COVER_PAGES_SCHEMA
 
@@ -116,7 +118,8 @@ def test_listings_span_the_observations_of_each_common_equity_symbol() -> None:
         schema=ARCHIVED_TICKERS_SCHEMA,
     )
     snapshot = datetime(2026, 12, 5, tzinfo=UTC)
-    built = build_listings(cover_pages, archived, companies, snapshot)
+    no_pairs = pl.DataFrame(schema={"cik": pl.Int64, "other": pl.Int64})
+    built = build_listings(cover_pages, archived, companies, snapshot, no_pairs)
     listings = {row["symbol"]: row for row in built.iter_rows(named=True)}
     assert set(listings) == {"FB", "META", "GONE"}
     assert listings["GONE"]["from_archive"] and not listings["GONE"]["from_current"]
@@ -142,6 +145,32 @@ def test_listings_span_the_observations_of_each_common_equity_symbol() -> None:
         date(2018, 3, 1),
         "stale_ticker_file",
     )
+
+
+def test_a_co_registrant_does_not_list_what_the_ticker_file_gives_another() -> None:
+    # Entergy (1) and its subsidiary (2) file one report whose cover page does not say whose ETR
+    # and EAI are; SEC's ticker file maps ETR to Entergy and EAI to the subsidiary, and XYZ to no
+    # one.
+    observed = pl.DataFrame(
+        [
+            (cik, symbol, "cover") for cik in (1, 2) for symbol in ("ETR", "EAI", "XYZ")
+        ] + [(1, "ETR", "archive"), (2, "EAI", "current")],
+        schema={"cik": pl.Int64, "symbol": pl.String, "source": pl.String},
+        orient="row",
+    )  # fmt: skip
+    pairs = co_registrants(
+        pl.DataFrame(
+            {"accession": ["k", "k", "q"], "cik": [1, 2, 3], "form": ["10-K", "10-K", "10-Q"]}
+        )
+    )
+    kept = without_co_registrants(observed, pairs)
+    assert sorted(kept.filter(pl.col("source") == "cover").select("cik", "symbol").rows()) == [
+        (1, "ETR"),
+        (1, "XYZ"),
+        (2, "EAI"),
+        (2, "XYZ"),
+    ]
+    assert kept.filter(pl.col("source") != "cover").height == 2
 
 
 @pytest.mark.parametrize(

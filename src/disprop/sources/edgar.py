@@ -89,6 +89,12 @@ _COVER_FIELDS = {
     "dei_SecurityExchangeName": "exchange",
 }
 _CONCEPT = re.compile(r"defref_([^']+)'")
+# Axes whose members are the registrants of a combined report.
+_ENTITY_AXES = (
+    "dei_LegalEntityAxis=",
+    "srt_ConsolidatedEntitiesAxis=",
+    "us-gaap_ConsolidatedEntitiesAxis=",
+)
 
 _FILE_NAME = re.compile(r"CIK(\d{10})(-submissions-\d+)?\.json")
 
@@ -536,32 +542,56 @@ class _FileTableRows(HTMLParser):
                 self._link.append(data)
 
 
-def parse_cover_page(html: str) -> list[dict[str, str | None]]:
-    """The listed securities on a rendered cover page: title, trading symbol and exchange.
+def parse_cover_page(html: str) -> list[dict[str, Any]]:
+    """The listed securities on a rendered cover page: title, trading symbol, exchange and the
+    Central Index Key of the registrant that lists them, where the page states it.
 
     Filers with several classes of securities report each class in its own section, introduced by
-    a row for the class's member of an axis such as StatementClassOfStockAxis; filers with one
-    class, and most filings before mandatory cover-page tagging in 2019, report one section.
+    a row for the class's member of an axis such as StatementClassOfStockAxis and labelled with
+    it; filers with one class, and most filings before mandatory cover-page tagging in 2019, report
+    one section. A combined report of several registrants (a utility and its subsidiaries, a REIT
+    and its operating partnership) gives each registrant after the first its own sections, under
+    its member of an entity axis and with its own Central Index Key. The page does not say whose
+    the securities of other sections are: Dominion's lists its own common stock under a class of
+    stock, Entergy's its subsidiaries' mortgage bonds.
     """
     parser = _ReportRows()
     parser.feed(html)
-    sections: dict[str | None, dict[str, str | None]] = {}
-    current: str | None = None
+    sections: dict[tuple[str | None, str], dict[str, Any]] = {}
+    registrants: dict[str | None, int] = {}
+    current: tuple[str | None, str] = (None, "")
+    entity: str | None = None
     for concept, cells in parser.rows:
         if "Axis=" in concept:
-            current = concept
+            entity = concept if concept.startswith(_ENTITY_AXES) else None
+            current = (concept, cells[0] if cells else "")
+            continue
+        value = next((cell for cell in cells[1:] if cell), None)
+        if value is None:
+            continue
+        if concept == "dei_EntityCentralIndexKey" and value.isdigit() and entity is not None:
+            registrants.setdefault(entity, int(value))
             continue
         field = _COVER_FIELDS.get(concept)
-        value = next((cell for cell in cells[1:] if cell), None)
-        if field is None or value is None:
+        if field is None:
             continue
         section = sections.setdefault(
             current,
-            {"section": current, "security_title": None, "trading_symbol": None, "exchange": None},
+            {"section": current[0], "entity": entity, **dict.fromkeys(_COVER_FIELDS.values())},
         )
         if section[field] is None:
             section[field] = value.upper() if field == "trading_symbol" else value
-    return [section for section in sections.values() if section["trading_symbol"]]
+    return [
+        {
+            "section": section["section"],
+            "security_title": section["security_title"],
+            "trading_symbol": section["trading_symbol"],
+            "exchange": section["exchange"],
+            "registrant_cik": registrants.get(section["entity"]),
+        }
+        for section in sections.values()
+        if section["trading_symbol"]
+    ]
 
 
 class _ReportRows(HTMLParser):

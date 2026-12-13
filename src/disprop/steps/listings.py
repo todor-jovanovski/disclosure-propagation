@@ -7,6 +7,11 @@ as of a date, so one ticker with a date at which it was observed is enough to fe
 whole price history across renames. Debt, preferred shares, warrants, units and rights are
 excluded by their cover-page title when one exists and by their symbol otherwise.
 
+Registrants that file one report together (a utility and its subsidiaries, a REIT and its
+operating partnership) share one cover page, which often does not say whose each security is, so
+every one of them sights it; a registrant does not list a symbol that SEC's ticker file never maps
+to it but maps to a co-registrant, as a subsidiary does not list its parent's common stock.
+
 SEC did not maintain its ticker file before July 2020: it stayed frozen for months and was
 regenerated in October 2019 and July 2020. A capture from before then shows that the file still
 listed a ticker, not that the ticker was valid on that date. Even the maintained file lags renames
@@ -61,6 +66,10 @@ FUND_TICKERS_SCHEMA: dict[str, pl.DataType] = {
     "class_id": pl.String(),
     "symbol": pl.String(),
 }
+# Reports that several registrants can file as one.
+JOINT_REPORT_FORMS = (
+    "10-K", "10-K/A", "10-KT", "10-KT/A", "10-Q", "10-Q/A", "20-F", "20-F/A", "40-F", "40-F/A",
+)  # fmt: skip
 # The first capture of SEC's ticker file after it began to be maintained (docs/thesis/notes.md).
 MAINTAINED_FROM = datetime(2020, 7, 1, tzinfo=UTC)
 
@@ -117,11 +126,46 @@ def is_derivative_symbol(symbol: str, sibling_symbols: set[str]) -> bool:
     )
 
 
+def co_registrants(filings: pl.DataFrame) -> pl.DataFrame:
+    """The (cik, other) pairs of companies that filed an annual or quarterly report together."""
+    reports = filings.filter(pl.col("form").is_in(JOINT_REPORT_FORMS)).select("accession", "cik")
+    return (
+        reports.join(reports.rename({"cik": "other"}), on="accession")
+        .filter(pl.col("cik") != pl.col("other"))
+        .select("cik", "other")
+        .unique()
+    )
+
+
+def without_co_registrants(observed: pl.DataFrame, pairs: pl.DataFrame) -> pl.DataFrame:
+    """Observations without a registrant's cover-page sightings of a symbol that SEC's ticker file
+    never maps to it but maps to a company filing reports with it.
+
+    A combined report's cover page often does not say which registrant lists a security, so each
+    of them sights it: a utility's subsidiaries sight its common stock. `observed` holds (cik,
+    symbol, source), the ticker file's sources being "archive" and "current"; `pairs` the
+    co-registrants.
+    """
+    mapped = observed.filter(pl.col("source") != "cover").select("cik", "symbol").unique()
+    contradicted = (
+        observed.filter(pl.col("source") == "cover")
+        .select("cik", "symbol")
+        .unique()
+        .join(mapped, on=["cik", "symbol"], how="anti")
+        .join(pairs, on="cik")
+        .join(mapped.rename({"cik": "other"}), on=["other", "symbol"], how="semi")
+        .select("cik", "symbol", pl.lit("cover").alias("source"))
+        .unique()
+    )
+    return observed.join(contradicted, on=["cik", "symbol", "source"], how="anti")
+
+
 def build_listings(
     cover_pages: pl.DataFrame,
     archived_tickers: pl.DataFrame,
     companies: pl.DataFrame,
     snapshot: datetime,
+    pairs: pl.DataFrame,
 ) -> pl.DataFrame:
     observed = pl.concat(
         [
@@ -161,6 +205,7 @@ def build_listings(
             ),
         ]
     ).with_columns(pl.col("symbol").map_elements(normalize_symbol, return_dtype=pl.String))
+    observed = without_co_registrants(observed, pairs)
     siblings = observed.group_by("cik").agg(pl.col("symbol").unique().alias("siblings"))
     equity = observed.join(siblings, on="cik").filter(
         pl.struct("symbol", "security_title", "siblings").map_elements(
@@ -216,6 +261,7 @@ def _listings(context: Context, _: str) -> pl.DataFrame:
         context.tables.read("archived_tickers"),
         context.tables.read("companies"),
         snapshot,
+        co_registrants(context.tables.read("filings").select("accession", "cik", "form")),
     )
 
 
@@ -279,10 +325,10 @@ ARCHIVED_TICKERS = Step(
 
 LISTINGS = Step(
     name="listings",
-    version="6",
+    version="7",
     compute=_listings,
     partitions=lambda _: ["all"],
-    inputs=("cover_pages", "archived_tickers", "companies", "sec_submissions"),
+    inputs=("cover_pages", "archived_tickers", "companies", "sec_submissions", "filings"),
     checks=(
         checks.schema(LISTINGS_SCHEMA),
         checks.not_null("cik", "symbol", "first_seen", "last_seen", "valid_on"),

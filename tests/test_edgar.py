@@ -140,13 +140,13 @@ def test_the_first_filing_is_the_oldest_of_the_recent_filings_and_the_older_page
     )
 
 
-def report_row(concept: str, *values: str, row_class: str = "ro") -> str:
-    label = (
+def report_row(concept: str, *values: str, row_class: str = "ro", label: str = "label") -> str:
+    link = (
         f'<td class="pl"><a class="a" onclick="Show.showAR( this, \'defref_{concept}\', window );">'
-        f"label</a></td>"
+        f"{label}</a></td>"
     )
     cells = "".join(f'<td class="text">{value}<span></span></td>' for value in values)
-    return f'<tr class="{row_class}">{label}{cells}</tr>'
+    return f'<tr class="{row_class}">{link}{cells}</tr>'
 
 
 def test_cover_page_sections_pair_each_symbol_with_its_exchange_and_title() -> None:
@@ -173,20 +173,56 @@ def test_cover_page_sections_pair_each_symbol_with_its_exchange_and_title() -> N
             "security_title": "Class A Common Stock",
             "trading_symbol": "GOOGL",
             "exchange": "NASDAQ",
+            "registrant_cik": None,
         },
         {
             "section": "us-gaap_StatementClassOfStockAxis=goog_CapitalClassCMember",
             "security_title": "Class C Capital Stock",
             "trading_symbol": "GOOG",
             "exchange": "NASDAQ",
+            "registrant_cik": None,
         },
+    ]
+
+
+def test_a_combined_report_attributes_each_security_to_its_registrant() -> None:
+    # A REIT and its operating partnership: the REIT's common stock under a class of stock, which
+    # does not say whose it is, and the partnership's two notes under its entity member, one
+    # section per note.
+    partnership = "dei_LegalEntityAxis=pld_PrologisLimitedPartnershipMember"
+    html = (
+        "<table>"
+        + report_row("dei_EntityRegistrantName", "Prologis, Inc.")
+        + report_row("dei_EntityCentralIndexKey", "0001045609")
+        + report_row("us-gaap_StatementClassOfStockAxis=us-gaap_CommonStockMember", "&#160;",
+                     row_class="rh", label="Common Stock [Member]")
+        + report_row("dei_TradingSymbol", "PLD")
+        + report_row(partnership, "&#160;", row_class="rh", label="Prologis LP [Member]")
+        + report_row("dei_EntityCentralIndexKey", "0001045610")
+        + report_row(partnership, "&#160;", row_class="rh", label="Prologis LP | Notes 2029")
+        + report_row("dei_TradingSymbol", "PLD/29")
+        + report_row(partnership, "&#160;", row_class="rh", label="Prologis LP | Notes 2040")
+        + report_row("dei_TradingSymbol", "PLD/40")
+        + "</table>"
+    )  # fmt: skip
+    listed = edgar.parse_cover_page(html)
+    assert [(row["trading_symbol"], row["registrant_cik"]) for row in listed] == [
+        ("PLD", None),
+        ("PLD/29", 1045610),
+        ("PLD/40", 1045610),
     ]
 
 
 def test_cover_page_before_mandatory_tagging_has_one_section_without_exchange() -> None:
     html = "<table>" + report_row("dei_TradingSymbol", "shld") + "</table>"
     assert edgar.parse_cover_page(html) == [
-        {"section": None, "security_title": None, "trading_symbol": "SHLD", "exchange": None}
+        {
+            "section": None,
+            "security_title": None,
+            "trading_symbol": "SHLD",
+            "exchange": None,
+            "registrant_cik": None,
+        }
     ]
     assert edgar.parse_cover_page("<table>" + report_row("dei_DocumentType", "10-K")) == []
 
