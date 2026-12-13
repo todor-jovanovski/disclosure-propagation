@@ -318,8 +318,11 @@ Destocking by the Source's customers is typed as Demand down from the Source's p
 
 - SUE is the change in GAAP diluted EPS, the measure XBRL tags, from the same quarter a year earlier, divided by the standard deviation of that change over the prior eight quarters, requiring at least six of them (Bernard and Thomas 1990; Livnat and Mendenhall 2006).
 - Revenue surprise uses the same construction on revenue (Jegadeesh and Livnat 2006).
-- The current quarter's EPS and revenue come from the Reported figures, and earlier quarters from the XBRL facts of earlier filings, as of each Knowledge time; a fourth quarter that XBRL does not tag comes from the Reported figures of its own release.
+- The current quarter's EPS and revenue come from the disclosure's Reported figures, and each earlier quarter, as known before the disclosure, from the latest XBRL fact filed for it, else from the Reported figures of its own release (the fourth quarters most filers never tag, and every quarter of a foreign private issuer, which tags only its years), else for a fourth quarter from its year's fact less the year's first nine months.
+- Earlier EPS is restated for the splits and stock dividends of the Source's traded class since it was reported, as a later filing would restate it.
+- Revenue's history comes from the XBRL concept whose value matched the Source's own release of an earlier quarter, else from the concept that reports most of the history's quarters, and is bridged by any other concept that agrees with it to 0.1% wherever both report a quarter.
 - Guidance change is the new guidance midpoint minus the prior midpoint, divided by the absolute prior midpoint, per item and horizon, with flags for initiated and withdrawn guidance (Hand, Laurion, Lawrence and Martin 2022).
+  A horizon is matched by the guided period's place in the fiscal year (a quarter, a half or the full year) and its fiscal year, which the Reported figures task reads with each guidance item, because releases often omit the year ("fourth quarter", "full-year"); guidance whose latest earlier guidance was withdrawn counts as initiated.
 
 ### 6.5 Event-level features
 

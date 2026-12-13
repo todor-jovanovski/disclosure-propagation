@@ -28,6 +28,7 @@ from disprop.steps import (
     sec,
     securities,
     statements,
+    surprises,
     universe,
 )
 
@@ -53,6 +54,7 @@ def build_registry() -> Registry:
             *disclosures.STEPS,
             *classification.STEPS,
             *figures.STEPS,
+            *surprises.STEPS,
             *statements.STEPS,
             *novelty.STEPS,
             *cards.STEPS,
