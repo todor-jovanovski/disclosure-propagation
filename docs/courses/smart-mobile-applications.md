@@ -58,7 +58,7 @@ Times are typed on the phone's clock; those below are Central European Summer Ti
 - [x] Screens: Portfolio, holdings entry, This week, Stock detail, Event detail and Settings
 - [x] Design: a palette for ranges, relations and Event classes in light and dark, company monograms, range gauges on one scale per screen, price and portfolio charts with the ranges as a fan (Skia), the week as a strip of sessions, the Event as a timeline, the moves-with graph, and the app icon
 - [ ] Exposure and Track record screens, once forecasts exist
-- [x] Notifications: the updates feed, checked in the foreground and by a background task, passes each update through the delivery-policy seam in `src/ambient/` to a local notification, and a tap opens the Event
+- [x] Notifications: the updates feed, checked in the foreground and by a background task, passes each update to the Ambient Intelligence component ([its document](ambient-intelligence.md)), which delivers it as a local notification, in the Digest or on the widget; a tap opens the Event
 - [ ] Remote push through Expo's service, once the accounts it needs exist (an Expo account, a Firebase project, and the paid Apple Developer Program for iOS)
 - [x] Demo script, replaying the real data of May 2022
 - [x] Local iOS build run on the simulator against the real data

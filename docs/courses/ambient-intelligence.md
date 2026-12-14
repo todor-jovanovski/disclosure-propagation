@@ -1,6 +1,6 @@
 # Ambient Intelligence: context-aware delivery of portfolio updates
 
-Status: planned; the second course component.
+Status: in progress; the second course component, built on the device and waiting for live updates and an earnings season for its field study.
 This component is part of the thesis system ([spec 1.3](../spec.md#13-course-components) and [16.2](../spec.md#162-context-aware-delivery)); this document describes it on its own, and the course presentation and demo are built from it.
 
 ## Problem
@@ -10,38 +10,114 @@ Notifying on every update causes alert fatigue, and notifying too rarely misses 
 
 ## What it does
 
-- Senses the user's context on the phone: motion activity, semantic place from visited locations, calendar availability, screen and charging state, and time of day.
-- Scores each update's Urgency from the thesis outputs and estimates the user's Interruptibility from context.
+- Senses the user's context on the phone: motion activity, semantic places learned from the phone's own locations, calendar availability, charging, app use, and time of day with quiet hours.
+- Takes each update's Urgency from the thesis API and estimates the user's Interruptibility from the context.
 - Chooses a Delivery mode: notify now, add to the next Digest, or update only the home-screen widget, an ambient display of the portfolio's state.
 - Starts from rules and adapts to the user's responses with a contextual bandit; raw context and learning stay on the device.
+- Logs every decision with its context and probability, and the user's responses, for an offline comparison of policies.
+
+## Design
+
+### Urgency
+
+Urgency is how much an update matters to the user now: the change it makes to the portfolio's Expected impact relative to its Impact range, weighted by exposure and by the time to the next trading session.
+Expected impact comes only with the Predictive track (phase 10), so until then the API gives each update a Baseline Urgency, as the app shows Baseline ranges in place of Impact ranges ([ADR-0024](../adr/0024-delivery-on-the-device.md)):
+
+- Exposure is the share of the portfolio's 1-day 80% Baseline range that the company can move: a holding's weight times its own range over the portfolio's.
+- A watched company counts as if it were held at an equal weight, and a company linked to a holding counts through each such Link, by the Link's weight from the Dependency its filings state.
+- Urgency is the exposure halved for every 12 hours until the next session opens, since the market cannot react before then.
+
+The API computes it as of the moment like everything else it answers, so the leakage tests cover it, and each update carries its inputs.
+
+### Sensing
+
+| Sense | Source | What the policy reads |
+|---|---|---|
+| Motion | The motion coprocessor through `expo-location` | Still, walking, running, cycling, driving or unknown |
+| Place | Location samples at a battery-light accuracy, kept four weeks on the phone | Home, work, another learned place, elsewhere or unknown |
+| Calendar | `expo-calendar`, start and end times only | Busy now, minutes to the next event |
+| Device | `expo-battery`, the app's state | Charging, low power, app open, minutes since last use |
+| Time | The clock and the user's quiet hours | Hour, weekday, quiet |
+
+Places are learned without labels: samples within 150 m for 10 minutes form a stay (Li et al. 2008), stays within 150 m form a place, home is where the most nights are spent and work where the most weekday office hours are; the user can confirm or change each label.
+iOS does not tell an app whether the screen is on, so whether the app is open, and how long since it last was, stand in for screen state.
+Each sense is off until the user turns it on in Settings, and a sense that fails reads as unknown.
+
+### Interruptibility
+
+Rules from the literature on receptivity to notifications give a score from 0 to 1 (Pejovic and Musolesi 2014; Mehrotra et al. 2016; Pielot et al. 2017): 1 with the app open, a base by place (home 0.7, work 0.5, elsewhere 0.4), raised after recent use, lowered when walking or just before a calendar event, and capped while driving, exercising, busy in an event or in quiet hours.
+
+### Policies
+
+- **Always notify**: the baseline.
+- **Rules**: notify when Urgency is at least 0.5, or at least 0.15 with Interruptibility at least 0.5; otherwise the Digest from Urgency 0.03, and below that only the widget.
+- **Learned**: a contextual bandit with linear Thompson sampling (Agrawal and Goyal 2013) over ten features: Urgency, Interruptibility, holding or not, Earnings Event or not, moving, busy, quiet, app open and market open.
+  It learns from every settled decision, whichever policy made it, so it starts from what the rule policy's decisions taught it, and it keeps its state apart for replays.
+
+An update of Urgency 0.5 or more always notifies, under every policy.
+The rules and the learned policy spread a share of their decisions, 10% by default, evenly over the three modes, and the app logs the probability of the mode it used: this keeps every mode possible in every context, which offline comparison needs.
+
+### Rewards
+
+A decision earns 1 when the user opens its update within two hours of its delivery, from the notification, the Digest, the widget or anywhere in the app, and -0.5 when the user dismisses the notification or answers it "Not now"; anything else earns 0.
+The "Useful" and "Not now" buttons on each notification give the user's word directly.
+A cost for every notification left unopened was rejected: it would teach the policy to avoid notifying when the user simply has not looked yet.
+
+### Digest and widget
+
+The Digest is one notification at the user's Digest times (08:00 and 18:00 by default), rescheduled whenever an update joins it, listing its updates most urgent first; it opens the Updates screen.
+The widget shows the portfolio's value, its 1-day range in money, the next relevant Event, and the updates waiting, those delivered to the widget or the Digest and not yet opened; tapping it opens the Updates screen (calm technology, Weiser and Brown 1996).
+
+### Privacy
+
+Raw readings, locations included, stay in the sensing modules on the phone, and the decision log keeps only what the policy read, such as "home" or "walking".
+The log leaves the phone only when the user exports it from Settings, as JSON Lines.
 
 ## Ambient Intelligence concepts covered
 
-- Ubiquitous sensing and context awareness.
-- Reasoning under uncertainty about the user's state.
+- Ubiquitous sensing and context awareness: motion, place, calendar and device state.
+- Reasoning under uncertainty about the user's state: Interruptibility from imperfect context, and Thompson sampling over the policy's uncertainty.
 - Proactivity, and adaptivity through learning from feedback.
-- Unobtrusiveness through calm technology (Weiser and Brown 1996): the widget and the Digest.
+- Unobtrusiveness through calm technology: the widget and the Digest.
 - Privacy by design: raw context never leaves the device.
 
 ## Boundaries
 
-- Code: `apps/mobile/src/ambient/` (sensing, context model, delivery policy and logs) and the widget.
-- Input: updates and their Urgency inputs from the thesis API.
+- Code: `apps/mobile/src/ambient/` (sensing, context, policies, the bandit, the log, the Digest, the widget and the evaluation) and `apps/mobile/scripts/evaluate.ts`.
+- Input: updates and their Urgency from the thesis API (`src/disprop/api/urgency.py`).
 - Output: delivery decisions and an exportable log for evaluation.
 
 ## Evaluation
 
 - A single-user field study during an earnings season.
-- Offline comparison of policies (always notify, rules, learned) on the logged decisions and responses: response rate, time to open, urgent updates delayed, and interruptions per day.
+- Offline comparison of policies (always notify, rules, learned) on the logged decisions and responses: inverse propensity scoring, its self-normalized form (Swaminathan and Joachims 2015) and the doubly robust estimate (Dudík, Langford and Li 2011), with the learned policy and the reward model trained on the log's earlier half and every policy scored on its later half.
+- Behavior measures: response rate, time to open, urgent updates delayed, and interruptions per day.
+- `pnpm --filter @disprop/mobile evaluate <log.jsonl>` prints both tables from an exported log.
 
 ## Deliverables
 
 - A presentation and document built from this file, a live demo, and the field-study results.
 
+## Demo script
+
+Steps 1 to 3 of the [Smart Mobile Applications demo](smart-mobile-applications.md#demo-script) come first: publish and serve, pair the phone, enter 10 AAPL, 5 MSFT and 20 NVDA, and watch AMD.
+
+1. In Settings, Delivery, choose the Rules policy, and under Context turn on Motion, Places and Calendar; each asks for its permission.
+2. Run the clock from `2022-05-25 22:15` (Central European Summer Time, as in that demo): the moment advances in real time, and at 22:22 NVIDIA's release arrives with a Baseline Urgency of about 0.23, 17 hours before the market opens.
+   With the app open the user counts as receptive and it notifies; with the phone put away in quiet hours or a calendar event, it waits for the Digest.
+3. Tap "Not now" on a notification, or open one: the Updates screen lists each update with its Delivery mode and Urgency, and Settings counts the decisions settled.
+4. Add the Portfolio widget to the home screen: it shows the portfolio's value, its range for the day and the updates waiting.
+5. Export the decision log from Settings and run `pnpm --filter @disprop/mobile evaluate` on it.
+
 ## Status
 
-- [ ] Context sensing and the context model
-- [ ] Urgency from API outputs
-- [ ] Rule policy, Digest and widget
-- [ ] Learned policy
+- [x] Urgency from API outputs: a Baseline Urgency on each update, and releases at companies linked to a holding as updates
+- [x] Context sensing and the context model: motion, places learned on the device, calendar, charging, app use, time and quiet hours
+- [x] Rule policy, Interruptibility rules, the Digest and the widget (iOS and Android)
+- [x] Decision and response log with propensities, rewards, and its export
+- [x] Learned policy: linear Thompson sampling with exploration and the urgent guardrail
+- [x] Offline evaluation: IPS, SNIPS, doubly robust and the behavior measures, as a script on the exported log
+- [x] A running replay, for the demo and for testing the policy against the real timing of a past season
+- [ ] Run on a physical phone: sensing, background checks and the widget have run only on the simulator
+- [ ] Live updates for the field study: the live pipeline's polling of EDGAR (spec 15), or a running replay of a past season
 - [ ] Field study and offline evaluation

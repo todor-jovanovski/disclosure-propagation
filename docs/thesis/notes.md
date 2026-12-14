@@ -493,6 +493,14 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
 - 2026-12-14: Code availability: the repository is public on GitHub under the MIT license, and the data is not, since Alpaca's personal-use terms forbid sharing its prices or tables derived from them (ADR-0018).
   Reproducing the results takes one's own Alpaca account, a declared SEC User-Agent and a server for gpt-oss-20b; SEC's filings are public.
   A fresh clone with no data and no `.env` passes every check, which the CI on GitHub Actions repeats on each push.
+- 2026-12-14: Decision: context-aware delivery runs on the device, from a Baseline Urgency the API computes (ADR-0024).
+  Urgency is defined on Expected impact, which only the Predictive track forecasts, so until its freeze each update carries the share of the portfolio's 1-day 80% Baseline range that its company can move (a holding by its weight, a watched company as if held at an equal weight, a company linked to a holding through each Link by the Link's weight), halved for every 12 hours until the next session opens; it is answered as of the moment, so the leakage tests cover it.
+  Releases at Sources linked to a holding became updates, ahead of the threshold on impact that spec 16.3 sets for phase 10.
+- 2026-12-14: The delivery policies log the probability of every Delivery mode with each decision, and the rules and the learned policy (linear Thompson sampling, Agrawal and Goyal 2013) spread 10% of their decisions evenly over the modes, so that always-notify, the rules and the learned policy can be compared offline on one log by IPS, SNIPS and doubly robust estimates; an update of Urgency 0.5 or more always notifies and is never explored with.
+  A decision earns 1 when its update is opened within two hours of delivery, wherever it reached the user, and -0.5 for a notification dismissed or answered "Not now"; a cost for every unopened notification was rejected, since it would teach the policy to avoid notifying a user who has not looked yet.
+  On 3,000 synthetic decisions logged uniformly over the modes, all three estimators recover the rule policy's true value of 0.70 to within 0.05; on a 400-decision synthetic log, the learned policy trained on its first half chose as the rules do on the second.
+- 2026-12-14: What a phone app can sense, as of Expo SDK 58: motion activity through expo-location (since SDK 56; background motion updates only from SDK 59), location in the background, calendar availability and charging, but not visits (iOS's CLVisit) nor whether the screen is on, so places are learned from the app's own samples (stays of 10 minutes within 150 m, Li et al. 2008) and app use stands in for screen state.
+  A free Apple account signs App Groups, which the home-screen widget needs, but not remote push, so on iOS an update arrives only when the system runs the app's background check, and installs last 7 days.
 
 ## 10. Discussion, limitations and future work
 
