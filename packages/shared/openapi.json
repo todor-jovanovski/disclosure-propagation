@@ -1413,6 +1413,10 @@
             ],
             "title": "Prominence"
           },
+          "weight": {
+            "type": "number",
+            "title": "Weight"
+          },
           "evidence": {
             "items": {
               "$ref": "#/components/schemas/LinkEvidence"
@@ -1433,6 +1437,7 @@
           "customer_dependency",
           "specificity",
           "prominence",
+          "weight",
           "evidence"
         ],
         "title": "Link",
@@ -2373,9 +2378,39 @@
             "type": "string",
             "enum": [
               "holding",
-              "watchlist"
+              "watchlist",
+              "linked"
             ],
             "title": "Relation"
+          },
+          "via": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Company"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "customer",
+                  "supplier",
+                  "competitor"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "urgency": {
+            "$ref": "#/components/schemas/Urgency"
           },
           "event": {
             "$ref": "#/components/schemas/Event"
@@ -2387,10 +2422,13 @@
           "kind",
           "at",
           "relation",
+          "via",
+          "role",
+          "urgency",
           "event"
         ],
         "title": "Update",
-        "description": "Something new for the user: for now a Release at a held or watched company."
+        "description": "Something new for the user: a disclosure that is an Event on its own, at a held or\nwatched company or at a company linked to a holding."
       },
       "Updates": {
         "properties": {
@@ -2413,6 +2451,43 @@
           "updates"
         ],
         "title": "Updates"
+      },
+      "Urgency": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "baseline",
+            "title": "Kind"
+          },
+          "value": {
+            "type": "number",
+            "title": "Value"
+          },
+          "exposure": {
+            "type": "number",
+            "title": "Exposure"
+          },
+          "hours_to_session": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hours To Session"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "value",
+          "exposure",
+          "hours_to_session"
+        ],
+        "title": "Urgency",
+        "description": "How much an update matters to the user now (spec 16.2). Until the Predictive track is\nfrozen it is a Baseline Urgency: the share of the portfolio's 1-day Baseline range that the\nupdate's company can move, halved for every 12 hours until the next session opens."
       },
       "ValidationError": {
         "properties": {

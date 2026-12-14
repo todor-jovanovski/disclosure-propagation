@@ -4,7 +4,6 @@ import {
   displayName,
   formatDate,
   linkStrength,
-  linkWeight,
   type Link,
   type LinkRole,
 } from '@disprop/shared';
@@ -119,14 +118,14 @@ export function useLinkGraph(links: Link[]): {
   legend: { label: string; color: string }[];
 } {
   const theme = useTheme();
-  const shown = [...links].sort((a, b) => linkWeight(b) - linkWeight(a)).slice(0, GRAPH_NODES);
+  const shown = [...links].sort((a, b) => b.weight - a.weight).slice(0, GRAPH_NODES);
   const roles = new Set(shown.map((link) => link.role));
   return {
     nodes: shown.map((link) => ({
       key: linkKey(link),
       company: link.company,
       name: link.company ? linkName(link) : link.name,
-      strength: linkWeight(link),
+      strength: link.weight,
       caption: link.revenue_share !== null ? `${Math.round(link.revenue_share * 100)}%` : undefined,
       color: theme[ROLE_COLORS[link.role]],
     })),

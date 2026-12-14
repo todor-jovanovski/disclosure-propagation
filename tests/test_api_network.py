@@ -174,3 +174,32 @@ def test_a_classified_six_k_is_an_earnings_event(client: TestClient) -> None:
     assert [(item["form"], item["items"]) for item in event["disclosures"]] == [("6-K", [])]
     # The release's dateline, the day before its filing, is when the market could first react.
     assert (event["event_date"], event["day0"]) == ("2022-08-09", "2022-08-09")
+
+
+def _updates(client: TestClient, since: datetime, moment: datetime) -> list[dict[str, Any]]:
+    response = client.get(
+        "/v1/updates", params={"since": since.isoformat(), "as_of": moment.isoformat()}
+    )
+    assert response.status_code == 200, response.text
+    return response.json()["updates"]
+
+
+def test_releases_at_companies_linked_to_a_holding_are_updates_through_the_link(
+    client: TestClient,
+) -> None:
+    hold(client, {1: 100})
+    # Friday 29 July 2022 at midnight UTC: the market opens 14.5 hours later.
+    moment = at(date(2022, 7, 29), 0)
+
+    updates = _updates(client, at(date(2022, 7, 13), 0), moment)
+
+    assert [
+        (update["event"]["company"]["cik"], update["relation"], update["role"])
+        for update in updates
+    ] == [(1, "holding", None), (1, "holding", None), (2, "linked", "supplier")]
+    alpha, beta = updates[0]["urgency"], updates[2]["urgency"]
+    assert updates[2]["via"]["cik"] == 1
+    # Alpha names Beta among limited sources, a Link weight of 0.75.
+    assert beta["exposure"] == pytest.approx(0.75 * alpha["exposure"])
+    assert beta["hours_to_session"] == 14.5
+    assert beta["value"] == pytest.approx(beta["exposure"] * 0.5 ** (14.5 / 12))

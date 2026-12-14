@@ -7,6 +7,9 @@ function update(id: string, at: string): Update {
     kind: 'release',
     at,
     relation: 'holding',
+    via: null,
+    role: null,
+    urgency: { kind: 'baseline', value: 0.5, exposure: 0.5, hours_to_session: 0 },
     event: {
       event_id: id,
       company: { cik: 1, symbol: 'AAPL', name: 'Apple Inc.' },

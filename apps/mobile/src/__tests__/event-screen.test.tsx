@@ -95,6 +95,7 @@ const mockDetail = {
         customer_dependency: 'sole_source',
         specificity: 'unknown',
         prominence: 'not_applicable',
+        weight: 1,
         evidence: [],
       },
       ranges: [{ kind: 'baseline', horizon_days: 1, coverage: 0.8, lower: -0.024, upper: 0.024 }],
