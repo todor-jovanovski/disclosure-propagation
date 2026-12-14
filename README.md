@@ -66,3 +66,4 @@ The code and documents are licensed under the [MIT License](LICENSE).
 The license covers this repository only, not the data it downloads or the models it calls.
 No data is included: every step downloads its data with your own credentials, under each provider's terms.
 SEC's EDGAR filings are public, while Alpaca's market data is licensed for personal use, so neither it nor tables derived from it may be shared ([ADR-0003](docs/adr/0003-data-sources.md), [ADR-0018](docs/adr/0018-personal-deployment.md)).
+The one exception is the Gold set under `gold/`: the drawn filings' SEC identifiers and the author's labels with quotes from those public filings, which are the author's work and kept in git ([ADR-0023](docs/adr/0023-gold-set-in-git.md)).

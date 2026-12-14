@@ -225,7 +225,10 @@ def passage_items(units: pl.DataFrame, passages: pl.DataFrame, seed: int) -> pl.
 def screened_items(
     units: pl.DataFrame, screens: pl.DataFrame, component: str, total: int, seed: int
 ) -> pl.DataFrame:
-    """A pool's items: by screen outcome per split, spread over era, sector and size."""
+    """A pool's items: by screen outcome per split, spread over era and sector.
+
+    The pool was spread over size when it was drawn, and units keep no size tercile (ADR-0023).
+    """
     pool = units.filter(pl.col("component") == component).join(
         screens.select("accession", "passed"), on="accession"
     )
@@ -238,7 +241,7 @@ def screened_items(
         )  # fmt: skip
         allocation = {(outcome,): count for outcome, count in allocate(size, SCREEN_SHARES).items()}
         drawn = stratified(
-            members, allocation, ("outcome",), ("era", *IMPLICIT), seed, f"{component}/{split}"
+            members, allocation, ("outcome",), ("era", "sector"), seed, f"{component}/{split}"
         )
         parts.append(
             drawn.with_columns(

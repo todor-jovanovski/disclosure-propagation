@@ -1,9 +1,10 @@
 """The Gold set's files in git: the drawn sample and the author's labels (ADR-0023).
 
 `gold/sample` holds the units and items as drawn, with the draw's manifest, and `gold/labels` one
-JSON Lines file per component, appended to and never rewritten. Both are small, public SEC
-identifiers, derived strata and the author's decisions with quotes from public filings, and they
-must not change under a recomputed store, so they live in git rather than in `data/`.
+JSON Lines file per component, appended to and never rewritten. Both are small: SEC identifiers,
+strata from SEC data and the author's decisions with quotes from public filings. Nothing derived
+from licensed prices is kept, so the size tercile a unit was drawn by is recomputed from the store
+when needed. They must not change under a recomputed store, so they live in git, not in `data/`.
 """
 
 import json
@@ -31,7 +32,6 @@ UNIT_COLUMNS: dict[str, pl.DataType] = {
     "needs_classification": pl.Boolean(),
     "sic": pl.String(),
     "sector": pl.String(),
-    "size_tercile": pl.Int8(),
     "split": pl.String(),
     "stratum": pl.String(),
     "stratum_population": pl.Int64(),

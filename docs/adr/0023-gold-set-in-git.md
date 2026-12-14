@@ -11,6 +11,8 @@ They are the author's own work rather than data recomputable from its sources, t
 
 ## Consequences
 
-The files hold SEC accession numbers and CIKs, strata derived at the draw (era, sector, size tercile, filer type), the author's decisions, and quotes from SEC filings, which are in the public domain; no licensed data enters git, so the personal-use licenses are untouched.
+The repository is public, so the Gold set is published with it, which lets others check every label and measure their own models against it.
+The files hold SEC accession numbers and CIKs, strata from SEC data (era, filer type, SIC code and sector), the author's decisions, and quotes from SEC filings, which are in the public domain.
+Nothing derived from licensed prices is kept: the size tercile a unit was drawn by comes from Alpaca's prices, so it is recomputed from the store when an estimate needs it, and the personal-use licenses are untouched.
 Pre-fills and model outputs stay in `data/`, since the language-model cache reproduces them.
 A drawn sample is never redrawn, because labels refer to its items; the draw refuses to write over it.
