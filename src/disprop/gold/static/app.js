@@ -64,7 +64,9 @@ async function loadComponents() {
       `${component.title} ${component.labeled}/${component.items}`,
     );
     if (component.component === state.component) button.classList.add("active");
-    button.onclick = () => openComponent(component.component);
+    button.onclick = () => {
+      location.hash = component.component;
+    };
     return button;
   });
   $("components").replaceChildren(...buttons);
@@ -484,4 +486,12 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
-loadComponents().catch((error) => message(error.message, "error"));
+// A component named in the address, as #six_k, opens at once.
+async function start() {
+  await loadComponents();
+  const component = decodeURIComponent(location.hash.slice(1));
+  if (component) await openComponent(component);
+}
+
+window.addEventListener("hashchange", () => start());
+start().catch((error) => message(error.message, "error"));
