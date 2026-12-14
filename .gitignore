@@ -19,3 +19,6 @@ __pycache__/
 .venv/
 .pytest_cache/
 .ruff_cache/
+
+# TypeScript workspace
+node_modules/

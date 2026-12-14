@@ -246,6 +246,7 @@ These rules seed the annotation guide.
 - Only annual reports read for Links count as next reports, so a firm whose reports are not read neither renews a Link nor ends it, and evidence after a firm has delisted is ignored.
 - When both firms disclose the same relationship, the Link keeps both sides' Dependency.
 - Each report's evidence keeps the strongest statement of each attribute among its passages, and a Link's attributes at a moment come from each side's latest evidence before it.
+- The Links at a moment are computed from the evidence, the reports read for Links and the delistings known then, because a delisting counts only once its deregistration is filed, which may be months after the notice that ends the Link.
 
 ### 5.7 Baseline networks
 
@@ -280,6 +281,7 @@ These rules seed the annotation guide.
    An Event's Release kind is the strongest verified kind among its disclosures.
 5. Resolve counterparties (5.4), each name once per disclosure from the masked quotes that use it; the Source is never a candidate.
 6. Assemble each Event's Shock card: its verified statements with their Novelty and resolved counterparties, its Reported figures and guidance, and its Release kind.
+7. Read each verified quote back as filed, for display: the statement's window is masked again keeping each character's place in the original, and the quote's fragments are mapped back; research steps read only the masked quotes.
 
 ### 6.3 Shock statement fields
 

@@ -1,0 +1,49 @@
+{
+  "expo": {
+    "name": "Disprop",
+    "slug": "disprop",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/icon.png",
+    "scheme": "disprop",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "icon": "./assets/disprop.icon",
+      "bundleIdentifier": "dev.disprop.app"
+    },
+    "android": {
+      "package": "dev.disprop.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#1F6FEB",
+        "foregroundImage": "./assets/images/android-icon-foreground.png",
+        "backgroundImage": "./assets/images/android-icon-background.png",
+        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#1F6FEB",
+          "image": "./assets/images/splash-icon.png",
+          "imageWidth": 96
+        }
+      ],
+      "expo-sqlite",
+      "expo-secure-store",
+      [
+        "expo-notifications",
+        {
+          "enableRemoteNotifications": false
+        }
+      ],
+      "expo-background-task"
+    ],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    }
+  }
+}

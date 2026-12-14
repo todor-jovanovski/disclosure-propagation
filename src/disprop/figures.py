@@ -57,6 +57,21 @@ _FIGURE_TEXT = re.compile(
 )
 
 
+FigureItem = Literal["eps_diluted_gaap", "eps_adjusted", "revenue"]
+FigurePeriod = Literal["quarter", "half_year", "nine_months", "full_year", "month"]
+Scale = Literal["units", "thousands", "millions", "billions"]
+GuidedItem = Literal[
+    "revenue",
+    "eps_diluted_gaap",
+    "eps_adjusted",
+    "gross_margin",
+    "operating_margin",
+    "operating_income",
+    "free_cash_flow",
+    "capital_expenditures",
+    "other",
+]
+GuidanceStatus = Literal["given", "withdrawn"]
 ReleaseKind = Literal["scheduled_release", "preliminary_release", "update"]
 
 
@@ -66,11 +81,11 @@ class Figure(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     quote: str
-    item: Literal["eps_diluted_gaap", "eps_adjusted", "revenue"]
-    period: Literal["quarter", "half_year", "nine_months", "full_year", "month"]
+    item: FigureItem
+    period: FigurePeriod
     period_end: str
     value: str
-    scale: Literal["units", "thousands", "millions", "billions"]
+    scale: Scale
     currency: str
 
 
@@ -80,17 +95,7 @@ class GuidanceItem(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     quote: str
-    item: Literal[
-        "revenue",
-        "eps_diluted_gaap",
-        "eps_adjusted",
-        "gross_margin",
-        "operating_margin",
-        "operating_income",
-        "free_cash_flow",
-        "capital_expenditures",
-        "other",
-    ]
+    item: GuidedItem
     label: str
     horizon: str
     horizon_period: Literal[
@@ -105,10 +110,10 @@ class GuidanceItem(BaseModel):
     ]
     fiscal_year: str
     horizon_end: str
-    status: Literal["given", "withdrawn"]
+    status: GuidanceStatus
     low: str
     high: str
-    scale: Literal["units", "thousands", "millions", "billions"]
+    scale: Scale
     currency: str
     percent: bool
 

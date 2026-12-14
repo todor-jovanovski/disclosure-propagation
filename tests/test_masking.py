@@ -7,10 +7,13 @@ from disprop.config import Settings
 from disprop.masking import (
     BRAND_TASK,
     OPENING_CHARACTERS,
+    PLACEHOLDER,
     ReportBlock,
     brand_order,
     build_mask,
     business_opening,
+    fill_names,
+    unmask,
 )
 from disprop.pipeline import Context
 from disprop.raw import RawStore
@@ -92,6 +95,47 @@ def test_acronyms_match_in_upper_case_only() -> None:
     mask = build_mask([("advanced micro devices", "name"), ("amd", "acronym")], [])
     assert mask("AMD and Advanced Micro Devices, Inc.; amd64 stays") == (
         "[Company] and [Company]; amd64 stays"
+    )
+
+
+def test_each_masked_character_keeps_the_span_of_the_original_it_stands_for() -> None:
+    mask = build_mask(TESLA, ["Model Y"], frozenset({"china"}))
+    text = "Tesla, Inc. (Nasdaq: TSLA) sold Model Y; see ir.tesla.com."
+    masked = mask.aligned(text)
+
+    assert masked.text == mask(text)
+    spans = {
+        match.group(0): text[slice(*masked.original(*match.span()))]
+        for match in PLACEHOLDER.finditer(masked.text)
+    }
+    assert spans == {
+        "[Company]": "Tesla, Inc.",
+        "[Ticker]": "TSLA",
+        "[Brand 1]": "Model Y",
+        "[Link]": "ir.tesla.com",
+    }
+    exchange = masked.text.index("Nasdaq: ")
+    assert text[slice(*masked.original(exchange, exchange + 8))] == "Nasdaq: "
+
+
+def test_a_quote_of_the_masked_text_reads_back_as_filed() -> None:
+    mask = build_mask(TESLA, ["Model Y"], frozenset({"china"}))
+    original = (
+        "Overview\nTesla\u2019s  Model Y deliveries grew 40%,\nand Panasonic expanded supply."
+        " Tesla, Inc. expects growth."
+    )
+    masked = mask.aligned(original)
+
+    found = unmask(
+        "[Company]'s [Brand 1] deliveries grew 40% ... [Company] expects growth.", masked, original
+    )
+
+    assert found is not None
+    assert found.quote == "Tesla's Model Y deliveries grew 40% ... Tesla, Inc. expects growth."
+    assert found.names == {"[Company]": "Tesla", "[Brand 1]": "Model Y"}
+    assert unmask("[Company]'s [Brand 1] deliveries fell", masked, original) is None
+    assert fill_names("[Brand 1] demand at [Brand 2]", found.names) == (
+        "Model Y demand at [Brand 2]"
     )
 
 

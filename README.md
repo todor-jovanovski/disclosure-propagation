@@ -13,7 +13,8 @@ The scope was locked on 5 December 2026: lean scope, free data only, one low-end
 Phases 1 (scaffolding) and 2 (the point-in-time foundation) are done: filings, companies, XBRL facts, the trading calendar, Events with Day 0, the ticker history, raw prices with corporate actions, securities, daily total and abnormal returns, SIC history, factors, the Universe with market capitalization, and the survivorship measurement (96% of delisted companies recovered from 2016) are built.
 The development sample is chosen (`src/disprop/development_sample.py`).
 Phase 3 (network and Shock cards on the development sample) is in progress: the sample's annual reports are fetched, sectioned and filtered into candidate passages, and dated aliases, depositary ratios, Baseline ranges and the return-correlation baseline network are built.
-The language-model steps are written and wait for the in-house GPU: Link extraction and entity resolution, the 6-K Earnings Event and CEO or CFO classifications, and the Shock card tasks (brand names for Masking, Reported figures with the Release kind, Shock statements, Novelty and statement counterparties); so are the CPU steps around them: Links with Validity periods, Events merged from classified disclosures, Masking, the XBRL check of Reported figures, the surprise measures (SUE, revenue surprise and guidance change) and the Shock card assembly.
+The language-model steps are written and wait for the in-house GPU: Link extraction and entity resolution, the 6-K Earnings Event and CEO or CFO classifications, and the Shock card tasks (brand names for Masking, Reported figures with the Release kind, Shock statements, Novelty and statement counterparties); so are the CPU steps around them: Links with Validity periods, Events merged from classified disclosures, Masking, the XBRL check of Reported figures, the surprise measures (SUE, revenue surprise and guidance change), the Shock card assembly and the quotes read back as filed for the app.
+Phase 4 (the API and the mobile app) runs on the tables that exist: the app replays any past moment with only what was known then, and the model steps' tables fill its Links and Shock cards once their GPU run lands; Exposure and the Track record wait for the Predictive track (phase 10).
 Phase 5 (the Gold set) has begun: its sample is drawn into `gold/` ([ADR-0012](docs/adr/0012-gold-set.md)), its filings form the gold corpus, and the labeling tool, the [annotation guide](docs/annotation-guide.md), the Qwen3 pre-fill steps and the evaluation are built; the labels are the author's to make, and the pre-fill and the Research model comparison wait for the GPU.
 
 ## Requirements
@@ -22,6 +23,7 @@ Phase 5 (the Gold set) has begun: its sample is drawn into `gold/` ([ADR-0012](d
 - A contact for SEC's EDGAR, which needs no key: SEC's fair-access policy asks every client to declare a User-Agent with a name and an email, set as `DISPROP_SEC_USER_AGENT`, and the client keeps to its request rate.
 - An [Alpaca](https://alpaca.markets) account, where a free paper-trading account's API keys give the daily prices, corporate actions and the asset list (`DISPROP_ALPACA_KEY_ID`, `DISPROP_ALPACA_SECRET_KEY`).
 - For the language-model steps only: an OpenAI-compatible server, such as vLLM on a GPU, serving the Research model `openai/gpt-oss-20b` with a context of at least 16,384 tokens (`DISPROP_LLM_*`); every other step runs on a laptop.
+- For the app: Node.js 24.3 or later, pnpm in the version `package.json` names, and Xcode or the Android SDK for a local build; the app reads only the API, so it needs no account of its own.
 - About 25 GB of disk for the development corpus: SEC's bulk files, the filings and the tables built from them.
 
 `.env.example` lists every setting with its meaning.
@@ -52,6 +54,18 @@ DISPROP_CORPUS=gold uv run disprop run prefill_passages    # the Qwen3 pre-fill 
 uv run disprop gold evaluate --split development           # measure the Research model's outputs
 ```
 
+## Running the API and the app
+
+```sh
+pnpm install                 # the TypeScript workspace: apps/mobile and packages/shared
+uv run disprop api publish   # the serving database the API reads, from the pipeline's tables
+uv run disprop api serve     # the API; needs DISPROP_API_TOKEN in .env
+uv run disprop api pair --address http://<address>:8000  # the link that connects the app
+pnpm --filter @disprop/mobile ios      # or android: a local development build
+pnpm generate                # regenerate the client after changing the API
+pnpm check                   # types, lint, formatting, tests, generated files current
+```
+
 ## Repository layout
 
 - `src/disprop/`: the Python package: storage, the step runner and checks (`pipeline.py`, `tables.py`, `raw.py`, `checks.py`), document text, sectioning, the passage filter and entity-resolution candidates (`documents.py`, `sectioning.py`, `passages.py`, `entities.py`, with term lists in `terms/`), the Research model's client and tasks (`llm.py`, `research_model.py`, `extraction.py`, `resolution.py`, `classification.py`, `masking.py`, `figures.py`, `statements.py`, `novelty.py`), surprise measures (`surprises.py`), Links and baselines (`network.py`, `baseline_networks.py`, `baseline_ranges.py`), data source clients (`sources/`) and pipeline steps (`steps/`).
@@ -59,7 +73,8 @@ uv run disprop gold evaluate --split development           # measure the Researc
 - `gold/`: the drawn Gold set sample and the author's labels, the one exception to keeping data out of git ([ADR-0023](docs/adr/0023-gold-set-in-git.md)).
 - `tests/`: unit tests for every module.
 - `docs/`: spec, decisions, pre-registration, future work, thesis notes and course documents.
-- `apps/mobile/` and `packages/shared/`: the Expo app and its generated API client, created with the app (spec section 18, phase 4).
+- `src/disprop/api/`: the app's API (FastAPI).
+- `apps/mobile/` and `packages/shared/`: the Expo app and the shared TypeScript package with the generated API client (spec section 18, phase 4).
 
 ## Documents
 

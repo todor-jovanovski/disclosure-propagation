@@ -33,6 +33,7 @@ _BOILERPLATE = re.compile(
 
 
 # The values of each field, shared with the Gold set's labels (disprop.gold.labels).
+CounterpartyRole = Literal["customer", "supplier", "competitor", "acquirer", "acquired", "other"]
 Channel = Literal[
     "demand",
     "supply",
@@ -58,7 +59,7 @@ class Counterparty(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str
-    role: Literal["customer", "supplier", "competitor", "acquirer", "acquired", "other"]
+    role: CounterpartyRole
 
 
 class ShockStatement(BaseModel):

@@ -3,6 +3,10 @@
 The Research model reads each disclosure's masked narrative in windows, several windows at once
 when the server batches requests; a statement counts only when its quote is found in its window.
 Counterparties keep the names the quote writes, for entity resolution when cards are assembled.
+
+`unmasked_quotes` reads each verified quote back as filed, from the same window masked again, with
+the names its placeholders stood for, so the app quotes the disclosure verbatim; the research steps
+keep reading the masked quotes.
 """
 
 from collections.abc import Sequence
@@ -13,6 +17,7 @@ import polars as pl
 
 from disprop import checks, research_model
 from disprop.extraction import names_in, verified
+from disprop.masking import Masked, unmask
 from disprop.pipeline import Context, Step
 from disprop.statements import (
     STATEMENT_TASK,
@@ -49,6 +54,18 @@ SHOCK_STATEMENTS_SCHEMA: dict[str, pl.DataType] = {
     # A Verified quote, and every counterparty named as written in it.
     "quote_verified": pl.Boolean(),
     "counterparties_found": pl.Boolean(),
+}
+
+
+UNMASKED_QUOTES_SCHEMA: dict[str, pl.DataType] = {
+    "cik": pl.Int64(),
+    "accession": pl.String(),
+    "accepted_at": pl.Datetime("us", "UTC"),
+    "statement": pl.Int32(),
+    # The verified quote as filed; null when its window, masked again, no longer holds it.
+    "quote": pl.String(),
+    # What each placeholder in the quote stood for, at its first use.
+    "names": pl.List(pl.Struct({"placeholder": pl.String(), "name": pl.String()})),
 }
 
 
@@ -116,4 +133,57 @@ SHOCK_STATEMENTS = Step(
     ),
 )
 
-STEPS = (SHOCK_STATEMENTS,)
+
+def _unmasked_quotes(context: Context, accession: str) -> pl.DataFrame:
+    statements = context.tables.read("shock_statements", [accession]).filter("quote_verified")
+    if statements.is_empty():
+        return pl.DataFrame(schema=UNMASKED_QUOTES_SCHEMA)
+    filing = disclosure(context, accession)
+    mask = source_mask(context, filing["cik"], filing["accepted_at"])
+    grouped = windows(narrative(disclosure_blocks(context, accession)))
+    texts: dict[int, tuple[Masked, str]] = {}
+    rows: list[dict[str, Any]] = []
+    for row in statements.sort("statement").iter_rows(named=True):
+        number = row["window"]
+        if number not in texts and number < len(grouped):
+            original = window_text(grouped[number])
+            texts[number] = (mask.aligned(original), original)
+        found = unmask(row["quote"], *texts[number]) if number in texts else None
+        rows.append(
+            {
+                **{key: row[key] for key in ("cik", "accession", "accepted_at", "statement")},
+                "quote": None if found is None else found.quote,
+                "names": []
+                if found is None
+                else [{"placeholder": key, "name": name} for key, name in found.names.items()],
+            }
+        )
+    return pl.DataFrame(rows, schema=UNMASKED_QUOTES_SCHEMA)
+
+
+UNMASKED_QUOTES = Step(
+    name="unmasked_quotes",
+    version="1",
+    compute=_unmasked_quotes,
+    partitions=_accessions,
+    inputs=(
+        "shock_statements",
+        "disclosures",
+        "disclosure_classes",
+        "disclosure_documents",
+        "aliases",
+        "annual_reports",
+        "brand_names",
+    ),
+    reads=lambda context, accession: {
+        "shock_statements": [accession],
+        **masked_disclosure_reads(context, accession),
+    },
+    checks=(
+        checks.schema(UNMASKED_QUOTES_SCHEMA),
+        checks.not_null("accession", "statement"),
+        checks.unique("accession", "statement"),
+    ),
+)
+
+STEPS = (SHOCK_STATEMENTS, UNMASKED_QUOTES)
