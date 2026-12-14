@@ -57,6 +57,9 @@ _FIGURE_TEXT = re.compile(
 )
 
 
+ReleaseKind = Literal["scheduled_release", "preliminary_release", "update"]
+
+
 class Figure(BaseModel):
     """One reported number of the latest completed period, as one quote states it."""
 
@@ -114,7 +117,7 @@ class ReportedFigures(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     kind_quote: str
-    release_kind: Literal["scheduled_release", "preliminary_release", "update"]
+    release_kind: ReleaseKind
     figures: list[Figure]
     guidance: list[GuidanceItem]
 

@@ -30,6 +30,21 @@ MIN_QUOTE_LENGTH = 12
 MAX_OUTPUT_TOKENS = 8_192
 
 
+# The values of each field, shared with the Gold set's labels (disprop.gold.labels).
+Role = Literal["customer", "supplier", "competitor"]
+Flow = Literal["goods", "services", "ip_license", "distribution", "unknown", "not_applicable"]
+SupplierDependency = Literal[
+    "largest_customer", "significant_customer", "mentioned", "not_applicable"
+]
+CustomerDependency = Literal[
+    "sole_source", "limited_sources", "one_of_several", "mentioned", "not_applicable"
+]
+Specificity = Literal["unknown", "specific", "generic", "not_applicable"]
+Prominence = Literal["principal", "listed", "not_applicable"]
+UnnamedRole = Literal["customer", "supplier"]
+ShareOf = Literal["revenue", "purchases", "receivables", "other", "not_stated"]
+
+
 class LinkRecord(BaseModel):
     """One relationship between the filer and a named counterparty, as one passage states it.
 
@@ -41,18 +56,14 @@ class LinkRecord(BaseModel):
 
     passage: int
     counterparty: str
-    role: Literal["customer", "supplier", "competitor"]
+    role: Role
     quote: str
-    flow: Literal["goods", "services", "ip_license", "distribution", "unknown", "not_applicable"]
+    flow: Flow
     revenue_share: float | None
-    supplier_dependency: Literal[
-        "largest_customer", "significant_customer", "mentioned", "not_applicable"
-    ]
-    customer_dependency: Literal[
-        "sole_source", "limited_sources", "one_of_several", "mentioned", "not_applicable"
-    ]
-    specificity: Literal["unknown", "specific", "generic", "not_applicable"]
-    prominence: Literal["principal", "listed", "not_applicable"]
+    supplier_dependency: SupplierDependency
+    customer_dependency: CustomerDependency
+    specificity: Specificity
+    prominence: Prominence
 
 
 class UnnamedDependency(BaseModel):
@@ -61,11 +72,11 @@ class UnnamedDependency(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     passage: int
-    role: Literal["customer", "supplier"]
+    role: UnnamedRole
     label: str
     quote: str
     share: float | None
-    share_of: Literal["revenue", "purchases", "receivables", "other", "not_stated"]
+    share_of: ShareOf
 
 
 class LinkExtraction(BaseModel):

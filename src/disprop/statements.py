@@ -32,6 +32,28 @@ _BOILERPLATE = re.compile(
 )
 
 
+# The values of each field, shared with the Gold set's labels (disprop.gold.labels).
+Channel = Literal[
+    "demand",
+    "supply",
+    "input_cost",
+    "pricing",
+    "inventory",
+    "investment",
+    "financial_condition",
+    "corporate_control",
+    "reporting_integrity",
+    "regulation",
+    "idiosyncratic",
+]
+QuantityDirection = Literal["up", "down", "not_applicable"]
+Tone = Literal["positive", "negative"]
+Scope = Literal["firm_specific", "market_wide", "economy_wide"]
+Timing = Literal["realized", "forward_looking"]
+Magnitude = Literal["minor", "moderate", "major"]
+ControlSubtype = Literal["acquired", "acquirer", "divestiture", "spin_off", "not_applicable"]
+
+
 class Counterparty(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -45,27 +67,15 @@ class ShockStatement(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     quote: str
-    channel: Literal[
-        "demand",
-        "supply",
-        "input_cost",
-        "pricing",
-        "inventory",
-        "investment",
-        "financial_condition",
-        "corporate_control",
-        "reporting_integrity",
-        "regulation",
-        "idiosyncratic",
-    ]
+    channel: Channel
     subject: str
-    quantity_direction: Literal["up", "down", "not_applicable"]
-    tone: Literal["positive", "negative"]
-    scope: Literal["firm_specific", "market_wide", "economy_wide"]
-    timing: Literal["realized", "forward_looking"]
-    magnitude: Literal["minor", "moderate", "major"]
+    quantity_direction: QuantityDirection
+    tone: Tone
+    scope: Scope
+    timing: Timing
+    magnitude: Magnitude
     stated_change: str
-    control_subtype: Literal["acquired", "acquirer", "divestiture", "spin_off", "not_applicable"]
+    control_subtype: ControlSubtype
     counterparties: list[Counterparty]
 
 

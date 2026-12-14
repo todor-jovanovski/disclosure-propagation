@@ -25,13 +25,16 @@ MAX_QUOTE_CHARACTERS = 400
 MAX_OUTPUT_TOKENS = 4_096
 
 
+Novelty = Literal["new", "changed", "reiterated"]
+
+
 class Judgment(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     # The new statement's number, then the earlier statement it matches, if any.
     statement: int
     earlier: int | None
-    novelty: Literal["new", "changed", "reiterated"]
+    novelty: Novelty
 
 
 class Judgments(BaseModel):
