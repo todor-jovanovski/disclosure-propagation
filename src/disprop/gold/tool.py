@@ -104,25 +104,28 @@ class Workbench:
         quotas = units.group_by("split", "stratum").agg(pl.col("quota").first())
         return {(split, stratum): quota for split, stratum, quota in quotas.iter_rows()}
 
+    def events_needed(self) -> dict[tuple[str, str], int]:
+        """Each Shock card stratum's Events still wanted: its quota less those labeled."""
+        labels = self.store.labels(SHOCK_CARDS)
+        needed = dict(self.quotas())
+        for row in self.items(SHOCK_CARDS).iter_rows(named=True):
+            label = labels.get(row["item"])
+            key = (row["split"], row["item_stratum"])
+            if label is not None and label.label.get("is_event") and key in needed:
+                needed[key] = max(0, needed[key] - 1)
+        return needed
+
     def queue(self, component: str) -> list[str]:
         """The items still to label, in order; a Shock card stratum ends at its quota."""
         labels = self.store.labels(component)
         rows = self.items(component).iter_rows(named=True)
         if component != SHOCK_CARDS:
             return [row["item"] for row in rows if row["item"] not in labels]
-        quotas = self.quotas()
-        events: dict[tuple[str, str], int] = {}
-        for row in self.items(component).iter_rows(named=True):
-            label = labels.get(row["item"])
-            if label is not None and label.label.get("is_event"):
-                key = (row["split"], row["item_stratum"])
-                events[key] = events.get(key, 0) + 1
+        needed = self.events_needed()
         return [
             row["item"]
             for row in rows
-            if row["item"] not in labels
-            and events.get((row["split"], row["item_stratum"]), 0)
-            < quotas.get((row["split"], row["item_stratum"]), 0)
+            if row["item"] not in labels and needed.get((row["split"], row["item_stratum"]), 0)
         ]
 
     def progress(self, component: str) -> dict[str, Any]:
@@ -135,7 +138,12 @@ class Workbench:
             "items": items.height,
             "blind": int(items.get_column("blind").sum()),
             "labeled": labeled.height,
-            "remaining": len(self.queue(component)),
+            # Shock cards count the Events still wanted, as the reserve holds more disclosures.
+            "remaining": (
+                sum(self.events_needed().values())
+                if component == SHOCK_CARDS
+                else len(self.queue(component))
+            ),
             "seconds": sum(record.seconds for record in labels.values()),
         }
 

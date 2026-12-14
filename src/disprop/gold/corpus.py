@@ -2,11 +2,9 @@
 
 Before the items are drawn it holds every unit, so that the reports' passages and the pools' and
 reserve's screens exist to draw them from; afterwards it holds each component's items, so model
-runs read only what is labeled. Shock card items bring their Source's annual reports of the two
-years before them, whose brand names Masking uses.
+runs read only what is labeled. Each Shock card item brings its Source's latest annual report
+before it, whose brand names Masking uses.
 """
-
-from datetime import timedelta
 
 import polars as pl
 
@@ -16,7 +14,6 @@ UNIT = "unit"
 ITEM = "item"
 REPORT_COMPONENTS = ("annual_reports",)
 DISCLOSURE_COMPONENTS = ("six_k", "officer_change", "shock_cards")
-BRAND_YEARS = timedelta(days=730)
 
 SAMPLE_SCHEMA: dict[str, pl.DataType] = {
     "component": pl.String(),
@@ -76,7 +73,7 @@ def disclosure_accessions(sample: pl.DataFrame) -> set[str]:
 
 
 def report_accessions(sample: pl.DataFrame, filings: pl.DataFrame) -> set[str]:
-    """The sampled reports, and the Shock card items' Sources' reports of the two years before."""
+    """The sampled reports, and each Shock card item's Source's latest report before it."""
     reports = set(_members(sample, REPORT_COMPONENTS).get_column("accession").to_list())
     cards = sample.filter(pl.col("component") == "shock_cards", pl.col("phase") == ITEM)
     if cards.is_empty():
@@ -84,12 +81,12 @@ def report_accessions(sample: pl.DataFrame, filings: pl.DataFrame) -> set[str]:
     annual = filings.filter(pl.col("form").is_in(edgar.ANNUAL_REPORT_FORMS)).select(
         "cik", "accession", pl.col("accepted_at").alias("report_accepted_at")
     )
-    earlier = (
-        cards.select("cik", "accepted_at")
+    latest = (
+        cards.select("cik", "item", "accepted_at")
         .join(annual, on="cik")
-        .filter(
-            pl.col("report_accepted_at") < pl.col("accepted_at"),
-            pl.col("report_accepted_at") >= pl.col("accepted_at") - BRAND_YEARS,
-        )
+        .filter(pl.col("report_accepted_at") < pl.col("accepted_at"))
+        .sort("report_accepted_at")
+        .group_by("item")
+        .last()
     )
-    return reports | set(earlier.get_column("accession").to_list())
+    return reports | set(latest.get_column("accession").to_list())

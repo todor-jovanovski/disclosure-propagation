@@ -178,7 +178,7 @@ def test_the_gold_corpus_holds_units_until_items_are_drawn() -> None:
     assert disclosure_accessions(after) == set(expected["accession"])
 
 
-def test_shock_card_items_bring_their_sources_recent_annual_reports() -> None:
+def test_shock_card_items_bring_their_sources_latest_annual_report() -> None:
     accepted = datetime(2022, 5, 1, tzinfo=UTC)
     sample = pl.DataFrame(
         {
@@ -195,10 +195,10 @@ def test_shock_card_items_bring_their_sources_recent_annual_reports() -> None:
     filings = pl.DataFrame(
         {
             "cik": [2, 2, 2, 2],
-            "accession": ["old", "recent", "later", "proxy"],
+            "accession": ["older", "recent", "later", "proxy"],
             "form": ["10-K", "10-K", "10-K", "DEF 14A"],
             "accepted_at": [
-                accepted - timedelta(days=1_000),
+                accepted - timedelta(days=400),
                 accepted - timedelta(days=60),
                 accepted + timedelta(days=30),
                 accepted - timedelta(days=30),

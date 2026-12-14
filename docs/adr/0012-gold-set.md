@@ -26,7 +26,7 @@ Reported figures are checked automatically against XBRL facts filed later for th
 - A Labeling panel of two frontier models from other families, with human adjudication of disagreements and a Consensus audit: deferred by [ADR-0022](0022-lean-scope.md); frontier APIs are paid and their free tiers allow about 20 requests a day.
 - A second human annotator, or the same annotator relabeling blind after a delay: preferred by convention but unavailable.
 - Pre-filling with a candidate Research model: rejected, because the author's corrections would anchor on that model's output and inflate its measured accuracy.
-- Labeling every passage of the reports' kept sections: about 185 hours of reading for 50 reports (the median report holds 675 passages and 347,000 characters in its candidate sections, of which the filter selects 102 passages and 87,000 characters); the selected passages and a sample of the rejected ones take about 30 hours and still measure the filter's recall.
+- Labeling every passage of the reports' kept sections: the 50 drawn reports hold 38,417 passages and 20.2 million characters there, against 7,629 selected passages and 1,000 rejected ones with 7.0 million characters, about a third of the reading (roughly 215 hours against 75 at 260 words a minute), while the filter's recall is still measured.
 - Labeling only the 6-Ks and 5.02 filings that pass their keyword screens: rejected, because the screens' recall would be unknown.
 - Splitting items rather than firms: rejected, because a firm's filings share wording and counterparties, which would carry development-split tuning into the test split.
 

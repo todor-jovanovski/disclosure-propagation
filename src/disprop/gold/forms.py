@@ -12,7 +12,7 @@ from typing import Any, Literal
 from pydantic import BaseModel
 from pydantic.fields import FieldInfo
 
-from disprop.gold.guide import Guide
+from disprop.gold.guide import NOTE, Guide
 from disprop.gold.labels import LABELS
 
 
@@ -82,11 +82,12 @@ def _fields(
 
 
 def form(component: str, guide: Guide) -> dict[str, Any]:
-    """A component's form: its introduction and its fields with their rules."""
+    """A component's form: its introduction and its fields with their rules, the note last."""
+    fields = _fields(LABELS[component], guide, component)
     return {
         "component": component,
         "introduction": guide.introductions.get(component, ""),
-        "fields": _fields(LABELS[component], guide, component),
+        "fields": sorted(fields, key=lambda field: field["name"] == NOTE),
     }
 
 

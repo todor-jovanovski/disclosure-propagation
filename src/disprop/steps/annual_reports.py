@@ -490,7 +490,9 @@ def _subsidiaries(context: Context, accession: str) -> pl.DataFrame:
 
 ANNUAL_REPORTS = Step(
     name="annual_reports",
-    version="1",
+    # Version 2: a Shock card item brings only its Source's latest annual report into the gold
+    # corpus.
+    version="2",
     compute=_annual_reports,
     # One partition per corpus, so switching corpus never invalidates the other's partitions.
     partitions=lambda context: [context.settings.corpus],

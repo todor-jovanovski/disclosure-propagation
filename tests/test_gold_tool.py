@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from disprop.config import Settings
 from disprop.gold.guide import read_guide
 from disprop.gold.keys import with_passage_keys
+from disprop.gold.labels import LabelRecord
 from disprop.gold.store import ITEM_COLUMNS, UNIT_COLUMNS, GoldStore
 from disprop.gold.tool import Workbench, create_app
 from disprop.pipeline import Context
@@ -251,3 +252,61 @@ def test_a_candidates_unmatched_records_return_for_review(workbench: Workbench) 
     rejected = {"rejected": [{"counterparty": "Ford Motor Company", "role": "customer"}]}
     client.put(f"/api/items/annual_reports/{second}", json={"label": rejected})
     assert client.get("/api/review/next").json()["item"] is None
+
+
+def test_a_shock_card_stratum_is_labeled_until_its_quota_of_events(tmp_path: Path) -> None:
+    store = GoldStore(tmp_path / "gold")
+    units = pl.DataFrame(
+        {
+            "component": ["shock_cards"] * 4,
+            "accession": ["a", "b", "c", "d"],
+            "split": ["test"] * 4,
+            "stratum": ["six_k/holdout"] * 4,
+            "quota": [1] * 4,
+            "reserve": [1, 2, 3, 4],
+        }
+    )
+    store.write_units(
+        units.with_columns(
+            pl.lit(None).cast(dtype).alias(name)
+            for name, dtype in UNIT_COLUMNS.items()
+            if name not in units.columns
+        ),
+        {},
+    )
+    items = units.rename({"stratum": "item_stratum"}).with_columns(
+        pl.col("accession").alias("item"), pl.lit(False).alias("blind")
+    )
+    store.write_items(
+        items.with_columns(
+            pl.lit(None).cast(dtype).alias(name)
+            for name, dtype in ITEM_COLUMNS.items()
+            if name not in items.columns
+        ),
+        {},
+    )
+    context = Context(settings=Settings(), tables=Tables(tmp_path), raw=RawStore(tmp_path / "raw"))
+    workbench = Workbench(context, store, read_guide())
+    assert workbench.queue("shock_cards") == ["a", "b", "c", "d"]
+
+    def label(item: str, is_event: bool) -> None:
+        kind = "update" if is_event else "not_applicable"
+        record = {"is_event": is_event, "release_kind": kind, "entries": []}
+        store.append_label(
+            "shock_cards",
+            LabelRecord(
+                item=item,
+                labeled_at=ACCEPTED,
+                seconds=1,
+                blind=False,
+                prefill=None,
+                guide="g",
+                label=record,
+            ),
+        )
+
+    label("a", is_event=False)
+    assert workbench.queue("shock_cards") == ["b", "c", "d"]
+    label("b", is_event=True)
+    assert workbench.queue("shock_cards") == []
+    assert workbench.progress("shock_cards")["remaining"] == 0
