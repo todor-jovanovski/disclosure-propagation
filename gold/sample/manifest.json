@@ -1,0 +1,24 @@
+{
+  "units": {
+    "code_commit": "a509b618cd7d7ab50237a4e8aa8566b2cae4dae0",
+    "code_dirty": false,
+    "counts": {
+      "annual_reports/development": 15,
+      "annual_reports/test": 35,
+      "officer_change/development": 120,
+      "officer_change/test": 280,
+      "shock_cards/development": 96,
+      "shock_cards/test": 224,
+      "six_k/development": 240,
+      "six_k/test": 560
+    },
+    "created_at": "2026-12-14T11:08:33+00:00",
+    "inputs": {
+      "event_filings": "1885e6b3c98a252d992a108f5e0ba006538a4b90937492a19b81e0e089e2e8c2",
+      "filings": "ad2e67d6dd5a76b9d8491f87ae10e751e300ac3d97249b61b2f8dc8b8dfa1fc9",
+      "sessions": "1e88169fa6ade29066909832617d9e865c7991092cf6b3c6ea8c97a43d9ed074",
+      "universe": "aff5329aa911cb233968cdfbed329ea68fb3741117a6836ec8cf79f60592c89b"
+    },
+    "seed": 20261214
+  }
+}
