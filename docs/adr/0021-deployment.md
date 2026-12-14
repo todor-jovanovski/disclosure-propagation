@@ -14,3 +14,4 @@ The API is reachable only over a Tailscale private network with a device token, 
 Development runs on a sampled dataset on the author's Mac with the same code and configuration, calling the Research models on the GPU machine.
 The app is installed as local builds on iOS and Android; store listings are optional.
 The repository is public on GitHub under the MIT license since 14 December 2026, without data, whose licenses forbid sharing it ([ADR-0018](0018-personal-deployment.md)), and CI runs on GitHub Actions.
+Rulesets keep `main`'s history: it cannot be force-pushed or deleted, and a pull request merges into it with a merge commit once CI passes.

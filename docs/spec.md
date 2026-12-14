@@ -567,6 +567,7 @@ This section is the Ambient Intelligence course component.
 - Push notifications carry only the Event and its Expected impact.
 - The app is installed as local builds on iOS and Android.
 - The repository is public on GitHub under the MIT license, without data, and CI runs on GitHub Actions.
+- `main` cannot be force-pushed or deleted, and a pull request merges into it with a merge commit once CI passes.
 
 ## 18. Build order
 
