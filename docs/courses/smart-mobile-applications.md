@@ -1,6 +1,6 @@
 # Smart Mobile Applications: the Disclosure Propagation app
 
-Status: in progress on branch `app`; the first course component to be delivered.
+Status: in progress; the first course component to be delivered.
 This component is part of the thesis system ([spec 1.3](../spec.md#13-course-components)); this document describes it on its own, and the course presentation and demo are built from it.
 
 ## Problem
