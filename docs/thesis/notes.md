@@ -416,6 +416,9 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   vLLM documents batch invariance for compute capability 8.0 and up with gpt-oss-20b among its tested models (documentation of 1 December 2026), and serves gpt-oss on Ampere with its Triton attention backend and Marlin MXFP4 kernels, so the batch-invariant mode of ADR-0017 is available on this hardware.
   gpt-oss-120b (about 61 GB of weights) fits neither one GPU nor both together, so the comparison of ADR-0011 is between gpt-oss-20b and Gemma 3.
 - 2026-12-09: Decision: the Mac is no longer a fallback host (ADR-0017, ADR-0019, ADR-0021); the Research models run only on the in-house GPU machine, live filings accepted while it is unavailable wait for it and miss the 15-minute target, and the Mac serves development only, so the system cannot freeze it again.
+- 2026-12-14: Code availability: the repository is public on GitHub under the MIT license, and the data is not, since Alpaca's personal-use terms forbid sharing its prices or tables derived from them (ADR-0018).
+  Reproducing the results takes one's own Alpaca account, a declared SEC User-Agent and a server for gpt-oss-20b; SEC's filings are public.
+  A fresh clone with no data and no `.env` passes every check, which the CI on GitHub Actions repeats on each push.
 
 ## 10. Discussion, limitations and future work
 

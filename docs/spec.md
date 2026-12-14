@@ -558,7 +558,8 @@ This section is the Ambient Intelligence course component.
 - Raw data and the serving database are backed up to storage the author controls.
 - The API is reachable only over a Tailscale private network with a device token.
 - Push notifications carry only the Event and its Expected impact.
-- The app is installed as local builds on iOS and Android; CI runs on GitHub Actions once a private remote exists.
+- The app is installed as local builds on iOS and Android.
+- The repository is public on GitHub under the MIT license, without data, and CI runs on GitHub Actions.
 
 ## 18. Build order
 

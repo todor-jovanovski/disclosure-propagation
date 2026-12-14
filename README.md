@@ -5,6 +5,7 @@
 Event-driven, uncertainty-aware analysis of how corporate disclosures propagate through company networks built from SEC filings.
 Master's thesis in Data Science, delivered as a research pipeline with a cross-platform mobile app on top.
 The app also carries three course projects: Smart Mobile Applications, Ambient Intelligence and Applied Machine Learning.
+It is research software, not investment advice: its ranges and forecasts are research outputs, and nothing in it recommends buying or selling a security.
 
 ## Status
 
@@ -13,6 +14,16 @@ Phases 1 (scaffolding) and 2 (the point-in-time foundation) are done: filings, c
 The development sample is chosen (`src/disprop/development_sample.py`).
 Phase 3 (network and Shock cards on the development sample) is in progress: the sample's annual reports are fetched, sectioned and filtered into candidate passages, and dated aliases, depositary ratios, Baseline ranges and the return-correlation baseline network are built.
 The language-model steps are written and wait for the in-house GPU: Link extraction and entity resolution, the 6-K Earnings Event and CEO or CFO classifications, and the Shock card tasks (brand names for Masking, Reported figures with the Release kind, Shock statements, Novelty and statement counterparties); so are the CPU steps around them: Links with Validity periods, Events merged from classified disclosures, Masking, the XBRL check of Reported figures, the surprise measures (SUE, revenue surprise and guidance change) and the Shock card assembly.
+
+## Requirements
+
+- Python 3.12 or later and [uv](https://docs.astral.sh/uv/).
+- A contact for SEC's EDGAR, which needs no key: SEC's fair-access policy asks every client to declare a User-Agent with a name and an email, set as `DISPROP_SEC_USER_AGENT`, and the client keeps to its request rate.
+- An [Alpaca](https://alpaca.markets) account, where a free paper-trading account's API keys give the daily prices, corporate actions and the asset list (`DISPROP_ALPACA_KEY_ID`, `DISPROP_ALPACA_SECRET_KEY`).
+- For the language-model steps only: an OpenAI-compatible server, such as vLLM on a GPU, serving the Research model `openai/gpt-oss-20b` with a context of at least 16,384 tokens (`DISPROP_LLM_*`); every other step runs on a laptop.
+- About 25 GB of disk for the development corpus: SEC's bulk files, the filings and the tables built from them.
+
+`.env.example` lists every setting with its meaning.
 
 ## Running the pipeline
 
@@ -48,3 +59,10 @@ Document steps cover the filings that `DISPROP_CORPUS` selects (`development` by
 - [Feasibility and scope review](docs/research/feasibility-review.md): closed; how each budget item ended.
 - [Scope research](docs/research/scope.md): literature map and the reasoning behind the research design.
 - [Archived full design](docs/archive/full-design-spec.md): the design before the lean scope.
+
+## License and data
+
+The code and documents are licensed under the [MIT License](LICENSE).
+The license covers this repository only, not the data it downloads or the models it calls.
+No data is included: every step downloads its data with your own credentials, under each provider's terms.
+SEC's EDGAR filings are public, while Alpaca's market data is licensed for personal use, so neither it nor tables derived from it may be shared ([ADR-0003](docs/adr/0003-data-sources.md), [ADR-0018](docs/adr/0018-personal-deployment.md)).

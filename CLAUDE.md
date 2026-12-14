@@ -9,4 +9,5 @@
 - No outcome (Transfer, Drift, Source reaction) is joined to Events in analysis code before the Pre-registration tag exists.
 - Data never goes into git (`data/` is ignored), secrets live in `.env`, and all data licenses are personal-use.
 - Python: uv, ruff, pyright and pytest; run `uv run ruff check`, `uv run ruff format --check`, `uv run pyright` and `uv run pytest` before committing.
-- Commits: brief messages, no co-author lines; never push or create a remote.
+- Commits: brief messages, no co-author lines; push only when the author asks, and only `main` and the branches under review.
+- The repository is public under the MIT license: no data, secrets, local paths or names of the author's machines in any commit.
