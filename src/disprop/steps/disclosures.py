@@ -18,15 +18,17 @@ import datetime as dt
 import hashlib
 import logging
 import re
+from collections.abc import Collection
 from typing import Any
 
 import polars as pl
 
 from disprop import checks, development_sample
 from disprop.documents import Block, decode, document_blocks
+from disprop.gold import corpus as gold_corpus
 from disprop.pipeline import Context, Step
 from disprop.sources import edgar
-from disprop.steps.annual_reports import TEXT_EXTENSIONS, universe_reads
+from disprop.steps.annual_reports import TEXT_EXTENSIONS, corpus_reads, listed_ciks
 from disprop.steps.sec import fetch_filing_index
 from disprop.tables import Rows
 
@@ -133,9 +135,15 @@ OFFICER = re.compile(
 
 
 def corpus_disclosures(
-    event_filings: pl.DataFrame, filings: pl.DataFrame, corpus: str, listed: set[int] | None
+    event_filings: pl.DataFrame,
+    filings: pl.DataFrame,
+    corpus: str,
+    listed: set[int] | None,
+    gold: Collection[str] = (),
 ) -> pl.DataFrame:
-    """The corpus's 8-K Events and 6-K reports, with the year before its Events for context."""
+    """The corpus's 8-K Events and 6-K reports: the development sample's with the year before its
+    Events for context, the Gold set's (`gold`, their accessions), or every Listed firm's
+    (`listed`, their CIKs)."""
     six_k = filings.filter(pl.col("form").is_in(SIX_K_FORMS)).select(
         "cik",
         "accession",
@@ -164,6 +172,8 @@ def corpus_disclosures(
                 development_sample.FIRST_DISCLOSURE_YEAR, development_sample.LAST_EVENT_YEAR
             ),
         )
+    elif corpus == "gold":
+        disclosures = disclosures.filter(pl.col("accession").is_in(sorted(gold)))
     else:
         disclosures = disclosures.filter(pl.col("cik").is_in(sorted(listed or ())))
     return (
@@ -187,20 +197,13 @@ def stated_date(text: str) -> dt.date | None:
 
 
 def _disclosures(context: Context, corpus: str) -> pl.DataFrame:
-    listed = None
-    if corpus == "full":
-        listed = set(
-            pl.scan_parquet(context.tables.glob("universe"))
-            .filter(pl.col("in_universe"))
-            .select("cik")
-            .unique()
-            .collect()
-            .get_column("cik")
-            .to_list()
-        )
-    return corpus_disclosures(
-        context.tables.read("event_filings"), context.tables.read("filings"), corpus, listed
-    )
+    event_filings = context.tables.read("event_filings")
+    filings = context.tables.read("filings")
+    if corpus == "gold":
+        accessions = gold_corpus.disclosure_accessions(context.tables.read("gold_sample"))
+        return corpus_disclosures(event_filings, filings, corpus, None, accessions)
+    listed = listed_ciks(context.tables) if corpus == "full" else None
+    return corpus_disclosures(event_filings, filings, corpus, listed)
 
 
 def _accessions(context: Context) -> list[str]:
@@ -359,8 +362,8 @@ DISCLOSURES = Step(
     version="2",
     compute=_disclosures,
     partitions=lambda context: [context.settings.corpus],
-    inputs=("event_filings", "filings", "universe"),
-    reads=universe_reads,
+    inputs=("event_filings", "filings", "universe", "gold_sample"),
+    reads=corpus_reads,
     checks=(
         checks.schema(DISCLOSURES_SCHEMA),
         checks.not_null("cik", "accession", "form", "accepted_at"),

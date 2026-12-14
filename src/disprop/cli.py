@@ -6,6 +6,7 @@ from typing import Annotated
 import typer
 
 from disprop.config import Settings
+from disprop.gold import cli as gold_cli
 from disprop.pipeline import Context, Runner
 from disprop.raw import RawStore
 from disprop.sources import RATE_LIMITS
@@ -13,6 +14,7 @@ from disprop.steps import build_registry
 from disprop.tables import Tables
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
+app.add_typer(gold_cli.app, name="gold")
 
 
 def _runner() -> Runner:

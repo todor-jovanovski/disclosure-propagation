@@ -387,17 +387,21 @@ Economy-wide statements carry no Link-specific prediction, because the market mo
 
 | Component | Unit | Size |
 |---|---|---|
-| Annual reports | Every relationship in the candidate sections, pooled from both models and the author's review | 50 |
+| Annual reports | Every relationship in each passage the filter selects, pooled from both models and the author's review, and in 1,000 of the passages it rejects | 50 reports |
 | Link precision audit | Extracted Link records | 300 |
-| Shock cards | Events labeled per Channel with Quantity direction, Scope, timing and Novelty, and with their Release kind | 100 |
+| Shock cards | Disclosures that are Events on their own, labeled per Channel with Quantity direction, Scope, timing and Novelty, and with their Release kind | 100 |
 | Statement audit | Extracted Shock statements | 300 |
-| 6-K classification | 6-K filings, release of new results or guidance or not | 200 |
-| CEO and CFO changes | Item 5.02 filings | 100 |
+| 6-K classification | 6-K filings, release of new results or guidance or not: 150 passing the keyword screen and 50 failing it | 200 |
+| CEO and CFO changes | Item 5.02 filings: 75 passing the keyword screen and 25 failing it | 100 |
 
-- Sampling is stratified by era (2015-2019, 2020-2022, 2023 to the Training cutoff, holdout period), sector, size tercile and filer type, and the audit samples also by Link type ([ADR-0012](adr/0012-gold-set.md)).
-- The split is 30% development for prompts and fine-tuning and 70% frozen test.
-- Test items come from firms outside the development sample (section 14), because sectioning, the passage filter and the prompts are developed on its filings.
-- The author decides every label, starting from the Qwen3 pre-fill, and labels a random 20% blind.
+- Sampling is stratified by era (2015-2019, 2020-2022, 2023 to the Final holdout, and the holdout from November 2024) with equal allocation, by filer type, and by Fama-French 12 sector and size tercile at filing, and the audit samples also by Link type; every item keeps its chance of being drawn, so estimates are weighted back to the corpus ([ADR-0012](adr/0012-gold-set.md)).
+- The split is 30% development for prompts and fine-tuning and 70% frozen test, by firm, so no firm has items in both.
+- Every item comes from firms outside the development sample (section 14), because sectioning, the passage filter and the prompts are developed on its filings.
+- Rejected passages are sampled by the filter signal they lack, and the 6-K and 5.02 filings come from pools whose screens are read first, so the filter's and the screens' recall are measured.
+- Shock card disclosures are drawn as ordered reserves by kind (60% 8-K Earnings Events, 20% 6-K releases, 20% Material Events) and labeled in order until each stratum has its quota of Events, since a 6-K or a 5.02 filing is an Event only once classified.
+- The author decides every label in a local labeling tool (`disprop gold label`), starting from the Qwen3 pre-fill, and labels a random 20% blind; the audits show the evidence but not the Research model's fields.
+- The rules for every field are in the [annotation guide](annotation-guide.md), which the tool shows next to each field.
+- The drawn sample and the labels are kept in git under `gold/` ([ADR-0023](adr/0023-gold-set-in-git.md)).
 - Reported figures are checked automatically against XBRL facts.
 - Blind-versus-pre-filled agreement, test-retest stability under prompt perturbation and construct-validity checks serve as ambiguity signals, and ambiguous fields are coarsened before the full corpus runs.
 - Construct-validity checks during taxonomy design use only development-split Events, which are then excluded from H2b, so no outcome data from the analysis sample is seen before the freeze.
@@ -490,7 +494,7 @@ Quantiles at 5, 10, 25, 50, 75, 90 and 95% of the outcome predicted at each Pred
 - Language-model calls go through one client to any OpenAI-compatible server and are cached by model hash, runtime, prompt version and input hash.
 - HTTP clients respect each provider's rate limits, including SEC fair access with a declared User-Agent.
 - Development uses a sampled dataset with the same code and configuration: 48 firms in six supply chains with Events of 2021-2023, listed in `src/disprop/development_sample.py`.
-- Document steps are partitioned per filing, and the setting `DISPROP_CORPUS` (`development` or `full`) decides which filings they cover, so the full corpus reuses the development sample's partitions.
+- Document steps are partitioned per filing, and the setting `DISPROP_CORPUS` (`development`, `gold` or `full`) decides which filings they cover, so the full corpus reuses the other two corpora's partitions; the gold corpus holds the Gold set's drawn filings (9.1).
 
 ### 14.1 Extension points
 
@@ -592,7 +596,7 @@ Work that depends on no earlier phase runs in parallel with it: the app on its o
 9. The system: architecture, live pipeline, the mobile app, context-aware delivery, the Prospective forecast log.
 10. Discussion, limitations and future work.
 
-Appendices hold the annotation guide, the Sign matrix, the pre-registration, the Research model comparison and the data dictionary.
+Appendices hold the [annotation guide](annotation-guide.md), the Sign matrix, the pre-registration, the Research model comparison and the data dictionary.
 Notes for writing accumulate in [docs/thesis/notes.md](thesis/notes.md).
 
 ## 20. Limitations

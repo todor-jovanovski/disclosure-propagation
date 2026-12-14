@@ -14,6 +14,7 @@ import hashlib
 import logging
 import re
 from collections import defaultdict
+from collections.abc import Collection
 from datetime import datetime
 from typing import Any
 
@@ -22,6 +23,7 @@ import polars as pl
 from disprop import checks, development_sample
 from disprop.documents import Block, decode, document_blocks
 from disprop.entities import normalize_name, subsidiary_names
+from disprop.gold import corpus as gold_corpus
 from disprop.passages import (
     BlockRow,
     KnownNames,
@@ -36,7 +38,7 @@ from disprop.sectioning import split_items, whole
 from disprop.sources import edgar
 from disprop.steps.aliases import aliases_as_of
 from disprop.steps.sec import fetch_filing_index
-from disprop.tables import Rows
+from disprop.tables import Rows, Tables
 
 log = logging.getLogger(__name__)
 
@@ -134,8 +136,14 @@ def document_role(form: str, document_type: str | None, name: str) -> str | None
     return None
 
 
-def corpus_reports(filings: pl.DataFrame, corpus: str, listed: set[int] | None) -> pl.DataFrame:
-    """The annual reports of the corpus: the development sample's, or every Listed firm's."""
+def corpus_reports(
+    filings: pl.DataFrame,
+    corpus: str,
+    listed: set[int] | None,
+    gold: Collection[str] = (),
+) -> pl.DataFrame:
+    """The annual reports of the corpus: the development sample's, the Gold set's (`gold`, their
+    accessions), or every Listed firm's (`listed`, their CIKs)."""
     reports = filings.filter(pl.col("form").is_in(edgar.ANNUAL_REPORT_FORMS))
     if corpus == "development":
         reports = reports.filter(
@@ -146,6 +154,8 @@ def corpus_reports(filings: pl.DataFrame, corpus: str, listed: set[int] | None) 
                 development_sample.FIRST_ANNUAL_REPORT_YEAR, development_sample.LAST_EVENT_YEAR
             ),
         )
+    elif corpus == "gold":
+        reports = reports.filter(pl.col("accession").is_in(sorted(gold)))
     else:
         reports = reports.filter(pl.col("cik").is_in(sorted(listed or ())))
     return (
@@ -155,24 +165,35 @@ def corpus_reports(filings: pl.DataFrame, corpus: str, listed: set[int] | None) 
     )
 
 
+def listed_ciks(tables: Tables) -> set[int]:
+    """Every company ever in the Universe, whose filings the full corpus covers."""
+    return set(
+        pl.scan_parquet(tables.glob("universe"))
+        .filter(pl.col("in_universe"))
+        .select("cik")
+        .unique()
+        .collect()
+        .get_column("cik")
+        .to_list()
+    )
+
+
 def _annual_reports(context: Context, corpus: str) -> pl.DataFrame:
-    listed = None
-    if corpus == "full":
-        listed = set(
-            pl.scan_parquet(context.tables.glob("universe"))
-            .filter(pl.col("in_universe"))
-            .select("cik")
-            .unique()
-            .collect()
-            .get_column("cik")
-            .to_list()
-        )
-    return corpus_reports(context.tables.read("filings"), corpus, listed)
+    filings = context.tables.read("filings")
+    if corpus == "gold":
+        sample = context.tables.read("gold_sample")
+        return corpus_reports(filings, corpus, None, gold_corpus.report_accessions(sample, filings))
+    listed = listed_ciks(context.tables) if corpus == "full" else None
+    return corpus_reports(filings, corpus, listed)
 
 
-def universe_reads(_: Context, corpus: str) -> dict[str, Read]:
-    """What a corpus table reads of the Universe: all of it for the full corpus, else nothing."""
-    return {"universe": None if corpus == "full" else []}
+def corpus_reads(_: Context, corpus: str) -> dict[str, Read]:
+    """What a corpus table reads of the Universe and the Gold set sample: the Universe whole for
+    the full corpus, the sample whole for the gold corpus, else nothing of either."""
+    return {
+        "universe": None if corpus == "full" else [],
+        "gold_sample": None if corpus == "gold" else [],
+    }
 
 
 def _report_accessions(context: Context) -> list[str]:
@@ -473,8 +494,8 @@ ANNUAL_REPORTS = Step(
     compute=_annual_reports,
     # One partition per corpus, so switching corpus never invalidates the other's partitions.
     partitions=lambda context: [context.settings.corpus],
-    inputs=("filings", "universe"),
-    reads=universe_reads,
+    inputs=("filings", "universe", "gold_sample"),
+    reads=corpus_reads,
     checks=(
         checks.schema(ANNUAL_REPORTS_SCHEMA),
         checks.not_null("cik", "accession", "form", "accepted_at"),

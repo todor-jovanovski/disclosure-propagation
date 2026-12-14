@@ -11,9 +11,12 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="DISPROP_", env_file=".env", extra="ignore")
 
     data_dir: Path = Path("data")
-    # The filings that document steps cover: the development sample's (spec 14) or every Listed
-    # firm's. Each filing is its own partition, so the full corpus reuses the sample's work.
-    corpus: Literal["development", "full"] = "development"
+    # The drawn Gold set sample and the author's labels, kept in git (ADR-0023).
+    gold_dir: Path = Path("gold")
+    # The filings that document steps cover: the development sample's (spec 14), the Gold set's
+    # (spec 9.1) or every Listed firm's. Each filing is its own partition, so the full corpus
+    # reuses the other two corpora's work.
+    corpus: Literal["development", "gold", "full"] = "development"
     # SEC fair access requires a User-Agent naming the requester and a contact email.
     sec_user_agent: str = ""
     # Alpaca's free market data plan.

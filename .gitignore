@@ -7,7 +7,8 @@
 .env
 .env.*
 
-# Downloaded and derived data never goes into git.
+# Downloaded and derived data never goes into git; the Gold set's sample and labels under gold/
+# are the one exception (docs/adr/0023-gold-set-in-git.md).
 # Data licenses are personal-use and forbid redistribution.
 # Without a trailing slash, so a worktree's link to the main checkout's data is ignored too.
 /data
