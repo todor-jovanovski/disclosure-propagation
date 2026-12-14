@@ -246,8 +246,15 @@ def wanted(form: str, document_type: str | None, name: str) -> bool:
 
 def _documents(context: Context, accession: str) -> pl.DataFrame:
     disclosures = context.tables.read("disclosures", [context.settings.corpus])
-    filing = disclosures.filter(pl.col("accession") == accession).row(0, named=True)
-    cik, form = filing["cik"], filing["form"]
+    return filing_documents(
+        context, disclosures.filter(pl.col("accession") == accession).row(0, named=True)
+    )
+
+
+def filing_documents(context: Context, filing: dict[str, Any]) -> pl.DataFrame:
+    """A disclosure's documents, fetched once into the raw store: its index page, then the
+    documents `wanted` keeps. `filing` holds its CIK, accession, form and acceptance time."""
+    cik, form, accession = filing["cik"], filing["form"], filing["accession"]
     index_name = f"{accession}-index.htm"
     index = fetch_filing_index(context, cik, accession, filing["accepted_at"])
     rows: list[dict[str, Any]] = [

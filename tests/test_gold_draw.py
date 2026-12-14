@@ -225,7 +225,10 @@ def test_the_sample_is_written_once_and_labels_are_appended(tmp_path) -> None:
             blind=True,
             prefill=None,
             guide="g",
-            label={"releases_results_or_guidance": decision, "quote": ""},
+            label={
+                "releases_results_or_guidance": decision,
+                "quote": "Revenue rose 12%." if decision else "",
+            },
         )
 
     store.append_label("six_k", record(True, 0))

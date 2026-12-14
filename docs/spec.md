@@ -378,6 +378,7 @@ Economy-wide statements carry no Link-specific prediction, because the market mo
 - Every model whose outputs feed features or results, including the FinBERT sentiment baseline, has a cutoff documented or bounded by its release date no later than August 2024.
 - The Final holdout therefore starts in November 2024.
 - The Gold set pre-fill comes from Qwen3, which can never be a Research model because its cutoff is undocumented.
+  It is served like the Research models, on a server set apart in the settings (`DISPROP_PREFILL_*`), and runs their tasks on the unmasked text the author labels, so its quotes can be found there.
 - Fine-tuning with LoRA is allowed only on human-decided Gold set development labels.
 - Models are served behind an OpenAI-compatible server (vLLM on the in-house GPU machine, in batch-invariant mode where supported; never on the Mac, which cannot hold them), and the content-addressed output cache is the record ([ADR-0017](adr/0017-pipeline-and-reproducibility.md)).
 
@@ -410,7 +411,7 @@ Economy-wide statements carry no Link-specific prediction, because the market mo
 
 | Layer | Measures |
 |---|---|
-| Intrinsic accuracy | Precision, recall and F1 of Link records and Links by type, direction and counterparty; Dependency and entity accuracy; filter recall; per stratum with bootstrap intervals |
+| Intrinsic accuracy | Precision, recall and F1 of Link records and Links by type, direction and counterparty; Dependency and entity accuracy; filter and screen recall; weighted to the corpus by each item's chance of being drawn, per stratum, with intervals from a bootstrap over firms (`disprop gold evaluate`) |
 | External agreement | Supply links against customers named in XBRL concentration facts; Competition links against product similarity |
 | Unique coverage | Share of Links absent from each baseline network; overlap statistics |
 | Fundamental co-movement (H1) | Supplier sales growth regressed on Customer sales growth in the same quarter, with industry-by-quarter fixed effects, against Control pairs, with a Dependency interaction |

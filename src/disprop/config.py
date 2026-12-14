@@ -31,6 +31,12 @@ class Settings(BaseSettings):
     llm_extra: dict[str, Any] = {}
     # Calls sent at once: a GPU server batches concurrent requests, a laptop wants one at a time.
     llm_concurrency: int = 1
+    # The Gold set's pre-fill model (spec 8, ADR-0012), Qwen3, on a server of the same kind.
+    prefill_base_url: str = ""
+    prefill_model: str = ""
+    prefill_revision: str = ""
+    prefill_runtime: str = ""
+    prefill_extra: dict[str, Any] = {}
 
     @property
     def raw_dir(self) -> Path:

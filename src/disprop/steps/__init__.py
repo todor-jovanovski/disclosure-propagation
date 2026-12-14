@@ -23,6 +23,7 @@ from disprop.steps import (
     network,
     networks,
     novelty,
+    prefill,
     prices,
     resolution,
     returns,
@@ -66,5 +67,6 @@ def build_registry() -> Registry:
             *network.STEPS,
             *baseline.STEPS,
             *networks.STEPS,
+            *prefill.STEPS,
         ]
     )

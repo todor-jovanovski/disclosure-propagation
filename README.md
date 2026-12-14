@@ -14,6 +14,7 @@ Phases 1 (scaffolding) and 2 (the point-in-time foundation) are done: filings, c
 The development sample is chosen (`src/disprop/development_sample.py`).
 Phase 3 (network and Shock cards on the development sample) is in progress: the sample's annual reports are fetched, sectioned and filtered into candidate passages, and dated aliases, depositary ratios, Baseline ranges and the return-correlation baseline network are built.
 The language-model steps are written and wait for the in-house GPU: Link extraction and entity resolution, the 6-K Earnings Event and CEO or CFO classifications, and the Shock card tasks (brand names for Masking, Reported figures with the Release kind, Shock statements, Novelty and statement counterparties); so are the CPU steps around them: Links with Validity periods, Events merged from classified disclosures, Masking, the XBRL check of Reported figures, the surprise measures (SUE, revenue surprise and guidance change) and the Shock card assembly.
+Phase 5 (the Gold set) has begun: its sample is drawn into `gold/` ([ADR-0012](docs/adr/0012-gold-set.md)), its filings form the gold corpus, and the labeling tool, the [annotation guide](docs/annotation-guide.md), the Qwen3 pre-fill steps and the evaluation are built; the labels are the author's to make, and the pre-fill and the Research model comparison wait for the GPU.
 
 ## Requirements
 
@@ -40,9 +41,22 @@ SEC's bulk files are daily snapshots, so `--upstream` on a new day downloads the
 A submissions file that EDGAR's index pages contradict where it differs from the XBRL feed or from the last snapshot kept is not kept, and the run stops there, while every step goes on reading the last snapshot kept until a later day's file passes.
 Document steps cover the filings that `DISPROP_CORPUS` selects (`development` by default), and the extraction steps need the Research model server set in `.env` (`DISPROP_LLM_*`).
 
+The Gold set has commands of its own:
+
+```sh
+uv run disprop gold draw       # draw the units, then, once their documents are fetched, the items
+DISPROP_CORPUS=gold uv run disprop run disclosure_screens  # the gold corpus's documents and screens
+uv run disprop gold label      # the labeling tool, at http://127.0.0.1:8765
+uv run disprop gold status     # labels per component and the time they took
+DISPROP_CORPUS=gold uv run disprop run prefill_passages    # the Qwen3 pre-fill (DISPROP_PREFILL_*)
+uv run disprop gold evaluate --split development           # measure the Research model's outputs
+```
+
 ## Repository layout
 
 - `src/disprop/`: the Python package: storage, the step runner and checks (`pipeline.py`, `tables.py`, `raw.py`, `checks.py`), document text, sectioning, the passage filter and entity-resolution candidates (`documents.py`, `sectioning.py`, `passages.py`, `entities.py`, with term lists in `terms/`), the Research model's client and tasks (`llm.py`, `research_model.py`, `extraction.py`, `resolution.py`, `classification.py`, `masking.py`, `figures.py`, `statements.py`, `novelty.py`), surprise measures (`surprises.py`), Links and baselines (`network.py`, `baseline_networks.py`, `baseline_ranges.py`), data source clients (`sources/`) and pipeline steps (`steps/`).
+- `src/disprop/gold/`: the Gold set: its draw, the gold corpus, the labels, the labeling tool and the evaluation.
+- `gold/`: the drawn Gold set sample and the author's labels, the one exception to keeping data out of git ([ADR-0023](docs/adr/0023-gold-set-in-git.md)).
 - `tests/`: unit tests for every module.
 - `docs/`: spec, decisions, pre-registration, future work, thesis notes and course documents.
 - `apps/mobile/` and `packages/shared/`: the Expo app and its generated API client, created with the app (spec section 18, phase 4).
@@ -55,6 +69,7 @@ Document steps cover the filings that `DISPROP_CORPUS` selects (`development` by
 - [Pre-registration](docs/preregistration.md): hypotheses and tests, frozen before outcomes are joined to Events.
 - [Future work](docs/future-work.md): deferred parts of the design, each with its extension point.
 - [Thesis notes](docs/thesis/notes.md): running notes for writing the thesis.
+- [Annotation guide](docs/annotation-guide.md): the rules for every Gold set label.
 - [Course components](docs/courses): Smart Mobile Applications, Ambient Intelligence, Applied Machine Learning.
 - [Feasibility and scope review](docs/research/feasibility-review.md): closed; how each budget item ended.
 - [Scope research](docs/research/scope.md): literature map and the reasoning behind the research design.
