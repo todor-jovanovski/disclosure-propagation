@@ -111,7 +111,8 @@ def annual_reports(context: Context, store: GoldStore, split: str) -> dict[str, 
     weighted = ev.item_weights(items, store.units())
     rows: list[dict[str, Any]] = []
     pairs: list[tuple[dict[str, Any], dict[str, Any]]] = []
-    unmatched: list[dict[str, Any]] = []
+    # Records matching neither a relationship nor a rejection: the recall pool's open review.
+    pending: list[dict[str, Any]] = []
     model_ran = False
     for accession, group in weighted.group_by("accession", maintain_order=True):
         passages = with_passage_keys(
@@ -122,13 +123,16 @@ def annual_reports(context: Context, store: GoldStore, split: str) -> dict[str, 
         model_ran = model_ran or link_records is not None
         records = _records(link_records)
         for item in group.iter_rows(named=True):
-            gold = labels[item["item"]].label["relationships"]
+            label = labels[item["item"]].label
+            gold = label["relationships"]
             number = number_of.get(item["passage_key"])
             predicted = [record for record in records if record["passage"] == number]
             matched = ev.match(gold, predicted)
             pairs += [(gold[i], predicted[j]) for i, j in matched]
-            used = {j for _, j in matched}
-            unmatched += [
+            used = {j for _, j in matched} | {
+                j for _, j in ev.match(label.get("rejected", []), predicted)
+            }
+            pending += [
                 {"item": item["item"], **{k: r[k] for k in ("counterparty", "role", "quote")}}
                 for j, r in enumerate(predicted)
                 if j not in used
@@ -171,7 +175,7 @@ def annual_reports(context: Context, store: GoldStore, split: str) -> dict[str, 
             name: {"agree": agree, "of": total}
             for name, (agree, total) in ev.attribute_agreement(pairs, ATTRIBUTES).items()
         }
-        report["unmatched_records"] = unmatched
+        report["pending_review"] = pending
     return report
 
 

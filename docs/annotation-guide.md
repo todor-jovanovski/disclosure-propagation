@@ -112,6 +112,19 @@ What the share is of: `revenue`, `purchases`, `receivables`, `other` or `not_sta
 
 The text that states the reliance, at most one sentence.
 
+### `rejected`
+
+Link records that a candidate Research model found in the passage and that match no relationship of the label, once the author has reviewed them and found that the passage does not state them; the review panel fills it.
+A candidate's record that the passage does state is added to `relationships` instead, since the labels missed it, and recall is measured against the relationships so pooled (ADR-0012).
+
+#### `counterparty`
+
+The counterparty as the candidate's record names it.
+
+#### `role`
+
+The role the candidate's record gives it.
+
 ## 6-K classification (`six_k`)
 
 Each item is a report a foreign private issuer filed on Form 6-K; the tool shows its cover and exhibits.

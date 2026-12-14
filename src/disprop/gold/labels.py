@@ -83,11 +83,21 @@ class UnnamedDependency(BaseModel):
     share_of: ShareOf
 
 
+class RejectedRecord(BaseModel):
+    """A Link record a candidate found in the passage, which the author judged it not to state."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    counterparty: str
+    role: Role
+
+
 class PassageLabel(Label):
     """Every relationship one annual-report passage states; empty lists mean it states none."""
 
     relationships: list[Relationship] = []
     unnamed_dependencies: list[UnnamedDependency] = []
+    rejected: list[RejectedRecord] = []
 
 
 class SixKLabel(Label):

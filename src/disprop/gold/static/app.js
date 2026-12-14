@@ -115,6 +115,7 @@ async function openItem(item) {
   state.root = renderFields(state.form.fields, value);
   applyRules(state.root);
   $("label-form").replaceChildren(...state.root.elements);
+  renderCandidates(payload.candidates ?? []);
   highlightQuotes(value);
   message("");
   $("content").scrollTop = 0;
@@ -194,6 +195,36 @@ function renderBadges(payload) {
     badges.push(element("span", { class: "badge" }, "No pre-fill yet"));
   }
   $("badges").replaceChildren(...badges);
+}
+
+// A candidate's records that match no relationship of the label: the recall pool's review.
+function renderCandidates(candidates) {
+  if (!candidates.length) {
+    $("candidates").replaceChildren();
+    return;
+  }
+  const rows = candidates.map((record) => {
+    const add = element("button", { type: "button" }, "Stated: add");
+    const reject = element("button", { type: "button" }, "Not stated: reject");
+    const row = element(
+      "div",
+      { class: "entry" },
+      element("p", {}, `${record.counterparty} (${record.role}): \u201c${record.quote}\u201d`),
+      add,
+      reject,
+    );
+    add.onclick = () => {
+      state.root.widgets.relationships.add({ ...record });
+      row.remove();
+    };
+    reject.onclick = () => {
+      state.root.widgets.rejected.add({ counterparty: record.counterparty, role: record.role });
+      row.remove();
+    };
+    return row;
+  });
+  const title = "A candidate found these records, which match no relationship of the label";
+  $("candidates").replaceChildren(element("h2", {}, title), ...rows);
 }
 
 function quotesOf(value, found = []) {
@@ -323,6 +354,7 @@ const INPUTS = {
       get: () => entries.map((entry) => entry.group.get()),
       set: () => {},
       onChange: () => {},
+      add: addEntry,
     };
   },
 };
@@ -431,6 +463,16 @@ async function save() {
 
 $("save").onclick = save;
 $("next-unlabeled").onclick = () => nextUnlabeled();
+$("next-review").onclick = async () => {
+  const next = await api("/api/review/next");
+  if (!next.item) {
+    message("No passage waits for review.", "ok");
+    return;
+  }
+  if (state.component !== "annual_reports") await openComponent("annual_reports");
+  await openItem(next.item);
+  message(`${next.remaining} passages to review.`, "ok");
+};
 $("item-select").onchange = (event) => openItem(event.target.value);
 $("guide-toggle").onclick = () => {
   $("general").hidden = !$("general").hidden;

@@ -5,7 +5,9 @@ Research model comparison runs on it, a report's passages together, and the Shoc
 stratum by stratum until each has its quota of Events. An item shows its text, the pre-fill as a
 proposal unless it is blind, and each field's rule from the annotation guide; a saved label must
 quote the text verbatim and name counterparties as written, and is appended to its component's
-file with the seconds it took and what pre-fill was shown.
+file with the seconds it took and what pre-fill was shown. Once a candidate has run, the review
+queue returns to labeled passages where it found records that match no label, which the author
+adds to the label or rejects, so recall is measured against the pooled relationships.
 """
 
 from collections.abc import Iterator
@@ -29,8 +31,10 @@ from disprop.gold.content import (
     passage_content,
 )
 from disprop.gold.draw import ANNUAL_REPORTS, SHOCK_CARDS
+from disprop.gold.evaluation import same_name
 from disprop.gold.forms import form
 from disprop.gold.guide import Guide, read_guide
+from disprop.gold.keys import with_passage_keys
 from disprop.gold.labels import LABELS, LabelRecord
 from disprop.gold.sampling import DEVELOPMENT
 from disprop.gold.store import GoldStore
@@ -46,6 +50,25 @@ TITLES = {
 }
 STATIC = files("disprop.gold").joinpath("static")
 MEDIA_TYPES = {".js": "text/javascript", ".css": "text/css"}
+
+
+RECORD_FIELDS = (
+    "counterparty",
+    "role",
+    "quote",
+    "flow",
+    "revenue_share",
+    "supplier_dependency",
+    "customer_dependency",
+    "specificity",
+    "prominence",
+)
+
+
+def _partition(context: Context, dataset: str, accession: str) -> pl.DataFrame | None:
+    if not context.tables.exists(dataset, accession):
+        return None
+    return context.tables.read(dataset, [accession])
 
 
 class QuoteError(ValueError):
@@ -116,6 +139,49 @@ class Workbench:
             "seconds": sum(record.seconds for record in labels.values()),
         }
 
+    def candidates(self, row: dict[str, Any], label: dict[str, Any] | None) -> list[dict]:
+        """A passage's verified Link records from the candidate that last ran on its report,
+        less those its label holds or rejected: what the recall pool still asks about."""
+        records = _partition(self.context, "link_records", row["accession"])
+        if records is None or label is None:
+            return []
+        passages = with_passage_keys(
+            self.context.tables.read("annual_report_passages", [row["accession"]])
+        )
+        keyed = passages.filter(pl.col("passage_key") == row["item"].split(":", 1)[1])
+        if keyed.is_empty():
+            return []
+        number = keyed.item(0, "passage")
+        found = records.filter(
+            pl.col("passage") == number, pl.col("quote_verified"), pl.col("name_found")
+        ).to_dicts()
+        known = [*label["relationships"], *label.get("rejected", [])]
+        return [
+            {key: record[key] for key in RECORD_FIELDS}
+            for record in found
+            if not any(
+                record["role"] == other["role"]
+                and same_name(record["counterparty"], other["counterparty"])
+                for other in known
+            )
+        ]
+
+    def review_queue(self) -> list[str]:
+        """Labeled passages with candidate records still unreviewed, in labeling order."""
+        labels = self.store.labels(ANNUAL_REPORTS)
+        reports = {
+            accession
+            for accession in self.items(ANNUAL_REPORTS).get_column("accession").unique()
+            if self.context.tables.exists("link_records", accession)
+        }
+        return [
+            row["item"]
+            for row in self.items(ANNUAL_REPORTS).iter_rows(named=True)
+            if row["accession"] in reports
+            and row["item"] in labels
+            and self.candidates(row, labels[row["item"]].label)
+        ]
+
     def content(self, component: str, row: dict[str, Any]) -> Content:
         if component == ANNUAL_REPORTS:
             passage_key = row["item"].split(":", 1)[1]
@@ -138,6 +204,8 @@ class Workbench:
             "proposal": proposal.label if proposal else None,
             "prefill": proposal.shown.model_dump() if proposal else None,
         }
+        if component == ANNUAL_REPORTS:
+            payload["candidates"] = self.candidates(row, saved.label if saved else None)
         if component == SHOCK_CARDS:
             payload["earlier"] = earlier_disclosures(
                 self.context, filing_row(self.context, row["accession"])
@@ -238,6 +306,11 @@ def create_app(workbench: Workbench) -> FastAPI:
     @app.get("/api/components/{component}/next")
     def next_item(component: str) -> dict[str, Any]:
         queue = workbench.queue(component_of(component))
+        return {"item": queue[0] if queue else None, "remaining": len(queue)}
+
+    @app.get("/api/review/next")
+    def next_review() -> dict[str, Any]:
+        queue = workbench.review_queue()
         return {"item": queue[0] if queue else None, "remaining": len(queue)}
 
     @app.get("/api/items/{component}/{item}")

@@ -16,6 +16,7 @@ from disprop.raw import RawStore
 from disprop.steps.annual_reports import DOCUMENTS_SCHEMA as REPORT_DOCUMENTS
 from disprop.steps.annual_reports import PASSAGES_SCHEMA
 from disprop.steps.disclosures import DOCUMENTS_SCHEMA as DISCLOSURE_DOCUMENTS
+from disprop.steps.links import LINK_RECORDS_SCHEMA
 from disprop.tables import Tables
 
 ACCEPTED = datetime(2022, 3, 1, 21, 0, tzinfo=UTC)
@@ -215,3 +216,38 @@ def test_labels_must_quote_the_text_and_are_appended(workbench: Workbench) -> No
     assert record["guide"] == workbench.guide.digest
     assert record["label"]["relationships"][0]["revenue_share"] == 23
     assert second not in workbench.queue("annual_reports")
+
+
+def test_a_candidates_unmatched_records_return_for_review(workbench: Workbench) -> None:
+    client = TestClient(create_app(workbench))
+    report = "0000000001-22-000001"
+    record = {
+        "cik": 1,
+        "accession": report,
+        "accepted_at": ACCEPTED,
+        "passage": 1,
+        "counterparty": "Ford Motor Company",
+        "role": "customer",
+        "flow": "goods",
+        "revenue_share": 23.0,
+        "supplier_dependency": "largest_customer",
+        "customer_dependency": "mentioned",
+        "specificity": "unknown",
+        "prominence": "not_applicable",
+        "quote": "Our largest customer, Ford Motor Company, accounted for 23% of net sales",
+        "quote_verified": True,
+        "name_found": True,
+    }
+    workbench.context.tables.write(
+        "link_records", report, pl.DataFrame([record], schema=LINK_RECORDS_SCHEMA), "f"
+    )
+    second = client.get("/api/components/annual_reports/items").json()[1]["item"]
+    assert client.get("/api/review/next").json()["item"] is None
+    client.put(f"/api/items/annual_reports/{second}", json={"label": {}})
+    assert client.get("/api/review/next").json()["item"] == second
+    payload = client.get(f"/api/items/annual_reports/{second}").json()
+    assert [c["counterparty"] for c in payload["candidates"]] == ["Ford Motor Company"]
+
+    rejected = {"rejected": [{"counterparty": "Ford Motor Company", "role": "customer"}]}
+    client.put(f"/api/items/annual_reports/{second}", json={"label": rejected})
+    assert client.get("/api/review/next").json()["item"] is None
