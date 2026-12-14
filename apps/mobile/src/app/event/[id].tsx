@@ -13,6 +13,7 @@ import {
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
+import { useOpened } from '@/ambient/use-opened';
 import { useEvent } from '@/api/hooks';
 import { AsOfBanner } from '@/components/as-of-banner';
 import { Chip, Chips } from '@/components/chip';
@@ -36,19 +37,22 @@ type Card = components['schemas']['ShockCard'];
 type Target = components['schemas']['Target'];
 
 export default function EventScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, source } = useLocalSearchParams<{ id: string; source?: string }>();
   const event = useEvent(id);
   return (
     <Screen onRefresh={() => event.refetch()}>
       <AsOfBanner />
-      <QueryState query={event}>{(data) => <EventSections detail={data} />}</QueryState>
+      <QueryState query={event}>
+        {(data) => <EventSections detail={data} source={source} />}
+      </QueryState>
     </Screen>
   );
 }
 
-function EventSections({ detail }: { detail: Detail }) {
+function EventSections({ detail, source }: { detail: Detail; source: string | undefined }) {
   const { event, shock_card: card } = detail;
   const company = event.company;
+  useOpened(event.event_id, source);
   return (
     <>
       <Stack.Screen options={{ title: companySymbol(company) }} />

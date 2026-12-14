@@ -1,6 +1,7 @@
 import { formatDate, formatMoment } from '@disprop/shared';
 import { useState } from 'react';
 
+import { DeliverySettings } from '@/ambient/delivery-settings';
 import { useStatus } from '@/api/hooks';
 import { AsOfBanner } from '@/components/as-of-banner';
 import { ActionButton, Field } from '@/components/form';
@@ -13,10 +14,10 @@ import { useSettings } from '@/settings/settings';
 import { runUpdateCheck } from '@/updates/run';
 
 export default function SettingsScreen() {
-  const { connection, setConnection, asOf, setAsOf } = useSettings();
+  const { connection, setConnection, asOf, replay, setReplay } = useSettings();
   const [baseUrl, setBaseUrl] = useState(connection?.baseUrl ?? '');
   const [token, setToken] = useState('');
-  const [moment, setMoment] = useState(asOf ? momentText(asOf) : '');
+  const [moment, setMoment] = useState(replay ? momentText(replay.moment) : '');
   const parsed = parseMoment(moment);
   const status = useStatus();
   const [checked, setChecked] = useState<string | null>(null);
@@ -50,7 +51,10 @@ export default function SettingsScreen() {
       <Section
         title="Moment"
         note="Replaying a past moment shows only what was known then, as the leakage tests check.">
-        <Row label={asOf ? `As of ${formatMoment(asOf)}` : 'Following the present'} />
+        <Row
+          label={asOf ? `As of ${formatMoment(asOf)}` : 'Following the present'}
+          detail={replay?.runningSince ? 'The clock runs from the replayed moment.' : undefined}
+        />
         <Field
           label="Replay as of (local time)"
           value={moment}
@@ -60,26 +64,33 @@ export default function SettingsScreen() {
         <ActionButton
           title="Replay this moment"
           disabled={parsed === null}
-          onPress={() => setAsOf(parsed)}
+          onPress={() => setReplay(parsed)}
         />
-        <ActionButton title="Follow the present" disabled={!asOf} onPress={() => setAsOf(null)} />
+        <ActionButton
+          title="Run the clock from this moment"
+          disabled={parsed === null}
+          onPress={() => setReplay(parsed, true)}
+        />
+        <ActionButton title="Follow the present" disabled={!asOf} onPress={() => setReplay(null)} />
       </Section>
       <Section
         title="Notifications"
         note={
           checked ??
-          'Releases at held and watched companies notify at once; context-aware delivery comes later.'
+          'Updates come from releases at held and watched companies and at the companies linked to ' +
+            'the holdings, and reach you as Delivery below decides.'
         }>
         <ActionButton
           title="Check for updates now"
           disabled={!connection}
           onPress={() =>
             void runUpdateCheck()
-              .then((notified) => setChecked(`${notified.length} new since the last check.`))
+              .then((decisions) => setChecked(`${decisions.length} new since the last check.`))
               .catch((error: Error) => setChecked(error.message))
           }
         />
       </Section>
+      <DeliverySettings />
       <QueryState query={status}>
         {(data) => (
           <>

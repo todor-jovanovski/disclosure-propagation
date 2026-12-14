@@ -1,18 +1,30 @@
+import { formatMoment } from '@disprop/shared';
 import {
   AndroidImportance,
+  cancelScheduledNotificationAsync,
+  DEFAULT_ACTION_IDENTIFIER,
   getPermissionsAsync,
   requestPermissionsAsync,
   scheduleNotificationAsync,
+  SchedulableTriggerInputTypes,
+  setNotificationCategoryAsync,
   setNotificationChannelAsync,
   setNotificationHandler,
   type NotificationResponse,
 } from 'expo-notifications';
 import { Platform } from 'react-native';
 
-import type { Update } from '@/ambient/policy';
-import { notificationContent } from '@/updates/check';
+import type { Decision, ResponseKind } from '@/ambient/decisions';
+import { updateTitle, type Update } from '@/ambient/deliver';
+import { digestContent } from '@/ambient/digest';
 
 const CHANNEL = 'updates';
+const CATEGORY = 'update';
+const DIGEST = 'digest';
+// The buttons on an update's notification, the user's direct word on the interruption.
+const USEFUL = 'useful';
+const NOT_NOW = 'not_now';
+const DISMISSED = 'com.apple.UNNotificationDismissActionIdentifier';
 
 // Notifications show while the app is open, too.
 setNotificationHandler({
@@ -24,7 +36,8 @@ setNotificationHandler({
   }),
 });
 
-/** Asks for permission to notify once, and says whether the app may. */
+/** Asks for permission to notify once, sets up the updates' channel and buttons, and says whether
+ * the app may notify. */
 export async function allowNotifications(): Promise<boolean> {
   if (Platform.OS === 'android') {
     await setNotificationChannelAsync(CHANNEL, {
@@ -32,9 +45,27 @@ export async function allowNotifications(): Promise<boolean> {
       importance: AndroidImportance.HIGH,
     });
   }
+  await setNotificationCategoryAsync(
+    CATEGORY,
+    [
+      { identifier: USEFUL, buttonTitle: 'Useful', options: { opensAppToForeground: false } },
+      { identifier: NOT_NOW, buttonTitle: 'Not now', options: { opensAppToForeground: false } },
+    ],
+    { customDismissAction: true }
+  );
   const current = await getPermissionsAsync();
   if (current.granted || !current.canAskAgain) return current.granted;
   return (await requestPermissionsAsync()).granted;
+}
+
+/** A notification's content: only the Event, as push notifications must carry (spec 17). */
+export function notificationContent(update: Update) {
+  return {
+    title: updateTitle(update),
+    body: `Filed ${formatMoment(update.at)}. Tap for the Event.`,
+    data: { eventId: update.event.event_id, updateId: update.update_id },
+    categoryIdentifier: CATEGORY,
+  };
 }
 
 /** Shows an update as a local notification at once. */
@@ -45,8 +76,42 @@ export async function notify(update: Update): Promise<void> {
   });
 }
 
-/** The Event a tapped notification names, if any. */
-export function tappedEventId(response: NotificationResponse): string | null {
-  const eventId = response.notification.request.content.data?.eventId;
-  return typeof eventId === 'string' ? eventId : null;
+/** Schedules the Digest notification at `at`, replacing the one scheduled before. */
+export async function scheduleDigest(decisions: Decision[], at: Date): Promise<void> {
+  await cancelScheduledNotificationAsync(DIGEST);
+  if (!decisions.length) return;
+  await scheduleNotificationAsync({
+    identifier: DIGEST,
+    content: {
+      ...digestContent(decisions.map((decision) => decision.title)),
+      data: { digest: true },
+    },
+    trigger: {
+      type: SchedulableTriggerInputTypes.DATE,
+      date: at,
+      ...(Platform.OS === 'android' ? { channelId: CHANNEL } : {}),
+    },
+  });
+}
+
+/** What a response to a notification says: the Event it opens, or the Digest, and the user's
+ * answer to an update's notification. */
+export function readResponse(response: NotificationResponse): {
+  eventId: string | null;
+  digest: boolean;
+  kind: ResponseKind | null;
+} {
+  const data = response.notification.request.content.data ?? {};
+  const eventId = typeof data.eventId === 'string' ? data.eventId : null;
+  const kinds: Record<string, ResponseKind> = {
+    [DEFAULT_ACTION_IDENTIFIER]: 'opened',
+    [USEFUL]: 'useful',
+    [NOT_NOW]: 'not_now',
+    [DISMISSED]: 'dismissed',
+  };
+  return {
+    eventId,
+    digest: data.digest === true,
+    kind: eventId === null ? null : (kinds[response.actionIdentifier] ?? null),
+  };
 }
