@@ -1,4 +1,24 @@
 {
+  "items": {
+    "code_commit": "5fbde2568efac4941f2fbd6b95d40dfab406549d",
+    "code_dirty": false,
+    "counts": {
+      "annual_reports/development": 2937,
+      "annual_reports/test": 5692,
+      "officer_change/development": 30,
+      "officer_change/test": 70,
+      "shock_cards/development": 73,
+      "shock_cards/test": 161,
+      "six_k/development": 60,
+      "six_k/test": 140
+    },
+    "created_at": "2026-12-14T12:50:12+00:00",
+    "inputs": {
+      "annual_report_passages": "fc7e631b3db5c5b573dd7f5088d8c0d011c5ccd953510d174dbdae3c9d5cd22a",
+      "disclosure_screens": "21264bcdbee5c09bbeb911c660af66a4bb045fb545ecbe89f0eb10e79efdc5ac"
+    },
+    "seed": 20261214
+  },
   "units": {
     "code_commit": "a509b618cd7d7ab50237a4e8aa8566b2cae4dae0",
     "code_dirty": false,
