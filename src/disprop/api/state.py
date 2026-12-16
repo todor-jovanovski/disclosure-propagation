@@ -10,7 +10,7 @@ import sqlite3
 from collections.abc import Iterator, Sequence
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 from disprop.api.models import Device, Holdings, LiveStatus, Position
@@ -205,12 +205,25 @@ class LiveState:
                 "INSERT OR REPLACE INTO live (name, value) VALUES ('error', ?)", (error,)
             )
 
+    def record_nightly(self, day: date) -> None:
+        """Record the Eastern date whose nightly refresh is done, which a restart keeps."""
+        with _connect(self._path) as connection:
+            connection.execute(
+                "INSERT OR REPLACE INTO live (name, value) VALUES ('nightly_on', ?)",
+                (day.isoformat(),),
+            )
+
+    def nightly_on(self) -> date | None:
+        with _connect(self._path) as connection:
+            row = connection.execute("SELECT value FROM live WHERE name = 'nightly_on'").fetchone()
+        return date.fromisoformat(row[0]) if row and row[0] else None
+
     def status(self) -> LiveStatus | None:
         """The latest poll and push, or None if the live loop has never run."""
         with _connect(self._path) as connection:
             values = dict(connection.execute("SELECT name, value FROM live").fetchall())
             (pushed_at,) = connection.execute("SELECT max(sent_at) FROM pushes").fetchone()
-        if not values:
+        if not values.keys() - {"nightly_on"}:
             return None
         polled_at = values.get("polled_at")
         return LiveStatus(

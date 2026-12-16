@@ -81,7 +81,6 @@ class LiveLoop:
         self._state = LiveState(settings.state_path)
         self._serving = Serving(settings.serving_path)
         self._past_checked: datetime | None = None
-        self._nightly_done: date | None = None
         # The live filings as last published; None publishes on the first cycle.
         self._published: str | None = None
 
@@ -165,7 +164,7 @@ class LiveLoop:
         try:
             found = responses.updates(view, holdings, now - UPDATES_LOOKBACK, UPDATES_LIMIT)
         finally:
-            view.cursor.close()
+            view.close()
         update_ids = [update.update_id for update in found.updates]
         announced = self._state.announced(update_ids)
         new = [update_id for update_id in update_ids if update_id not in announced]
@@ -198,7 +197,7 @@ class LiveLoop:
 
     def nightly_due(self, now: datetime) -> bool:
         eastern = now.astimezone(edgar.EASTERN)
-        return eastern.time() >= NIGHTLY_AT and self._nightly_done != eastern.date()
+        return eastern.time() >= NIGHTLY_AT and self._state.nightly_on() != eastern.date()
 
     def nightly(self, now: datetime) -> None:
         """Fetch the last session's daily bars, rebuild the price tables and publish."""
@@ -210,4 +209,4 @@ class LiveLoop:
             runner.run(step)
         runner.run("event_filings")
         publish(runner.context.tables, self._settings.serving_path)
-        self._nightly_done = now.astimezone(edgar.EASTERN).date()
+        self._state.record_nightly(now.astimezone(edgar.EASTERN).date())

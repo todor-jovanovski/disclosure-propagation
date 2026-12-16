@@ -204,10 +204,16 @@ def test_the_live_status_reports_the_latest_poll_push_and_failure(tmp_path: Path
 def test_nightly_runs_once_a_day_after_the_last_sessions_bars_are_final(
     tmp_path: Path, published: Path
 ) -> None:
-    loop, _ = make_loop(tmp_path, published, FakePusher())
+    loop, state = make_loop(tmp_path, published, FakePusher())
     # 00:30 and 01:30 Eastern on 16 December 2026.
     assert not loop.nightly_due(datetime(2026, 12, 16, 5, 30, tzinfo=UTC))
     assert loop.nightly_due(datetime(2026, 12, 16, 6, 30, tzinfo=UTC))
+
+    # Done for the day, also for a loop started again on the same state.
+    LiveState(state).record_nightly(date(2026, 12, 16))
+    restarted = LiveLoop(ApiSettings(data_dir=tmp_path), FakePusher())
+    assert not restarted.nightly_due(datetime(2026, 12, 16, 23, tzinfo=UTC))
+    assert restarted.nightly_due(datetime(2026, 12, 17, 6, 30, tzinfo=UTC))
 
 
 def test_a_nightly_fetch_asks_only_for_the_sessions_after_each_querys_latest_bar() -> None:
