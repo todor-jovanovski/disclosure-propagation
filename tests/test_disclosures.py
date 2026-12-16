@@ -5,13 +5,16 @@ import polars as pl
 import pytest
 
 from disprop.config import Settings
+from disprop.documents import Block
 from disprop.pipeline import Context
 from disprop.raw import RawStore
 from disprop.steps.disclosures import (
+    DISCLOSURE_SCREENS,
     DOCUMENTS_SCHEMA,
     INDEX_TYPE,
     corpus_disclosures,
     disclosure_blocks,
+    earnings_release_date,
     filer_name,
     screen,
     stated_date,
@@ -37,33 +40,150 @@ def test_documents_are_the_body_and_press_releases_or_every_6k_exhibit() -> None
     assert not wanted("6-K", "GRAPHIC", "logo.jpg")
 
 
-def test_the_filer_is_named_as_of_the_filing_and_its_index_page_is_no_content(
-    tmp_path: Path,
-) -> None:
+def context_with_documents(
+    tmp_path: Path, accepted_at: datetime, *documents: tuple[str, str, bytes]
+) -> Context:
+    """A store holding one 8-K's index page and `documents` (name, type, content), as "a"."""
     context = Context(
         settings=Settings(data_dir=tmp_path, sec_user_agent=""),
         tables=Tables(tmp_path / "tables"),
         raw=RawStore(tmp_path / "raw"),
     )
-    body = b"<html><body><p>Item 5.02 Departure of Certain Officers.</p></body></html>"
     rows = []
-    for sequence, name, kind, content in (
-        (0, "a-index.htm", INDEX_TYPE, INDEX.encode()),
-        (1, "body.htm", "8-K", body),
+    for sequence, (name, kind, content) in enumerate(
+        (("a-index.htm", INDEX_TYPE, INDEX.encode()), *documents)
     ):
         stored = context.raw.put_bytes(source="sec", key=f"a/{name}", url="u", content=content)
         rows.append(
-            {"cik": 1140859, "accession": "a", "form": "8-K",
-             "accepted_at": datetime(2021, 8, 18, tzinfo=UTC), "sequence": sequence,
-             "document": name, "type": kind, "description": None, "size": len(content),
-             "sha256": stored.sha256}
+            {"cik": 1140859, "accession": "a", "form": "8-K", "accepted_at": accepted_at,
+             "sequence": sequence, "document": name, "type": kind, "description": None,
+             "size": len(content), "sha256": stored.sha256}
         )  # fmt: skip
-    documents = pl.DataFrame(rows, schema=DOCUMENTS_SCHEMA)
-    context.tables.write("disclosure_documents", "a", documents, "x")
+    documents_frame = pl.DataFrame(rows, schema=DOCUMENTS_SCHEMA)
+    context.tables.write("disclosure_documents", "a", documents_frame, "x")
+    return context
+
+
+def test_the_filer_is_named_as_of_the_filing_and_its_index_page_is_no_content(
+    tmp_path: Path,
+) -> None:
+    body = b"<html><body><p>Item 5.02 Departure of Certain Officers.</p></body></html>"
+    context = context_with_documents(
+        tmp_path, datetime(2021, 8, 18, tzinfo=UTC), ("body.htm", "8-K", body)
+    )
 
     # SEC's current data calls this company Cencora, the name it took in 2023.
     assert filer_name(context, "a", 1140859) == "AMERISOURCEBERGEN CORP"
     assert [description for description, _ in disclosure_blocks(context, "a")] == ["8-K"]
+
+
+def blocks(*texts: str) -> list[Block]:
+    return [Block(text) for text in texts]
+
+
+MAY_3 = date(2022, 5, 3)
+
+
+@pytest.mark.parametrize(
+    ("body", "releases", "expected"),
+    [
+        # AMD's 8-K reports a credit agreement of 29 April, which its cover dates it by.
+        (
+            blocks(
+                "Item 1.01 Entry into a Material Definitive Agreement.",
+                "On April 29, 2022, the Company entered into a credit agreement.",
+                "Item 2.02 Results of Operations and Financial Condition.",
+                "On May 3, 2022, the Company announced its results of operations for its first "
+                "quarter ended March 26, 2022 in a press release attached as Exhibit 99.1.",
+                "Item 9.01 Financial Statements and Exhibits.",
+            ),
+            [],
+            MAY_3,
+        ),
+        # Released before it was filed; the period's end is outside the ten days.
+        (
+            blocks(
+                "Item 2.02. | Results of Operations and Financial Condition.",
+                "The Company issued a press release on May 2, 2022 reporting its results for "
+                "the quarter ended March 31, 2022.",
+            ),
+            [],
+            date(2022, 5, 2),
+        ),
+        # A paragraph that names no release is passed over, as Super Micro's relisting.
+        (
+            blocks(
+                "ITEM 2.02Results of Operations and Financial Condition",
+                "On April 29, 2022, the Company's stock was approved for relisting.",
+                "A copy of the press release issued on May 3rd, 2022 is furnished herewith.",
+            ),
+            [],
+            MAY_3,
+        ),
+        # Combined headings share one paragraph; a table of contents names the item first.
+        (
+            blocks(
+                "Item 2.02 Results of Operations and Financial Condition | 2",
+                "Item 9.01 Financial Statements and Exhibits | 3",
+                "Item 2.02. Results of Operations and Financial Condition",
+                "Item 7.01. Regulation FD Disclosure",
+                "On 3 May 2022, the Company issued a press release.",
+            ),
+            [],
+            MAY_3,
+        ),
+        # Item 2.02 refers elsewhere, so the press release's dateline dates it.
+        (
+            blocks(
+                "Item 2.02 Results of Operations and Financial Condition.",
+                "See Item 7.01.",
+            ),
+            ["Exhibit 99.1 TULSA, Okla., May 2, 2022 -- ClearSign today provided an update"],
+            date(2022, 5, 2),
+        ),
+        # A date after acceptance is an embargoed release's, which acceptance times.
+        (
+            blocks(
+                "Item 2.02 Results of Operations and Financial Condition",
+                "On May 4, 2022, TriCo Bancshares announced its results.",
+            ),
+            [],
+            None,
+        ),
+        # Without Item 2.02 the 8-K furnishes no results, whatever its exhibits say.
+        (
+            blocks("Item 5.02 Departure of Certain Officers."),
+            ["NEW YORK, May 2, 2022 - The Company announced that its CFO resigned."],
+            None,
+        ),
+    ],
+)
+def test_an_8ks_release_date_is_what_its_item_202_or_press_release_states(
+    body: list[Block], releases: list[str], expected: date | None
+) -> None:
+    assert earnings_release_date(body, releases, MAY_3) == expected
+
+
+def test_an_8ks_screen_records_the_release_date_of_its_results(tmp_path: Path) -> None:
+    body = (
+        b"<html><body><p>Item 1.01 Entry into a Material Definitive Agreement.</p>"
+        b"<p>On April 29, 2022, the Company entered into a credit agreement.</p>"
+        b"<p>Item 2.02 Results of Operations and Financial Condition.</p>"
+        b"<p>On May 3, 2022, the Company issued a press release announcing its results.</p>"
+        b"</body></html>"
+    )
+    release = b"<html><body><p>SANTA CLARA, Calif., May 03, 2022 -- AMD today</p></body></html>"
+    # Accepted at 16:11 Eastern on 3 May.
+    context = context_with_documents(
+        tmp_path,
+        datetime(2022, 5, 3, 20, 11, tzinfo=UTC),
+        ("body.htm", "8-K", body),
+        ("pr.htm", "EX-99.1", release),
+    )
+
+    row = DISCLOSURE_SCREENS.compute(context, "a").row(0, named=True)
+
+    assert (row["screen"], row["stated_date"]) == ("officer_change", MAY_3)
 
 
 def test_screens_keep_candidate_earnings_events_and_officer_changes() -> None:

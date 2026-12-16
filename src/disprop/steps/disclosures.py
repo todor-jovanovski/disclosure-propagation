@@ -9,16 +9,17 @@ Two keyword screens shrink the Research model's classification work at high reca
 6.6): a 6-K is a candidate Earnings Event when it names a period, a month included, or guidance,
 and reports results such as revenue, earnings or deliveries; an 8-K is a candidate CEO or CFO
 change when it names one of those offices, which matters for the 8-Ks whose only material item is
-5.02. The screens also record the date a 6-K's
-release states in its dateline ("HSINCHU, Taiwan, R.O.C. - March 10, 2022 -"), which times it as an
-8-K's Event date does.
+5.02. The screens also record the date each disclosure states for its release, which times it:
+a 6-K's dateline ("HSINCHU, Taiwan, R.O.C. - March 10, 2022 -"), and the date an 8-K's Item 2.02
+gives for its results ("On May 3, 2022, the Company issued a press release"), since the cover's
+date is that of the earliest event the 8-K reports, which can be another item's.
 """
 
 import datetime as dt
 import hashlib
 import logging
 import re
-from collections.abc import Collection
+from collections.abc import Collection, Iterator
 from typing import Any
 
 import polars as pl
@@ -68,11 +69,14 @@ SCREENS_SCHEMA: dict[str, pl.DataType] = {
     "screen": pl.String(),
     "passed": pl.Boolean(),
     "matches": pl.List(pl.String()),
-    # The date a 6-K's release states in its dateline; null for an 8-K, whose cover page gives it.
+    # The date the disclosure states for its release: a 6-K's dateline, or for an 8-K with Item
+    # 2.02 the release date of its results (`earnings_release_date`); null if it states none.
     "stated_date": pl.Date(),
 }
 
 SIX_K_FORMS = ("6-K", "6-K/A")
+# The 8-K item under which a filer furnishes its results.
+EARNINGS_ITEM = "2.02"
 _EXHIBIT = re.compile(r"^EX-99", re.IGNORECASE)
 # The document type of a filing's EDGAR index page among its documents.
 INDEX_TYPE = "INDEX"
@@ -120,6 +124,31 @@ DATELINE = re.compile(
     r"\s*(?:\([^)\n]{0,40}\)\s*|/[^/\n]{0,40}/\s*)?[-\u2013\u2014]",
     re.IGNORECASE,
 )
+# A written date, as "May 3, 2022", "Nov. 4, 2022", "May 3rd, 2022" or "4 November 2022".
+WRITTEN_DATE = re.compile(
+    rf"\b(?:(?P<month>{_MONTH_NAME})\.? (?P<day>\d{{1,2}})(?:st|nd|rd|th)?,? "
+    rf"(?P<year>(?:19|20)\d{{2}})|(?P<day_first>\d{{1,2}}) (?P<month_second>{_MONTH_NAME})\.? "
+    rf"(?P<year_second>(?:19|20)\d{{2}}))\b",
+    re.IGNORECASE,
+)
+# An 8-K's item heading, as "Item 2.02 Results of Operations" or "Items 2.02 and 7.01.", whose
+# items are the numbers in its first characters.
+ITEM_HEADING = re.compile(r"^[\W_]*Items?\s*\d{1,2}\.\d{2}", re.IGNORECASE)
+# A heading's title can follow its number without a space, as in "Item 2.02Results".
+_ITEM_NUMBER = re.compile(r"(?<!\d)\d{1,2}\.\d{2}(?!\d)")
+_HEADING_ITEMS_CHARACTERS = 40
+# A heading line is short; a longer block that opens with an item is the item's text run on.
+_HEADING_CHARACTERS = 120
+# Words of a paragraph that says when results were made public.
+RELEASE_WORDS = re.compile(
+    r"\b(?:press release|news release|earnings release|earnings call|conference call|webcast|"
+    r"presentation|letter to (?:share|stock)holders|issued|released|announced|announcing|"
+    r"reported|published|posted|made available|disseminated|distributed)\b",
+    re.IGNORECASE,
+)
+# Item 2.02 states its release date within the ten days before acceptance, which holds four
+# sessions and a long weekend, while the period's end and the release's other dates seldom fall in.
+RELEASE_DATE_DAYS = 10
 RESULTS = re.compile(
     r"\b(?:net (?:income|revenue|revenues|sales|profit|loss|earnings)|revenues?|net sales|"
     r"earnings per (?:share|ADS|ordinary share)|EPS|gross (?:margin|profit)|"
@@ -183,17 +212,82 @@ def corpus_disclosures(
     )
 
 
-def stated_date(text: str) -> dt.date | None:
-    """The date of the first dateline in a disclosure's text, if any."""
-    for match in DATELINE.finditer(text):
+def _dates(pattern: re.Pattern[str], text: str) -> Iterator[dt.date]:
+    """The valid dates a date pattern (`DATELINE` or `WRITTEN_DATE`) finds in a text, in order."""
+    for match in pattern.finditer(text):
         month = match.group("month") or match.group("month_second")
         day = match.group("day") or match.group("day_first")
         year = match.group("year") or match.group("year_second")
         try:
-            return dt.date(int(year), _MONTH_NUMBERS[month.lower()], int(day))
+            yield dt.date(int(year), _MONTH_NUMBERS[month.lower()], int(day))
         except ValueError:
             continue
-    return None
+
+
+def stated_date(text: str) -> dt.date | None:
+    """The date of the first dateline in a disclosure's text, if any."""
+    return next(_dates(DATELINE, text), None)
+
+
+def written_dates(text: str) -> list[dt.date]:
+    """The valid dates written out in a text, in order."""
+    return list(_dates(WRITTEN_DATE, text))
+
+
+def _heading_items(text: str) -> list[str] | None:
+    """The items an 8-K heading names, or None for a block that is not one."""
+    if not ITEM_HEADING.match(text):
+        return None
+    return _ITEM_NUMBER.findall(text[:_HEADING_ITEMS_CHARACTERS])
+
+
+def item_paragraphs(blocks: list[Block], item: str) -> list[str]:
+    """The paragraphs under each heading of an 8-K item, its heading block first.
+
+    Headings that follow it directly share its text, as in "Item 2.02 ..." over "Item 7.01 ..."
+    over one paragraph, and a table of contents gives a heading with no paragraphs.
+    """
+    paragraphs: list[str] = []
+    index = 0
+    while index < len(blocks):
+        items = _heading_items(blocks[index].text)
+        index += 1
+        if items is None or item not in items:
+            continue
+        paragraphs.append(blocks[index - 1].text)
+        while index < len(blocks) and len(blocks[index].text) < _HEADING_CHARACTERS:
+            if _heading_items(blocks[index].text) is None:
+                break
+            index += 1
+        while index < len(blocks) and _heading_items(blocks[index].text) is None:
+            paragraphs.append(blocks[index].text)
+            index += 1
+    return paragraphs
+
+
+def earnings_release_date(
+    body: list[Block], releases: list[str], accepted: dt.date
+) -> dt.date | None:
+    """The date an 8-K states for the release of its results, if it states one.
+
+    An 8-K's cover gives the date of the earliest event it reports, which is another item's when
+    the results come with an agreement, an officer change or a shareholder vote, so the release
+    date is read from the first paragraph of Item 2.02 that names a release and a date of the ten
+    days up to acceptance ("On May 3, 2022, the Company issued a press release"), else from the
+    dateline of its first press release (`releases`, the texts of its Exhibit 99 documents).
+    An 8-K without an Item 2.02 heading states none.
+    """
+    paragraphs = item_paragraphs(body, EARNINGS_ITEM)
+    if not paragraphs:
+        return None
+    earliest = accepted - dt.timedelta(days=RELEASE_DATE_DAYS)
+    for paragraph in paragraphs:
+        if not RELEASE_WORDS.search(paragraph):
+            continue
+        dates = [date for date in written_dates(paragraph) if earliest <= date <= accepted]
+        if dates:
+            return dates[0]
+    return next((date for text in releases if (date := stated_date(text)) is not None), None)
 
 
 def _disclosures(context: Context, corpus: str) -> pl.DataFrame:
@@ -345,21 +439,38 @@ def _screens(context: Context, accession: str) -> pl.DataFrame:
     documents = _content(context.tables.read("disclosure_documents", [accession])).sort("sequence")
     if documents.is_empty():
         return pl.DataFrame(schema=SCREENS_SCHEMA)
-    text = "\n".join(
-        block.text for _, blocks in disclosure_blocks(context, accession) for block in blocks
-    )
     filing = documents.row(0, named=True)
-    kind, passed, matches = screen(filing["form"], text)
-    is_six_k = filing["form"] in SIX_K_FORMS
+    form = filing["form"]
+    typed = [
+        (
+            (document["type"] or "").upper(),
+            document_blocks(context.raw.read_bytes(document["sha256"]), document["document"]),
+        )
+        for document in documents.iter_rows(named=True)
+    ]
+    texts = ["\n".join(block.text for block in blocks) for _, blocks in typed]
+    text = "\n".join(texts)
+    kind, passed, matches = screen(form, text)
+    if form in SIX_K_FORMS:
+        stated = stated_date(text)
+    else:
+        body = [block for type_, blocks in typed if type_.startswith(form) for block in blocks]
+        releases = [
+            content
+            for (type_, _), content in zip(typed, texts, strict=True)
+            if _EXHIBIT.match(type_)
+        ]
+        accepted = filing["accepted_at"].astimezone(edgar.EASTERN).date()
+        stated = earnings_release_date(body, releases, accepted)
     row = {
         "cik": filing["cik"],
         "accession": accession,
-        "form": filing["form"],
+        "form": form,
         "accepted_at": filing["accepted_at"],
         "screen": kind,
         "passed": passed,
         "matches": matches,
-        "stated_date": stated_date(text) if is_six_k else None,
+        "stated_date": stated,
     }
     return pl.DataFrame([row], schema=SCREENS_SCHEMA)
 
@@ -395,8 +506,8 @@ DISCLOSURE_DOCUMENTS = Step(
 
 DISCLOSURE_SCREENS = Step(
     name="disclosure_screens",
-    # Bump when a screen's keywords or the dateline rule change.
-    version="4",
+    # Bump when a screen's keywords or the rules of a stated date change.
+    version="5",
     compute=_screens,
     partitions=_accessions,
     inputs=("disclosure_documents",),

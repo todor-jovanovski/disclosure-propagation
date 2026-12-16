@@ -76,6 +76,10 @@ FILINGS = [
     filing("earnings-and-officer", ["2.02", "5.02"], utc(25, 15)),
     # A report date after the filing is a filer error and falls back to the acceptance date.
     filing("future-report", ["2.06"], utc(24, 15), date(2026, 12, 31)),
+    # Results with Regulation FD material, released the day before filing.
+    filing("released-with-fd", ["2.02", "7.01", "9.01"], utc(25, 15), date(2026, 11, 24)),
+    # Results filed with an agreement signed on the 23rd, which the cover dates the 8-K by.
+    filing("with-agreement", ["1.01", "2.02", "9.01"], utc(25, 15), date(2026, 11, 23)),
     filing("not-an-event", ["7.01", "9.01"], utc(25, 15)),
     filing("amendment", ["2.02"], utc(25, 15), form="8-K/A"),
 ]
@@ -115,6 +119,12 @@ def test_earnings_released_before_filing_start_on_the_release_day() -> None:
     )
 
 
+def test_an_earnings_8ks_cover_date_counts_only_without_items_of_other_dates() -> None:
+    assert timing("released-with-fd") == (date(2026, 11, 24), date(2026, 11, 25), "event_date", 1)
+    assert timing("with-agreement") == (date(2026, 11, 25), date(2026, 11, 25), "acceptance", 0)
+    assert events()["with-agreement"]["event_date"] == date(2026, 11, 25)
+
+
 def test_event_dates_beyond_the_filing_deadline_fall_back_to_acceptance() -> None:
     assert timing("period-end-report") == (date(2026, 11, 20), date(2026, 11, 20), "acceptance", 14)
     assert timing("late-material") == (date(2026, 11, 20), date(2026, 11, 20), "acceptance", 14)
@@ -141,19 +151,23 @@ def test_report_dates_after_the_filing_fall_back_to_the_acceptance_date() -> Non
     assert timing("future-report") == (date(2026, 11, 24), date(2026, 11, 24), "event_date", 0)
 
 
-SIX_K_SCHEMA = {
+SCREENS_SCHEMA = {
     "cik": pl.Int64(),
     "accession": pl.String(),
+    "form": pl.String(),
     "accepted_at": pl.Datetime("us", "UTC"),
     "stated_date": pl.Date(),
 }
 CLASSES_SCHEMA = {"accession": pl.String(), "is_event": pl.Boolean()}
 
 
-def six_ks(*rows: tuple[str, datetime, date | None]) -> pl.DataFrame:
+def screens(*rows: tuple[str, datetime, date | None], form: str = "6-K", cik: int = 2):
     return pl.DataFrame(
-        [{"cik": 2, "accession": a, "accepted_at": t, "stated_date": d} for a, t, d in rows],
-        schema=SIX_K_SCHEMA,
+        [
+            {"cik": cik, "accession": a, "form": form, "accepted_at": t, "stated_date": d}
+            for a, t, d in rows
+        ],
+        schema=SCREENS_SCHEMA,
     )
 
 
@@ -173,7 +187,7 @@ def event_filings(*rows: dict) -> pl.DataFrame:
 def test_6ks_are_timed_from_their_dateline_as_8ks_from_their_event_date() -> None:
     found = event_disclosures(
         event_filings(),
-        six_ks(
+        screens(
             # Released at home and filed before the US open on the same day.
             ("same-day", utc(24, 11), date(2026, 11, 24)),
             # Released at home on the 24th and filed the next morning.
@@ -209,6 +223,43 @@ def test_6ks_are_timed_from_their_dateline_as_8ks_from_their_event_date() -> Non
     assert set(found.get_column("event_class")) == {"earnings"}
 
 
+def test_earnings_8ks_are_timed_from_the_release_date_their_text_states() -> None:
+    filings = event_filings(
+        # The cover dates it by an agreement of the 23rd; the release came out on the 24th.
+        filing("with-agreement", ["1.01", "2.02", "9.01"], utc(25, 15), date(2026, 11, 23)),
+        # The cover gives the 23rd, but Item 2.02 says the release came out on filing.
+        filing("cover-early", ["2.02", "9.01"], utc(25, 15), date(2026, 11, 23)),
+        # No release date in the text: SEC's metadata times it.
+        filing("unstated", ["2.02", "9.01"], utc(25, 15), date(2026, 11, 24)),
+        # A Material Event keeps its cover's Event date whatever its exhibits state.
+        filing("restructuring", ["2.05"], utc(25, 15), date(2026, 11, 23)),
+    )
+    found = event_disclosures(
+        filings,
+        screens(
+            ("with-agreement", utc(25, 15), date(2026, 11, 24)),
+            ("cover-early", utc(25, 15), date(2026, 11, 25)),
+            ("unstated", utc(25, 15), None),
+            ("restructuring", utc(25, 15), date(2026, 11, 25)),
+            form="8-K",
+            cik=1,
+        ),
+        classes(),
+        november_2026_sessions(),
+    )
+    timings = {
+        row["accession"]: (row["event_date"], row["day0"], row["day0_basis"], row["filing_lag"])
+        for row in found.iter_rows(named=True)
+    }
+    nov = lambda day: date(2026, 11, day)  # noqa: E731
+    assert timings == {
+        "with-agreement": (nov(24), nov(24), "event_date", 1),
+        "cover-early": (nov(25), nov(25), "acceptance", 0),
+        "unstated": (nov(24), nov(24), "event_date", 1),
+        "restructuring": (nov(23), nov(23), "event_date", 2),
+    }
+
+
 def test_officer_changes_and_6ks_count_only_when_classified_as_events() -> None:
     filings = event_filings(
         filing("confirmed", ["5.02"], utc(10, 15)),
@@ -217,7 +268,7 @@ def test_officer_changes_and_6ks_count_only_when_classified_as_events() -> None:
     )
     found = event_disclosures(
         filings,
-        six_ks(("release", utc(18, 11), None)),
+        screens(("release", utc(18, 11), None)),
         classes(confirmed=True, **{"director-only": False}, release=True),
         november_2026_sessions(),
     )
@@ -225,7 +276,7 @@ def test_officer_changes_and_6ks_count_only_when_classified_as_events() -> None:
     with pytest.raises(RuntimeError, match="2 disclosures await classification"):
         event_disclosures(
             filings,
-            six_ks(("release", utc(18, 11), None)),
+            screens(("release", utc(18, 11), None)),
             classes(**{"director-only": False}),
             november_2026_sessions(),
         )
@@ -242,9 +293,9 @@ def test_a_sources_overlapping_windows_form_one_event() -> None:
         filing("earlier", ["2.02"], utc(3, 15)),
         filing("other-source", ["2.02"], utc(25, 15), cik=3),
     )
-    merged = merge_events(event_disclosures(filings, six_ks(), classes(), sessions), sessions).sort(
-        "event_id"
-    )
+    merged = merge_events(
+        event_disclosures(filings, screens(), classes(), sessions), sessions
+    ).sort("event_id")
 
     assert merged.get_column("event_id").to_list() == ["earlier", "earnings", "other-source"]
     event = merged.row(1, named=True)
@@ -269,7 +320,7 @@ def test_6ks_filed_before_the_close_join_the_mornings_release() -> None:
     merged = merge_events(
         event_disclosures(
             event_filings(),
-            six_ks(
+            screens(
                 ("release", utc(6, 12), date(2026, 11, 6)),
                 ("statements", utc(6, 20), date(2026, 11, 6)),
                 # Filed after the close: the market can react only on the 9th.

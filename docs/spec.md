@@ -154,7 +154,10 @@ Context feeds never feed a model; headlines only remove Targets with their own n
 - The first session that could react to a disclosure is the session it lands in before the close (an early close counts), or else the next session.
 - An Earnings Event's Day 0, and its whole Announcement window, is the first session that could react after acceptance.
 - A Material Event's Day 0 is its Event date, or the next trading day if the Event date is not one, and its Announcement window runs through the first session that could react after acceptance.
-- An Earnings Event whose Event date is one to four trading days before acceptance was released before it was filed, so it is timed like a Material Event; this applies to about 11% of Earnings Events.
+- An Earnings Event whose Event date is one to four trading days before acceptance was released before it was filed, so it is timed like a Material Event.
+- An earnings 8-K's Event date is the release date it states: the first date within the ten days before acceptance in a paragraph of Item 2.02 that names a release ("On May 3, 2022, the Company issued a press release"), else its press release's dateline.
+  Its cover's date of the earliest event reported is used only where the text states neither and the 8-K reports no item besides 2.02, 7.01 and 9.01, because another item's date comes first: of earnings 8-Ks with other items filed one to four sessions after their cover date, about three in four were released on the day they were filed.
+  The table of all filers' Event filings, which has no documents, times each earnings 8-K by the cover rule alone, so that 6.3% of them start before acceptance.
 - An Event date more than four trading days before acceptance, beyond the Form 8-K deadline, is unreliable (filers sometimes enter the fiscal period's end), so Day 0 falls back to the first session that could react after acceptance.
 - The Filing lag counts trading days from the Event date to the acceptance date.
 - A foreign private issuer's 6-K is timed like an 8-K, with the date its release's dateline states ("HSINCHU, Taiwan, R.O.C. - March 10, 2022 -") as its Event date: a dateline one to four trading days before acceptance means the release reached the market before the filing, so Day 0 is that date; otherwise Day 0 is the first session that could react after acceptance.
