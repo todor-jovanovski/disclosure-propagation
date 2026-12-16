@@ -14,7 +14,7 @@ with statements is.
 """
 
 import threading
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
@@ -43,48 +43,76 @@ class ServingUnavailableError(RuntimeError):
     pass
 
 
+# How long a republished file waits for the views still reading the one it replaces.
+DRAIN_SECONDS = 5.0
+
+
 class Serving:
-    """The published serving database, reopened whenever a new file replaces it."""
+    """The published serving database, reopened whenever a new file replaces it.
+
+    DuckDB keeps one database instance per path in a process, and a connection to a path whose
+    instance is still open gets that instance, the replaced file's; so the old connection closes
+    before the new one opens, once the views reading it are done or `DRAIN_SECONDS` have passed.
+    """
 
     def __init__(self, path: Path) -> None:
         self._path = path
-        self._lock = threading.Lock()
+        self._lock = threading.Condition()
         self._connection: duckdb.DuckDBPyConnection | None = None
         self._identity: tuple[int, int] | None = None
         self._sessions = pl.DataFrame()
+        self._views = 0
 
     def view(self, as_of: datetime | None = None) -> "View":
-        """The data as known at `as_of`, by default now."""
-        connection, sessions = self._open()
-        cursor = connection.cursor()
-        cursor.execute("SET TimeZone = 'UTC'")
+        """The data as known at `as_of`, by default now; close it when done."""
         moment = datetime.now(UTC) if as_of is None else aware(as_of)
-        return View(cursor, sessions, moment)
+        with self._lock:
+            connection, sessions = self._open()
+            cursor = connection.cursor()
+            self._views += 1
+        try:
+            cursor.execute("SET TimeZone = 'UTC'")
+            return View(cursor, sessions, moment, self._release)
+        except BaseException:
+            cursor.close()
+            self._release()
+            raise
+
+    def _release(self) -> None:
+        with self._lock:
+            self._views -= 1
+            self._lock.notify_all()
 
     def _open(self) -> tuple[duckdb.DuckDBPyConnection, pl.DataFrame]:
-        with self._lock:
-            try:
-                status = self._path.stat()
-            except FileNotFoundError:
-                raise ServingUnavailableError(
-                    "the serving database is not published: run `disprop api publish`"
-                ) from None
-            identity = (status.st_ino, status.st_mtime_ns)
-            if self._connection is None or identity != self._identity:
-                connection = duckdb.connect(str(self._path), read_only=True)
-                _check_version(connection)
-                connection.execute("SET TimeZone = 'UTC'")
-                self._sessions = connection.sql(
-                    """
-                    SELECT session, open_at, close_at,
-                        session IN (SELECT DISTINCT session FROM prices) AS priced
-                    FROM sessions ORDER BY session
-                    """
-                ).pl()
-                if self._connection is not None:
-                    self._connection.close()
-                self._connection, self._identity = connection, identity
-            return self._connection, self._sessions
+        """The connection to the current file; called with the lock held."""
+        try:
+            status = self._path.stat()
+        except FileNotFoundError:
+            raise ServingUnavailableError(
+                "the serving database is not published: run `disprop api publish`"
+            ) from None
+        identity = (status.st_ino, status.st_mtime_ns)
+        if self._connection is not None and identity != self._identity:
+            # Another thread may reopen it meanwhile.
+            self._lock.wait_for(
+                lambda: self._views == 0 or self._identity == identity, DRAIN_SECONDS
+            )
+        if self._connection is None or identity != self._identity:
+            if self._connection is not None:
+                self._connection.close()
+                self._connection = None
+            connection = duckdb.connect(str(self._path), read_only=True)
+            _check_version(connection)
+            connection.execute("SET TimeZone = 'UTC'")
+            self._sessions = connection.sql(
+                """
+                SELECT session, open_at, close_at,
+                    session IN (SELECT DISTINCT session FROM prices) AS priced
+                FROM sessions ORDER BY session
+                """
+            ).pl()
+            self._connection, self._identity = connection, identity
+        return self._connection, self._sessions
 
 
 def _check_version(connection: duckdb.DuckDBPyConnection) -> None:
@@ -105,16 +133,28 @@ class View:
     """The serving database as known at one moment."""
 
     def __init__(
-        self, cursor: duckdb.DuckDBPyConnection, sessions: pl.DataFrame, moment: datetime
+        self,
+        cursor: duckdb.DuckDBPyConnection,
+        sessions: pl.DataFrame,
+        moment: datetime,
+        release: Callable[[], None],
     ) -> None:
         self.cursor = cursor
         self.sessions = sessions
         self.moment = moment
+        self._release: Callable[[], None] | None = release
         priced = sessions.filter(pl.col("close_at") <= moment, pl.col("priced"))
         self._closed = priced.get_column("session")
         # The latest session closed at the moment that the published prices reach: the one whose
         # prices are known, which lags the calendar until the data is updated.
         self.session: date | None = self._closed[-1] if self._closed.len() else None
+
+    def close(self) -> None:
+        """Let the database be replaced by a newer publish; the view reads nothing after."""
+        self.cursor.close()
+        if self._release is not None:
+            self._release, release = None, self._release
+            release()
 
     def rows(self, query: str, parameters: Mapping[str, Any]) -> list[tuple[Any, ...]]:
         return self.cursor.execute(query, dict(parameters)).fetchall()

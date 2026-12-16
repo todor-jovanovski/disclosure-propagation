@@ -1,3 +1,5 @@
+import threading
+from datetime import datetime
 from pathlib import Path
 
 import duckdb
@@ -11,6 +13,7 @@ from disprop.api.publish import (
     ServingTable,
     publish,
 )
+from disprop.api.serving import Serving, View
 from disprop.tables import Tables
 from tests import serving_store
 
@@ -115,3 +118,30 @@ def test_an_input_rewritten_while_publishing_fails_the_run(tables: Tables, tmp_p
         publish(RewrittenWhileRead(tables.root), target, SERVING_TABLES[:1])
 
     assert not target.exists()
+
+
+def published_at(view: View) -> datetime:
+    return view.rows("SELECT published_at FROM run", {})[0][0]
+
+
+def test_a_republished_database_replaces_the_one_open_once_its_views_are_done(
+    tables: Tables, tmp_path: Path
+) -> None:
+    target = tmp_path / "serving" / "disprop.duckdb"
+    publish(tables, target)
+    serving = Serving(target)
+    reading = serving.view()
+    first = published_at(reading)
+
+    publish(tables, target)
+    later: list[datetime] = []
+    waiting = threading.Thread(target=lambda: later.append(published_at(serving.view())))
+    waiting.start()
+    waiting.join(timeout=0.3)
+
+    # The new view waits for the one still reading the replaced file, which reads on.
+    assert waiting.is_alive()
+    assert published_at(reading) == first
+    reading.close()
+    waiting.join(timeout=5)
+    assert later and later[0] > first

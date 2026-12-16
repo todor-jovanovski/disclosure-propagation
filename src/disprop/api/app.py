@@ -54,7 +54,7 @@ def _view(
     try:
         yield view
     finally:
-        view.cursor.close()
+        view.close()
 
 
 def _current(request: Request) -> Iterator[View]:
@@ -63,7 +63,7 @@ def _current(request: Request) -> Iterator[View]:
     try:
         yield view
     finally:
-        view.cursor.close()
+        view.close()
 
 
 def _holdings_store(request: Request) -> HoldingsStore:
