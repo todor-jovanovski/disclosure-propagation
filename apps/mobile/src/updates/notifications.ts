@@ -17,6 +17,7 @@ import { Platform } from 'react-native';
 import type { Decision, ResponseKind } from '@/ambient/decisions';
 import { updateTitle, type Update } from '@/ambient/deliver';
 import { digestContent } from '@/ambient/digest';
+import { URGENT } from '@/ambient/policies';
 
 const CHANNEL = 'updates';
 const CATEGORY = 'update';
@@ -58,13 +59,17 @@ export async function allowNotifications(): Promise<boolean> {
   return (await requestPermissionsAsync()).granted;
 }
 
-/** A notification's content: only the Event, as push notifications must carry (spec 17). */
+/** A notification's content: only the Event, as push notifications must carry (spec 17). An
+ * urgent update's notification is Time Sensitive, so it reaches the user through a Focus; the
+ * others wait as Focus decides, since Focus is part of the user's context. */
 export function notificationContent(update: Update) {
   return {
     title: updateTitle(update),
     body: `Filed ${formatMoment(update.at)}. Tap for the Event.`,
     data: { eventId: update.event.event_id, updateId: update.update_id },
     categoryIdentifier: CATEGORY,
+    interruptionLevel:
+      update.urgency.value >= URGENT ? ('timeSensitive' as const) : ('active' as const),
   };
 }
 

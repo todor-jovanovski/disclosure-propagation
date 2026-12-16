@@ -12,14 +12,17 @@ import { store } from '@/ambient/store';
 import { useSettings } from '@/settings/settings';
 import { checkInBackground } from '@/updates/background';
 import { allowNotifications, readResponse } from '@/updates/notifications';
+import { registerForPushes } from '@/updates/push';
 import { runUpdateCheck } from '@/updates/run';
+import type { Trigger } from '@/ambient/decisions';
 
 // While a replay's clock runs, the app checks as often as the moment moves.
 const RUNNING_CHECK_MS = 60_000;
 
 /** Checks for updates whenever the app comes to the foreground or its moment changes, and every
- * minute while a replay's clock runs, refreshing what it shows when there are any; records the
- * user's responses to notifications and opens what a tapped one names. */
+ * minute while a replay's clock runs, refreshing what it shows when there are any; registers for
+ * the live pipeline's pushes, which wake it to check in the background; records the user's
+ * responses to notifications and opens what a tapped one names. */
 export function useUpdates() {
   const { connection, asOf, replay } = useSettings();
   const queries = useQueryClient();
@@ -37,22 +40,24 @@ export function useUpdates() {
 
   useEffect(() => {
     if (connection === null) return;
-    const check = () =>
-      void runUpdateCheck()
+    const check = (trigger: Trigger) =>
+      void runUpdateCheck(trigger)
         .then((decisions) => {
           if (decisions.length) void queries.invalidateQueries();
         })
         .catch(() => undefined);
     void allowNotifications().then((allowed) => {
       if (allowed) void checkInBackground();
-      check();
+      check('foreground');
     });
+    // Background pushes reach the app whether or not it may show notifications.
+    void registerForPushes();
     const subscription = AppState.addEventListener('change', (state) => {
       if (state !== 'active') return;
       recordUse(new Date());
-      check();
+      check('foreground');
     });
-    const ticking = running ? setInterval(check, RUNNING_CHECK_MS) : null;
+    const ticking = running ? setInterval(() => check('clock'), RUNNING_CHECK_MS) : null;
     return () => {
       subscription.remove();
       if (ticking) clearInterval(ticking);

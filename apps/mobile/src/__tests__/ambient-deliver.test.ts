@@ -76,6 +76,7 @@ function delivery(
     now: NOW,
     moment: '2023-01-25T20:00:00Z',
     replay: false,
+    trigger: 'push',
     preferences: { ...DEFAULTS, ...preferences },
     random: seeded(11),
     sense: async () => ({
@@ -113,6 +114,9 @@ test('an urgent update always notifies, and the rules weigh the rest against the
   expect(digests).toEqual([{ titles: ['NVDA: Earnings Event'], at: new Date(2023, 0, 25, 18, 0) }]);
   expect(decisions[1].deliveredAt).toBe(new Date(2023, 0, 25, 18, 0).toISOString());
   expect(decisions[1].context.busy).toBe(true);
+  // Each decision records what made the app check and when its filing was accepted.
+  expect(decisions[0].trigger).toBe('push');
+  expect(decisions[0].updateAt).toBe(NOW.toISOString());
 });
 
 test('with exploration, every mode keeps a chance, and the logged propensity is the one used', async () => {

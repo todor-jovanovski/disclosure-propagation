@@ -30,10 +30,12 @@ function log(count: number): Decision[] {
     return {
       updateId: String(i),
       eventId: String(i),
+      updateAt: new Date(Date.parse(at) - (i % 3) * 600_000).toISOString(),
       title: 'X',
       decidedAt: at,
       moment: at,
       replay: false,
+      trigger: i % 4 === 0 ? 'foreground' : 'push',
       policy: 'rules',
       mode,
       propensity: 1 / 3,
@@ -73,4 +75,13 @@ test('the behavior measures count modes, responses and interruptions', () => {
   expect(measured.minutesToOpen).toBe(0);
   expect(measured.interruptionsPerDay).toBeCloseTo(notified.length / (47 / 24));
   expect(interruptionsPerDay(decisions, always)).toBeCloseTo(48 / (47 / 24));
+  // Filings came 0, 10 or 20 minutes before their decisions, a third each.
+  expect(measured.minutesToDecision).toBe(10);
+  expect(measured.byTrigger).toEqual({
+    push: 36,
+    background: 0,
+    foreground: 12,
+    clock: 0,
+    manual: 0,
+  });
 });

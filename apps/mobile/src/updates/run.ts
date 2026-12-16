@@ -1,7 +1,7 @@
 import { createApiClient, type ApiClient } from '@disprop/shared';
 import Storage from 'expo-sqlite/kv-store';
 
-import type { Decision } from '@/ambient/decisions';
+import type { Decision, Trigger } from '@/ambient/decisions';
 import { deliver } from '@/ambient/deliver';
 import { inbox, waiting } from '@/ambient/inbox';
 import { settle } from '@/ambient/learn';
@@ -16,19 +16,19 @@ import { notify, scheduleDigest } from '@/updates/notifications';
 
 let inFlight: Promise<Decision[]> | null = null;
 
-/** Checks the API for updates with the saved settings, from the app or a background task, and
- * delivers them through the delivery policy; then settles what the user's responses decided and
- * refreshes the widget. Live use and replay keep separate checkpoints, so switching between them
- * never delivers the gap. A check asked for while one runs shares it, so that no two read the
- * same checkpoint. */
-export function runUpdateCheck(): Promise<Decision[]> {
-  inFlight ??= check().finally(() => {
+/** Checks the API for updates with the saved settings, from the app, a push or a background task,
+ * and delivers them through the delivery policy; then settles what the user's responses decided
+ * and refreshes the widget. Live use and replay keep separate checkpoints, so switching between
+ * them never delivers the gap. A check asked for while one runs shares it, so that no two read
+ * the same checkpoint, and its decisions carry the trigger of the check that ran. */
+export function runUpdateCheck(trigger: Trigger): Promise<Decision[]> {
+  inFlight ??= check(trigger).finally(() => {
     inFlight = null;
   });
   return inFlight;
 }
 
-async function check(): Promise<Decision[]> {
+async function check(trigger: Trigger): Promise<Decision[]> {
   const connection = readConnection();
   if (connection === null) return [];
   const client = createApiClient(connection);
@@ -50,6 +50,7 @@ async function check(): Promise<Decision[]> {
         now,
         moment,
         replay: asOf !== undefined,
+        trigger,
         preferences,
         random: Math.random,
         sense: () => sense(now, preferences),

@@ -11,7 +11,18 @@ import { Screen } from '@/components/screen';
 import { Section } from '@/components/section';
 import { momentText, parseMoment } from '@/settings/moment';
 import { useSettings } from '@/settings/settings';
+import { readPushSetup, type PushSetup } from '@/updates/push';
 import { runUpdateCheck } from '@/updates/run';
+
+// What the latest registration for the live pipeline's pushes means for when updates arrive.
+const PUSH_NOTES: Record<PushSetup, string> = {
+  registered: 'The live pipeline wakes the app when filings arrive.',
+  'no project':
+    'Pushes from the live pipeline need the app built with an Expo project; until then it checks ' +
+    'when the system lets it.',
+  'not connected': '',
+  failed: 'Registering for pushes failed, so the app checks when the system lets it.',
+};
 
 export default function SettingsScreen() {
   const { connection, setConnection, asOf, replay, setReplay } = useSettings();
@@ -78,13 +89,14 @@ export default function SettingsScreen() {
         note={
           checked ??
           'Updates come from releases at held and watched companies and at the companies linked to ' +
-            'the holdings, and reach you as Delivery below decides.'
+            'the holdings, and reach you as Delivery below decides. ' +
+            PUSH_NOTES[readPushSetup() ?? 'not connected']
         }>
         <ActionButton
           title="Check for updates now"
           disabled={!connection}
           onPress={() =>
-            void runUpdateCheck()
+            void runUpdateCheck('manual')
               .then((decisions) => setChecked(`${decisions.length} new since the last check.`))
               .catch((error: Error) => setChecked(error.message))
           }
@@ -104,6 +116,13 @@ export default function SettingsScreen() {
                 value={data.filings_through ? formatMoment(data.filings_through) : 'None'}
               />
               <Row label="Published" value={formatMoment(data.serving.published_at)} />
+              <Row
+                label="Live updates"
+                detail={
+                  data.live?.error ?? (data.live?.polled_at ? 'EDGAR last checked' : undefined)
+                }
+                value={data.live?.polled_at ? formatMoment(data.live.polled_at) : 'Not running'}
+              />
               <Row
                 label="Model version"
                 detail="Baseline ranges; no Research model outputs yet"
