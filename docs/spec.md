@@ -121,10 +121,10 @@ Context feeds never feed a model; headlines only remove Targets with their own n
 
 - Every fact carries a Valid time and a Knowledge time, and corrections are appended, never overwritten ([ADR-0016](adr/0016-data-storage.md)).
 - Every as-of query filters on Knowledge time, which enforces Prediction moments in data.
-- SEC's bulk submissions file is rebuilt every night and has been wrong for a night, so it is checked against EDGAR's own record before use: a filing counts only if EDGAR's quarterly full index of disseminated filings lists it for the same filer.
+- SEC's bulk submissions file is rebuilt nightly and has been wrong for days at a time, so it is checked against EDGAR's own record before use: a filing counts only if EDGAR's quarterly full index of disseminated filings lists it for the same filer.
   Two references point at suspect filings: the monthly archive of EDGAR's XBRL feed, which states each XBRL filing's acceptance time to the second, and the last snapshot kept, since what EDGAR records of a filing when it accepts it (form, filing date, acceptance time, period of report and items) does not change.
   Each suspect's index page settles it, because either reference can be wrong itself: a file that a page contradicts is not kept as a snapshot, so every step goes on reading the last one kept, while pages that agree, as when SEC has corrected a filing, keep it.
-  Only filings the project uses are checked, and filings the full index lists but the file drops are reported rather than refused, so that a lasting fault SEC never repairs cannot hold back every later snapshot; a faulty file is refused, never repaired.
+  Only filings the project uses are checked, and filings the full index lists but the file drops are reported rather than refused, so that a lasting fault SEC never repairs cannot hold back every later snapshot; a faulty file is refused, never repaired, and not kept in the raw store either, since it builds no table.
   A filing without XBRL whose time is wrong when the file first lists it passes, so each corpus filing's index page, fetched with its documents, must also state the acceptance time the filings table holds, or the filing stops there.
   The live system (section 15) takes each new filing's acceptance time from its index page, never from the bulk file.
 

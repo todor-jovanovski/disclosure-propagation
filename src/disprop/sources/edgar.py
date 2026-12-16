@@ -3,7 +3,7 @@
 `acceptanceDateTime` in the submissions JSON is UTC: an earnings release accepted at 16:30:23
 Eastern on 2 November 2026 appears as 21:30:23Z, matching the filing index page.
 
-The bulk file is rebuilt every night and has been wrong for a night, so it is checked against
+The bulk file is rebuilt nightly and has been wrong for days at a time, so it is checked against
 EDGAR's own record: the quarterly full index of every filing EDGAR disseminated, the monthly archive
 of its XBRL feed, and each filing's index page, which states its acceptance time in Eastern time.
 """
