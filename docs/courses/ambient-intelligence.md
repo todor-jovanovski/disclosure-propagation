@@ -119,5 +119,6 @@ Steps 1 to 3 of the [Smart Mobile Applications demo](smart-mobile-applications.m
 - [x] Offline evaluation: IPS, SNIPS, doubly robust and the behavior measures, as a script on the exported log
 - [x] A running replay, for the demo and for testing the policy against the real timing of a past season
 - [ ] Run on a physical phone: sensing, background checks and the widget have run only on the simulator
-- [ ] Live updates for the field study: the live pipeline's polling of EDGAR (spec 15), or a running replay of a past season
+- [ ] Live updates for the field study: the live pipeline's polling of EDGAR (spec 15), with remote push waking the app on iOS (the paid Apple Developer Program)
+- [ ] Pilot: a running replay of a past season on the phone before the field study
 - [ ] Field study and offline evaluation

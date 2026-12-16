@@ -501,6 +501,12 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   On 3,000 synthetic decisions logged uniformly over the modes, all three estimators recover the rule policy's true value of 0.70 to within 0.05; on a 400-decision synthetic log, the learned policy trained on its first half chose as the rules do on the second.
 - 2026-12-14: What a phone app can sense, as of Expo SDK 58: motion activity through expo-location (since SDK 56; background motion updates only from SDK 59), location in the background, calendar availability and charging, but not visits (iOS's CLVisit) nor whether the screen is on, so places are learned from the app's own samples (stays of 10 minutes within 150 m, Li et al. 2008) and app use stands in for screen state.
   A free Apple account signs App Groups, which the home-screen widget needs, but not remote push, so on iOS an update arrives only when the system runs the app's background check, and installs last 7 days.
+- 2026-12-16: Decision: the delivery field study runs on live updates, with remote push waking the app on iOS through the paid Apple Developer Program (ADR-0024).
+  A running replay of a past season was rejected for the study itself, because its news is old: the user could know how the market took it, so opening an update would measure curiosity about the system rather than interest in the news; it serves as the pilot on the phone instead.
+  Without remote push, the app decides only when the user opens it or when iOS runs its background check, whose timing follows how the user has used the app (Apple, WWDC 2019, "Advances in App Background Execution"), so decision moments would cluster where the phone is already in hand and Interruptibility would look high almost always; off-policy estimates stay unbiased for the contexts logged, but those contexts would be the wrong sample.
+  A silent push for each batch of new filings makes decision moments follow filing arrivals, which do not depend on the user's context.
+  The free account's other limits also weighed: installs expire after 7 days, so a missed reinstall leaves a gap in the log, and Time Sensitive notifications, which pass through Focus, are not available to it.
+  Silent pushes have limits of their own: Apple treats them as low priority, does not guarantee them, advises at most two or three an hour, and does not deliver them to an app the user has force-quit, so the latency from acceptance to decision is logged and reported.
 
 ## 10. Discussion, limitations and future work
 

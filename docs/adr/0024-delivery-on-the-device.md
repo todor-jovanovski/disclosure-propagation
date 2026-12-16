@@ -27,6 +27,6 @@ The home-screen widget, the ambient display, uses expo-widgets on iOS and Androi
 ## Consequences
 
 The learned policy keeps its state apart for replays, so that a replay never trains the live one.
-Notifications on iOS arrive only when the system runs the app's background check, which it may delay; waking the app as a filing arrives needs remote push, and so the paid Apple Developer Program.
-The field study needs live updates, which wait for the live pipeline (spec 15), or a running replay of a past earnings season.
+Without remote push, the app decides only when the user opens it or when iOS runs its background check, whose timing follows how the user has used the app, so decision moments would follow the very context the policy learns about; waking the app as a filing arrives needs remote push, and so the paid Apple Developer Program, which the author chose on 16 December 2026.
+The field study runs on live updates from the live pipeline (spec 15), chosen on 16 December 2026 over a running replay of a past earnings season, whose news the user could already know the outcome of; a running replay serves as its pilot on the phone.
 Once the Predictive track is frozen, Urgency switches to Expected impact without a change to the app, as the ranges switch to Impact ranges.
