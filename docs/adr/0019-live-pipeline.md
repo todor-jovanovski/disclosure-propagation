@@ -14,5 +14,6 @@ Every live forecast is written to the Prospective forecast log before its outcom
 
 Filings accepted while the GPU machine is unavailable miss the 15-minute target, and the latency monitoring reports them.
 Deployed models stay frozen with online adaptive conformal recalibration; retraining produces a new, logged model version shown in the app.
+How the live filings carry on from the last bulk file kept, closing each filing date with EDGAR's daily index, and how silent pushes wake the app, is decided in [ADR-0025](0025-live-filings-and-silent-push.md).
 Upcoming earnings dates come from the free tiers of Alpha Vantage and Finnhub, with a fallback estimated from each firm's reporting history, labeled as estimated in the app.
 Monitoring alerts on pipeline failures, filings missing against the EDGAR daily index, coverage drift per Calibration group and latency breaches.

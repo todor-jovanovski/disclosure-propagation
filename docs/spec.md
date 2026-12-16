@@ -514,16 +514,18 @@ The architecture keeps every deferred item addable without restructuring:
 
 ## 15. Live system
 
-- New filings are detected by polling EDGAR's Latest Filings feed every 30 to 60 seconds within SEC fair-access limits ([ADR-0019](adr/0019-live-pipeline.md)).
+- New filings are detected by polling EDGAR's Latest Filings feed every 30 seconds within SEC fair-access limits ([ADR-0019](adr/0019-live-pipeline.md)).
   Each one's acceptance time, its Knowledge time, comes from its index page, never from SEC's nightly bulk submissions file, which has given wrong times and phantom filings (3.3).
+- The live filings carry on from the last bulk file kept, one partition per filing date: the feed says which 8-Ks and 6-Ks to read while a date is open, and EDGAR's daily index, published the same evening, lists every filing of the date and closes it ([ADR-0025](adr/0025-live-filings-and-silent-push.md)).
+- After each publish that adds a filing, the live loop sends the user's devices a silent push if they have updates no push has announced, at least 20 minutes apart; the push wakes the app, which checks the updates feed and decides how to deliver them (16.2).
 - The same pipeline steps process them, with the Research models on the in-house GPU machine; filings accepted while it is unavailable wait until it returns.
 - Release-moment outputs target 15 minutes from acceptance at the 95th percentile.
-- End-of-day prices come from Alpaca after the close, and intraday prices shown in the app are delayed by 15 minutes.
+- End-of-day prices come from Alpaca at 01:00 Eastern, when the last session's bars are final and EDGAR is closed, fetching only the sessions after each security's latest bar; intraday prices shown in the app are delayed by 15 minutes.
 - Upcoming earnings dates come from the Alpha Vantage and Finnhub free tiers, with a history-based fallback labeled as estimated.
 - New annual reports update Links in a nightly batch, which also refreshes Baseline ranges and Context feeds.
 - Deployed models stay frozen with online recalibration; retraining creates a logged model version shown in the app.
 - Every live forecast is written to the Prospective forecast log before its outcome exists, with a daily hash committed to git.
-- Monitoring covers pipeline failures, filings missing against the EDGAR daily index, coverage drift per Calibration group and latency.
+- Monitoring covers pipeline failures, filings missing against the EDGAR daily index, coverage drift per Calibration group and latency; each live filing records when the system first read it and whether the feed or the daily index found it, and the API's status reports the loop's latest poll, push and failure.
 
 ## 16. Product
 
@@ -548,7 +550,8 @@ This section is the Ambient Intelligence course component.
 - The app senses the user's context on the device: motion activity, semantic place learned from its own location samples, calendar availability, charging, app use in place of screen state, which iOS does not expose, and time of day with quiet hours ([ADR-0024](adr/0024-delivery-on-the-device.md)).
 - Each update gets an Urgency from the thesis outputs, computed by the API; until the Predictive track is frozen it is a Baseline Urgency: the share of the portfolio's 1-day Baseline range that the update's company can move, halved for every 12 hours until the next session opens.
 - Interruptibility comes from rules on the sensed context, and a delivery policy weighs Urgency against it and chooses a Delivery mode: notify now, add to the next Digest, or update only the home-screen widget, which shows the portfolio's state at a glance.
-- The policy starts from rules and adapts to the user's responses with a contextual bandit (linear Thompson sampling); an update of Urgency 0.5 or more always notifies, and raw context and learning stay on the device.
+- The policy starts from rules and adapts to the user's responses with a contextual bandit (linear Thompson sampling); an update of Urgency 0.5 or more always notifies, with a Time Sensitive notification that passes through Focus, and raw context and learning stay on the device.
+- The app decides when the live pipeline's silent push wakes it, when the user opens it, or when the system runs its background check, and each decision logs which, since decision moments that follow the user's own phone use would sample the very context the policy learns about ([ADR-0025](adr/0025-live-filings-and-silent-push.md)).
 - Every decision is logged with its context, the probability of each mode, and the user's responses; a decision earns 1 when its update is opened within two hours of delivery and -0.5 for a notification dismissed or put off.
 - It is evaluated in a single-user field study during an earnings season, comparing policies offline on the logged decisions and responses by inverse propensity scoring, its self-normalized form and doubly robust estimates.
 
@@ -565,8 +568,8 @@ This section is the Ambient Intelligence course component.
 - The pipeline, the serving database and the API run under a process manager on the in-house GPU machine, and the author's Mac serves only development ([ADR-0021](adr/0021-deployment.md)).
 - Raw data and the serving database are backed up to storage the author controls.
 - The API is reachable only over a Tailscale private network with a device token.
-- Push notifications carry only the Event and its Expected impact.
-- The app is installed as local builds on iOS and Android.
+- Pushes are silent and carry only when they were sent; the notifications the app shows carry only the Event and its Expected impact.
+- The app is installed as local builds on iOS and Android; iOS builds are signed by the paid Apple Developer Program, which remote push and Time Sensitive notifications need.
 - The repository is public on GitHub under the MIT license, without data, and CI runs on GitHub Actions.
 - `main` cannot be force-pushed or deleted, and a pull request merges into it with a merge commit once CI passes.
 
