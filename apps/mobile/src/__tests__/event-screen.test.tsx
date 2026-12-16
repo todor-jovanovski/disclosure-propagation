@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react-native';
 
+import { useOpened } from '@/ambient/use-opened';
 import EventScreen from '@/app/event/[id]';
 
 jest.mock('expo-router', () => ({
@@ -8,6 +9,8 @@ jest.mock('expo-router', () => ({
   router: { push: jest.fn() },
   useLocalSearchParams: () => ({ id: '0000000001-06' }),
 }));
+
+jest.mock('@/ambient/use-opened', () => ({ useOpened: jest.fn() }));
 
 jest.mock('@/settings/settings', () => ({
   useSettings: () => ({ connection: { baseUrl: 'http://api.test', token: 't' }, asOf: null }),
@@ -95,6 +98,7 @@ const mockDetail = {
         customer_dependency: 'sole_source',
         specificity: 'unknown',
         prominence: 'not_applicable',
+        weight: 1,
         evidence: [],
       },
       ranges: [{ kind: 'baseline', horizon_days: 1, coverage: 0.8, lower: -0.024, upper: 0.024 }],
@@ -125,4 +129,14 @@ test('an Event shows its Shock card quoted as filed and the companies it is link
   expect(screen.getByText('$1.25')).toBeOnTheScreen();
   expect(screen.getByText('Beta Inc · Sole source of goods')).toBeOnTheScreen();
   expect(screen.getByText('±2.4%')).toBeOnTheScreen();
+});
+
+test('opening an Event records it as an engagement with its updates', async () => {
+  await render(
+    <QueryClientProvider client={new QueryClient()}>
+      <EventScreen />
+    </QueryClientProvider>
+  );
+
+  expect(useOpened).toHaveBeenCalledWith(mockDetail.event.event_id, undefined);
 });

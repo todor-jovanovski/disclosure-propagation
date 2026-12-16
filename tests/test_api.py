@@ -240,6 +240,23 @@ def test_updates_are_releases_at_held_companies_since_a_moment(client: TestClien
     ]
 
 
+def test_a_watched_companys_urgency_is_as_if_it_were_held_at_an_equal_weight(
+    client: TestClient,
+) -> None:
+    hold(client, {1: 100}, [2])
+    since = at(date(2022, 7, 13), 0).isoformat()
+
+    updates = get(client, "/v1/updates", at(date(2022, 7, 29), 0), since=since)["updates"]
+
+    exposures = {
+        (update["event"]["company"]["cik"], update["relation"]): update["urgency"]["exposure"]
+        for update in updates
+    }
+    # Alpha and Beta have the same Baseline ranges, so only their weights differ: Alpha is the
+    # whole portfolio, and Beta counts as one of two equal holdings.
+    assert exposures[(2, "watchlist")] == pytest.approx(exposures[(1, "holding")] / 2)
+
+
 def test_the_pairing_link_opens_the_apps_connect_screen() -> None:
     link = pairing_link("http://192.168.1.20:8000", "a b&c")
 

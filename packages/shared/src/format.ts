@@ -180,29 +180,6 @@ export function linkStrength(link: Link): string {
   return link.prominence === 'principal' ? 'Principal competitor' : 'Named among competitors';
 }
 
-/** How strongly a Link ties its firms, from 0 to 1, by the Dependency its filings state. */
-export function linkWeight(link: Link): number {
-  if (link.role === 'customer') {
-    if (link.revenue_share !== null) return Math.min(1, 0.4 + link.revenue_share * 2);
-    return {
-      largest_customer: 0.8,
-      significant_customer: 0.6,
-      mentioned: 0.3,
-      not_applicable: 0.3,
-    }[link.supplier_dependency];
-  }
-  if (link.role === 'supplier') {
-    return {
-      sole_source: 1,
-      limited_sources: 0.75,
-      one_of_several: 0.45,
-      mentioned: 0.3,
-      not_applicable: 0.3,
-    }[link.customer_dependency];
-  }
-  return link.prominence === 'principal' ? 0.6 : 0.3;
-}
-
 export const CHANNEL_NAMES: Record<ShockStatement['channel'], string> = {
   demand: 'Demand',
   supply: 'Supply',

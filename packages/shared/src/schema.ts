@@ -429,6 +429,8 @@ export interface components {
              * @enum {string}
              */
             prominence: "principal" | "listed" | "not_applicable";
+            /** Weight */
+            weight: number;
             /** Evidence */
             evidence: components["schemas"]["LinkEvidence"][];
         };
@@ -774,7 +776,8 @@ export interface components {
         };
         /**
          * Update
-         * @description Something new for the user: for now a Release at a held or watched company.
+         * @description Something new for the user: a disclosure that is an Event on its own, at a held or
+         *     watched company or at a company linked to a holding.
          */
         Update: {
             /** Update Id */
@@ -793,7 +796,11 @@ export interface components {
              * Relation
              * @enum {string}
              */
-            relation: "holding" | "watchlist";
+            relation: "holding" | "watchlist" | "linked";
+            via: components["schemas"]["Company"] | null;
+            /** Role */
+            role: ("customer" | "supplier" | "competitor") | null;
+            urgency: components["schemas"]["Urgency"];
             event: components["schemas"]["Event"];
         };
         /** Updates */
@@ -805,6 +812,25 @@ export interface components {
             as_of: string;
             /** Updates */
             updates: components["schemas"]["Update"][];
+        };
+        /**
+         * Urgency
+         * @description How much an update matters to the user now (spec 16.2). Until the Predictive track is
+         *     frozen it is a Baseline Urgency: the share of the portfolio's 1-day Baseline range that the
+         *     update's company can move, halved for every 12 hours until the next session opens.
+         */
+        Urgency: {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "baseline";
+            /** Value */
+            value: number;
+            /** Exposure */
+            exposure: number;
+            /** Hours To Session */
+            hours_to_session: number | null;
         };
         /** ValidationError */
         ValidationError: {

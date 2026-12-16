@@ -1,0 +1,177 @@
+import { seeded } from '@/ambient/bandit';
+import { unsensed, type Context } from '@/ambient/context';
+import type { Decision, Response } from '@/ambient/decisions';
+import { deliver, updateTitle, type Delivery, type Update } from '@/ambient/deliver';
+import { inbox, waiting } from '@/ambient/inbox';
+import { respond, settle } from '@/ambient/learn';
+import { DEFAULTS, type Preferences } from '@/ambient/preferences';
+import type { AmbientStore } from '@/ambient/store';
+
+// Wednesday 25 January 2023, 15:00 local: the next Digest is at 18:00.
+const NOW = new Date(2023, 0, 25, 15, 0);
+
+function update(
+  id: string,
+  urgency: number,
+  eventClass: 'earnings' | 'material' = 'earnings'
+): Update {
+  return {
+    update_id: id,
+    kind: 'release',
+    at: NOW.toISOString(),
+    relation: 'holding',
+    via: null,
+    role: null,
+    urgency: { kind: 'baseline', value: urgency, exposure: urgency, hours_to_session: 0 },
+    event: {
+      event_id: `event-${id}`,
+      company: { cik: 1, symbol: 'NVDA', name: 'NVIDIA CORP' },
+      event_class: eventClass,
+      material_kinds: eventClass === 'material' ? ['officer_change'] : [],
+      event_date: '2023-01-25',
+      day0: '2023-01-25',
+      window_end: '2023-01-25',
+      first_accepted_at: NOW.toISOString(),
+      disclosures: [],
+    },
+  };
+}
+
+/** The store's operations over arrays, as the SQLite store keeps them. */
+function memoryStore() {
+  const decisions: Decision[] = [];
+  const responses: Response[] = [];
+  const bandits: Record<string, ReturnType<AmbientStore['bandit']>> = {};
+  const store = {
+    hasDecision: (id: string) => decisions.some((decision) => decision.updateId === id),
+    addDecision: (decision: Decision) =>
+      !decisions.some((other) => other.updateId === decision.updateId) &&
+      decisions.push(decision) > 0,
+    decisions: (since: string) =>
+      decisions.filter((decision) => decision.decidedAt >= since).reverse(),
+    decisionsOf: (eventId: string) => decisions.filter((decision) => decision.eventId === eventId),
+    unsettled: () => decisions.filter((decision) => decision.reward === null),
+    settle(updateId: string, reward: number, at: string) {
+      const index = decisions.findIndex((decision) => decision.updateId === updateId);
+      decisions[index] = { ...decisions[index], reward, settledAt: at };
+    },
+    addResponse: (response: Response) => void responses.push(response),
+    responses: (ids: string[]) => responses.filter((response) => ids.includes(response.updateId)),
+    bandit: (replay: boolean) => bandits[String(replay)] ?? null,
+    saveBandit: (replay: boolean, bandit: NonNullable<ReturnType<AmbientStore['bandit']>>) => {
+      bandits[String(replay)] = bandit;
+    },
+  };
+  return { store, decisions, responses, bandits };
+}
+
+function delivery(
+  store: ReturnType<typeof memoryStore>['store'],
+  preferences: Partial<Preferences> = {},
+  context: Partial<Context> = {}
+) {
+  const notified: string[] = [];
+  const digests: { titles: string[]; at: Date }[] = [];
+  const settings: Delivery = {
+    now: NOW,
+    moment: '2023-01-25T20:00:00Z',
+    replay: false,
+    preferences: { ...DEFAULTS, ...preferences },
+    random: seeded(11),
+    sense: async () => ({
+      ...unsensed(NOW, false),
+      place: 'home',
+      motion: 'stationary',
+      ...context,
+    }),
+    store,
+    notify: async (item) => void notified.push(item.update_id),
+    scheduleDigest: async (items, at) =>
+      void digests.push({ titles: items.map((item) => item.title), at }),
+  };
+  return { settings, notified, digests };
+}
+
+test('an urgent update always notifies, and the rules weigh the rest against the context', async () => {
+  const { store } = memoryStore();
+  const { settings, notified, digests } = delivery(store, { exploration: 0 }, { busy: true });
+
+  const decisions = await deliver(
+    [update('urgent', 0.6), update('middling', 0.2), update('minor', 0.01)],
+    settings
+  );
+
+  expect(
+    decisions.map((decision) => [decision.updateId, decision.mode, decision.propensity])
+  ).toEqual([
+    ['urgent', 'notify', 1],
+    // Busy in a meeting, the user is not receptive, so a middling update waits for the Digest.
+    ['middling', 'digest', 1],
+    ['minor', 'widget', 1],
+  ]);
+  expect(notified).toEqual(['urgent']);
+  expect(digests).toEqual([{ titles: ['NVDA: Earnings Event'], at: new Date(2023, 0, 25, 18, 0) }]);
+  expect(decisions[1].deliveredAt).toBe(new Date(2023, 0, 25, 18, 0).toISOString());
+  expect(decisions[1].context.busy).toBe(true);
+});
+
+test('with exploration, every mode keeps a chance, and the logged propensity is the one used', async () => {
+  const { store } = memoryStore();
+  const { settings } = delivery(store, { exploration: 0.3 });
+  const updates = Array.from({ length: 60 }, (_, i) => update(String(i), 0.2));
+
+  const decisions = await deliver(updates, settings);
+
+  const modes = new Set(decisions.map((decision) => decision.mode));
+  expect(modes).toEqual(new Set(['notify', 'digest', 'widget']));
+  for (const decision of decisions) {
+    expect(decision.propensity).toBe(decision.probabilities[decision.mode]);
+    expect(decision.probabilities.widget).toBeCloseTo(0.1);
+  }
+});
+
+test('an update is decided once, however often it is fetched', async () => {
+  const { store, decisions } = memoryStore();
+  const { settings, notified } = delivery(store, { policy: 'always' });
+
+  await deliver([update('a', 0.01)], settings);
+  await deliver([update('a', 0.01)], settings);
+
+  expect(decisions).toHaveLength(1);
+  expect(notified).toEqual(['a']);
+});
+
+test('opening an Event settles its updates and teaches the learned policy', async () => {
+  const memory = memoryStore();
+  const { settings } = delivery(memory.store, { exploration: 0 });
+  await deliver([update('a', 0.01), update('b', 0.01)], settings);
+  expect(waiting(inbox(memory.store, NOW)).map((decision) => decision.updateId)).toEqual([
+    'b',
+    'a',
+  ]);
+
+  respond(memory.store, 'event-a', 'opened', 'widget', new Date(NOW.getTime() + 60_000));
+
+  expect(memory.decisions.map((decision) => decision.reward)).toEqual([1, null]);
+  expect(memory.bandits.false?.observations).toBe(1);
+  expect(waiting(inbox(memory.store, NOW)).map((decision) => decision.updateId)).toEqual(['b']);
+  // Two hours on, the other one settles unopened.
+  expect(settle(memory.store, new Date(NOW.getTime() + 3 * 3_600_000))).toBe(1);
+  expect(memory.decisions[1].reward).toBe(0);
+});
+
+test('an update reads as its company and Event', () => {
+  expect(updateTitle(update('a', 0.1, 'material'))).toBe(
+    'NVDA: Material Event: Change of CEO or CFO'
+  );
+});
+
+test('two checks delivering the same update at once notify it once', async () => {
+  const { store, decisions } = memoryStore();
+  const { settings, notified } = delivery(store, { policy: 'always' });
+
+  await Promise.all([deliver([update('a', 0.6)], settings), deliver([update('a', 0.6)], settings)]);
+
+  expect(decisions).toHaveLength(1);
+  expect(notified).toEqual(['a']);
+});

@@ -26,6 +26,7 @@ const link = {
   customer_dependency: 'limited_sources',
   specificity: 'unknown',
   prominence: 'not_applicable',
+  weight: 0.75,
   evidence: [
     {
       discloser: alpha,

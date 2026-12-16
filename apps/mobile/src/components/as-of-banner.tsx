@@ -10,7 +10,7 @@ import { useSettings } from '@/settings/settings';
 /** Says that the app replays a past moment, whenever it does; tapping it opens Settings, where
  * the moment is set. */
 export function AsOfBanner() {
-  const { asOf } = useSettings();
+  const { asOf, replay } = useSettings();
   const theme = useTheme();
   if (asOf === null) return null;
   return (
@@ -28,7 +28,9 @@ export function AsOfBanner() {
           Replaying {formatMoment(asOf)}
         </ThemedText>
         <ThemedText type="caption" themeColor="notice">
-          Everything shown was known then.
+          {replay?.runningSince
+            ? 'The clock runs from there; everything shown was known at each moment.'
+            : 'Everything shown was known then.'}
         </ThemedText>
       </View>
     </Pressable>
