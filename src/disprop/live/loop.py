@@ -5,8 +5,8 @@ and when a filing joined, rebuilds `event_filings`, publishes the serving databa
 silent push if the user has updates no push has announced. Pushes go at least `PUSH_SPACING`
 apart, within Apple's advice for background notifications, and a push held back goes with the
 next cycle after it. Past filing dates are rechecked every `PAST_DAYS_EVERY` until EDGAR's daily
-index closes them. Once a night, after the last session's daily bars are final, it fetches those
-bars, rebuilds the price tables the serving database reads and publishes.
+index closes them. Once a night, after the last session's daily bars are final and before EDGAR
+opens, it fetches those bars, rebuilds the price tables the serving database reads and publishes.
 
 The steps are the backfill's own (ADR-0017), so the live system serves exactly what the research
 computes.
@@ -44,8 +44,12 @@ RECEIPTS_KEPT = timedelta(days=1)
 # How far back a push looks for updates it has not announced.
 UPDATES_LOOKBACK = timedelta(days=1)
 UPDATES_LIMIT = 200
-# In Eastern time: the last session's daily bars are final once its date has passed.
+# In Eastern time: the last session's daily bars are final once its date has passed, and EDGAR
+# accepts no filings until it opens at 06:00, so the refresh, which holds up the polls for about
+# half an hour, runs between the two; a night it missed, as while the machine was down, waits for
+# the next rather than holding up the day's filings.
 NIGHTLY_AT = time(1, 0)
+NIGHTLY_BY = time(6, 0)
 # The steps between the daily bars and the serving database's prices, in dependency order.
 NIGHTLY_STEPS = (
     "security_owners",
@@ -197,7 +201,8 @@ class LiveLoop:
 
     def nightly_due(self, now: datetime) -> bool:
         eastern = now.astimezone(edgar.EASTERN)
-        return eastern.time() >= NIGHTLY_AT and self._state.nightly_on() != eastern.date()
+        in_window = NIGHTLY_AT <= eastern.time() < NIGHTLY_BY
+        return in_window and self._state.nightly_on() != eastern.date()
 
     def nightly(self, now: datetime) -> None:
         """Fetch the last session's daily bars, rebuild the price tables and publish."""
