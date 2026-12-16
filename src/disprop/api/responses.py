@@ -50,8 +50,9 @@ NOTES = (
 ROLES = ("customer", "supplier", "competitor")
 
 
-def status(view: View, api_version: str) -> models.Status:
-    """What the published serving database holds; the same at every moment."""
+def status(view: View, api_version: str, live: models.LiveStatus | None) -> models.Status:
+    """What the published serving database holds, the same at every moment, and how the live
+    pipeline is doing."""
     published_at, commit, dirty = view.rows(
         "SELECT published_at, code_commit, code_dirty FROM run", {}
     )[0]
@@ -66,6 +67,7 @@ def status(view: View, api_version: str) -> models.Status:
         serving=models.Serving(published_at=published_at, code_commit=commit, code_dirty=dirty),
         prices_through=prices_through,
         filings_through=filings_through,
+        live=live,
         notes=list(NOTES),
     )
 

@@ -1,5 +1,5 @@
 import math
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -8,7 +8,9 @@ from fastapi.testclient import TestClient
 
 from disprop.api.app import create_app, openapi_document
 from disprop.api.cli import pairing_link
+from disprop.api.models import Device
 from disprop.api.publish import publish
+from disprop.api.state import DeviceStore, LiveState
 from tests import serving_store
 from tests.serving_store import ALPHA_EXIT_COSTS, BETA_EXIT_COSTS, SIGMA, at
 
@@ -255,6 +257,28 @@ def test_a_watched_companys_urgency_is_as_if_it_were_held_at_an_equal_weight(
     # Alpha and Beta have the same Baseline ranges, so only their weights differ: Alpha is the
     # whole portfolio, and Beta counts as one of two equal holdings.
     assert exposures[(2, "watchlist")] == pytest.approx(exposures[(1, "holding")] / 2)
+
+
+def test_a_device_registers_its_push_token(client: TestClient, tmp_path: Path) -> None:
+    device = {"push_token": "ExponentPushToken[abc]", "platform": "ios"}
+
+    response = client.put("/v1/devices", json=device)
+
+    assert response.status_code == 200, response.text
+    assert DeviceStore(tmp_path / "state.sqlite").all() == [Device.model_validate(device)]
+    for wrong in ({**device, "platform": "web"}, {**device, "push_token": ""}):
+        assert client.put("/v1/devices", json=wrong).status_code == 422
+
+
+def test_the_status_reports_the_live_loop_once_it_runs(client: TestClient, tmp_path: Path) -> None:
+    assert get(client, "/v1/status")["live"] is None
+
+    LiveState(tmp_path / "state.sqlite").record_poll(
+        datetime(2026, 12, 16, 21, 5, tzinfo=UTC), None
+    )
+
+    live = get(client, "/v1/status")["live"]
+    assert live == {"polled_at": "2026-12-16T21:05:00Z", "pushed_at": None, "error": None}
 
 
 def test_the_pairing_link_opens_the_apps_connect_screen() -> None:

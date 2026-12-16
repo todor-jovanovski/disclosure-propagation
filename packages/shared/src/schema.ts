@@ -90,6 +90,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Device
+         * @description Register this device's push token, so that the live pipeline wakes it when updates
+         *     arrive; the app registers on every launch, since the token can change.
+         */
+        put: operations["put_device"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/portfolio": {
         parameters: {
             query?: never;
@@ -265,6 +286,19 @@ export interface components {
             unnamed_dependencies: components["schemas"]["UnnamedDependency"][];
             /** Linked Events */
             linked_events: components["schemas"]["Event"][];
+        };
+        /**
+         * Device
+         * @description A device whose app receives pushes: silent ones that wake it to check for updates.
+         */
+        Device: {
+            /** Push Token */
+            push_token: string;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "ios" | "android";
         };
         /** Disclosure */
         Disclosure: {
@@ -451,6 +485,18 @@ export interface components {
             url: string;
             /** Quotes */
             quotes: string[];
+        };
+        /**
+         * LiveStatus
+         * @description The live pipeline's latest poll of EDGAR and its latest push (spec 15).
+         */
+        LiveStatus: {
+            /** Polled At */
+            polled_at: string | null;
+            /** Pushed At */
+            pushed_at: string | null;
+            /** Error */
+            error: string | null;
         };
         /**
          * Partner
@@ -714,6 +760,7 @@ export interface components {
             prices_through: string | null;
             /** Filings Through */
             filings_through: string | null;
+            live: components["schemas"]["LiveStatus"] | null;
             /** Notes */
             notes: string[];
         };
@@ -1032,6 +1079,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Holdings"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    put_device: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Device"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Device"];
                 };
             };
             /** @description Unprocessable Entity */

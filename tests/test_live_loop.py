@@ -1,0 +1,247 @@
+from collections.abc import Sequence
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+
+import httpx
+import orjson
+import polars as pl
+import pytest
+
+from disprop.api.models import Device, Holdings, Position
+from disprop.api.publish import publish
+from disprop.api.settings import ApiSettings
+from disprop.api.state import DeviceStore, HoldingsStore, LiveState
+from disprop.http import HttpClient
+from disprop.live.loop import PUSH_SPACING, RECEIPT_DELAY, LiveLoop
+from disprop.live.push import NOT_REGISTERED, ExpoPush, Ticket, silent_message
+from disprop.steps.prices import DAILY_BARS_TABLE_SCHEMA, FIRST_BAR_DATE, planned_fetches
+from tests import serving_store
+from tests.serving_store import BETA_EXIT_COSTS, at
+
+IPHONE = Device(push_token="ExponentPushToken[iphone]", platform="ios")
+PIXEL = Device(push_token="ExponentPushToken[pixel]", platform="android")
+# The day after Beta's exit costs became known.
+NOW = at(date(2022, 9, 15), 18)
+
+
+def test_a_silent_push_carries_only_when_it_was_sent() -> None:
+    sent = datetime(2026, 12, 16, 21, 5, tzinfo=UTC)
+    data = {"kind": "updates", "sentAt": "2026-12-16T21:05:00+00:00"}
+    assert silent_message(IPHONE, sent) == {
+        "to": IPHONE.push_token,
+        "contentAvailable": True,
+        "priority": "normal",
+        "data": data,
+    }
+    assert silent_message(PIXEL, sent) == {"to": PIXEL.push_token, "priority": "high", "data": data}
+
+
+def expo(handler, token: str | None = "secret") -> ExpoPush:
+    http = HttpClient(
+        user_agent="t", limits={}, transport=httpx.MockTransport(handler), sleep=lambda _: None
+    )
+    return ExpoPush(http, token)
+
+
+def test_expo_answers_a_ticket_or_an_error_for_each_device() -> None:
+    sent: list[tuple[str | None, list]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append((request.headers.get("Authorization"), orjson.loads(request.content)))
+        answers = [
+            {"status": "ok", "id": "ticket-1"},
+            {"status": "error", "message": "gone", "details": {"error": NOT_REGISTERED}},
+        ]
+        return httpx.Response(200, content=orjson.dumps({"data": answers}))
+
+    tickets = expo(handler).send([IPHONE, PIXEL], NOW)
+
+    assert tickets == [
+        Ticket(IPHONE.push_token, "ticket-1", None),
+        Ticket(PIXEL.push_token, None, NOT_REGISTERED),
+    ]
+    [(authorization, messages)] = sent
+    assert authorization == "Bearer secret"
+    assert [message["to"] for message in messages] == [IPHONE.push_token, PIXEL.push_token]
+
+
+def test_receipts_say_whether_a_push_reached_apple_or_google() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert orjson.loads(request.content) == {"ids": ["a", "b"]}
+        receipts = {
+            "a": {"status": "ok"},
+            "b": {"status": "error", "message": "x", "details": {"error": NOT_REGISTERED}},
+        }
+        return httpx.Response(200, content=orjson.dumps({"data": receipts}))
+
+    assert expo(handler, None).receipts(["a", "b"]) == {"a": None, "b": NOT_REGISTERED}
+
+
+def test_devices_register_by_their_push_token(tmp_path: Path) -> None:
+    devices = DeviceStore(tmp_path / "state.sqlite")
+    devices.register(IPHONE, NOW)
+    devices.register(PIXEL, NOW)
+    devices.register(IPHONE, NOW + timedelta(days=1))
+
+    assert devices.all() == [IPHONE, PIXEL]
+    devices.remove(PIXEL.push_token)
+    assert devices.all() == [IPHONE]
+
+
+class FakePusher:
+    def __init__(self) -> None:
+        self.sent: list[datetime] = []
+        self.refused: set[str] = set()
+        self.receipts_answer: dict[str, str | None] = {}
+
+    def send(self, devices: Sequence[Device], sent_at: datetime) -> list[Ticket]:
+        self.sent.append(sent_at)
+        return [
+            Ticket(device.push_token, None, NOT_REGISTERED)
+            if device.push_token in self.refused
+            else Ticket(device.push_token, f"{device.platform}-{len(self.sent)}", None)
+            for device in devices
+        ]
+
+    def receipts(self, ticket_ids: Sequence[str]) -> dict[str, str | None]:
+        return {key: value for key, value in self.receipts_answer.items() if key in ticket_ids}
+
+
+@pytest.fixture(scope="module")
+def published(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    root = tmp_path_factory.mktemp("live")
+    target = root / "serving" / "disprop.duckdb"
+    publish(serving_store.build(root / "tables"), target)
+    return target
+
+
+def make_loop(tmp_path: Path, published: Path, pusher: FakePusher) -> tuple[LiveLoop, Path]:
+    settings = ApiSettings(data_dir=tmp_path)
+    settings.serving_path.parent.mkdir(parents=True)
+    settings.serving_path.symlink_to(published)
+    HoldingsStore(settings.state_path).replace(
+        Holdings(holdings=[Position(cik=2, shares=50)], watchlist=[])
+    )
+    return LiveLoop(settings, pusher), settings.state_path
+
+
+def test_a_push_wakes_the_devices_once_for_updates_no_push_announced(
+    tmp_path: Path, published: Path
+) -> None:
+    pusher = FakePusher()
+    loop, state = make_loop(tmp_path, published, pusher)
+
+    assert loop.push(NOW) == 0, "no device has registered"
+
+    DeviceStore(state).register(IPHONE, NOW)
+    assert loop.push(NOW) == 1
+    assert LiveState(state).announced([BETA_EXIT_COSTS]) == {BETA_EXIT_COSTS}
+
+    # Nothing new: no push, however long after.
+    assert loop.push(NOW + PUSH_SPACING * 2) == 0
+    assert pusher.sent == [NOW]
+
+
+def test_pushes_go_at_least_the_spacing_apart(tmp_path: Path, published: Path) -> None:
+    pusher = FakePusher()
+    loop, state = make_loop(tmp_path, published, pusher)
+    DeviceStore(state).register(IPHONE, NOW)
+    LiveState(state).record_push(NOW - timedelta(minutes=5), [], [(IPHONE.push_token, "t0", None)])
+
+    assert loop.push(NOW) == 0
+    assert loop.push(NOW - timedelta(minutes=5) + PUSH_SPACING) == 1
+
+
+def test_a_device_whose_token_no_longer_reaches_its_app_is_forgotten(
+    tmp_path: Path, published: Path
+) -> None:
+    pusher = FakePusher()
+    loop, state = make_loop(tmp_path, published, pusher)
+    devices = DeviceStore(state)
+    devices.register(IPHONE, NOW)
+    devices.register(PIXEL, NOW)
+    pusher.refused.add(PIXEL.push_token)
+
+    assert loop.push(NOW) == 1
+    assert devices.all() == [IPHONE]
+
+    # A receipt can say so later, too.
+    pusher.receipts_answer = {"ios-1": NOT_REGISTERED}
+    loop.check_receipts(NOW + RECEIPT_DELAY / 2)
+    assert devices.all() == [IPHONE], "receipts are asked for only after a while"
+    loop.check_receipts(NOW + RECEIPT_DELAY * 2)
+    assert devices.all() == []
+    assert LiveState(state).awaiting_receipts(NOW + timedelta(days=2)) == []
+
+
+def test_a_push_without_a_receipt_after_a_day_is_recorded_as_lost(
+    tmp_path: Path, published: Path
+) -> None:
+    pusher = FakePusher()
+    loop, state = make_loop(tmp_path, published, pusher)
+    DeviceStore(state).register(IPHONE, NOW)
+    loop.push(NOW)
+
+    loop.check_receipts(NOW + RECEIPT_DELAY * 2)
+    assert len(LiveState(state).awaiting_receipts(NOW + timedelta(days=2))) == 1
+    loop.check_receipts(NOW + timedelta(days=2))
+    assert LiveState(state).awaiting_receipts(NOW + timedelta(days=3)) == []
+
+
+def test_the_live_status_reports_the_latest_poll_push_and_failure(tmp_path: Path) -> None:
+    state = LiveState(tmp_path / "state.sqlite")
+    assert state.status() is None
+
+    state.record_poll(NOW, None)
+    state.record_push(NOW, ["a"], [(IPHONE.push_token, "t", None)])
+    state.record_poll(NOW + timedelta(minutes=1), "HttpError: 503")
+
+    status = state.status()
+    assert status is not None
+    assert (status.polled_at, status.pushed_at, status.error) == (NOW, NOW, "HttpError: 503")
+
+
+def test_nightly_runs_once_a_day_after_the_last_sessions_bars_are_final(
+    tmp_path: Path, published: Path
+) -> None:
+    loop, _ = make_loop(tmp_path, published, FakePusher())
+    # 00:30 and 01:30 Eastern on 16 December 2026.
+    assert not loop.nightly_due(datetime(2026, 12, 16, 5, 30, tzinfo=UTC))
+    assert loop.nightly_due(datetime(2026, 12, 16, 6, 30, tzinfo=UTC))
+
+
+def test_a_nightly_fetch_asks_only_for_the_sessions_after_each_querys_latest_bar() -> None:
+    end = date(2026, 12, 15)
+    listed = date(2026, 12, 5)
+    queries = pl.DataFrame(
+        {
+            "symbol": ["AAPL", "ATVI", "ABNB", "AMD"],
+            "asof": [listed, date(2023, 10, 13), listed, listed],
+        }
+    )
+    bar = {
+        "open": 1.0,
+        "high": 1.0,
+        "low": 1.0,
+        "close": 1.0,
+        "volume": 1,
+        "trades": 1,
+        "vwap": 1.0,
+    }
+    previous = pl.DataFrame(
+        [
+            {"asof": listed, "symbol": "AAPL", "session": date(2026, 12, 11), **bar},
+            {"asof": date(2023, 10, 13), "symbol": "ATVI", "session": date(2023, 10, 12), **bar},
+            {"asof": listed, "symbol": "AMD", "session": end, **bar},
+        ],
+        schema=DAILY_BARS_TABLE_SCHEMA,
+    )
+
+    planned = planned_fetches(queries, previous, end)
+
+    # Apple from the day after its latest bar; Activision stopped trading; Airbnb was never
+    # fetched; AMD is current.
+    assert planned.sort("symbol").rows() == [
+        (listed, "AAPL", date(2026, 12, 12)),
+        (listed, "ABNB", FIRST_BAR_DATE),
+    ]

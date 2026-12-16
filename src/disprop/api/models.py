@@ -393,10 +393,28 @@ class Serving(ApiModel):
     code_dirty: bool
 
 
+class LiveStatus(ApiModel):
+    """The live pipeline's latest poll of EDGAR and its latest push (spec 15)."""
+
+    polled_at: datetime | None
+    pushed_at: datetime | None
+    # Why the latest cycle failed, if it did.
+    error: str | None
+
+
 class Status(ApiModel):
     api_version: str
     serving: Serving
     # The latest session with prices and the latest filing acceptance in the published data.
     prices_through: date | None
     filings_through: datetime | None
+    # None until the live pipeline runs.
+    live: LiveStatus | None
     notes: list[str]
+
+
+class Device(ApiModel):
+    """A device whose app receives pushes: silent ones that wake it to check for updates."""
+
+    push_token: str = Field(min_length=1, max_length=4096)
+    platform: Literal["ios", "android"]
