@@ -7,7 +7,7 @@ Tables keep their Knowledge time columns, since the API answers as of any moment
 
 The tables that the Research model's steps feed are read as empty, with their steps' schemas, until
 their run lands, so the API and the app take their final shape first and the next publish after
-the run fills them in.
+the run fills them in; so is the live pipeline's table of filings since the snapshot, until it runs.
 """
 
 import subprocess
@@ -28,6 +28,7 @@ from disprop.steps.disclosures import SIX_K_FORMS
 from disprop.steps.events import event_disclosures
 from disprop.steps.figures import GUIDANCE_SCHEMA, RELEASE_KINDS_SCHEMA, REPORTED_FIGURES_SCHEMA
 from disprop.steps.links import UNNAMED_SCHEMA
+from disprop.steps.live import LIVE_FILINGS_SCHEMA
 from disprop.steps.resolution import RESOLVED_SCHEMA
 from disprop.steps.statements import SHOCK_STATEMENTS_SCHEMA, UNMASKED_QUOTES_SCHEMA
 from disprop.tables import Tables
@@ -49,6 +50,11 @@ MODEL_TABLES: dict[str, dict[str, pl.DataType]] = {
     "reported_figures": REPORTED_FIGURES_SCHEMA,
     "guidance": GUIDANCE_SCHEMA,
 }
+# The tables read as empty until their steps run: the model steps' and the live pipeline's.
+EMPTY_UNTIL_RUN: dict[str, dict[str, pl.DataType]] = {
+    **MODEL_TABLES,
+    "live_filings": LIVE_FILINGS_SCHEMA,
+}
 
 
 @dataclass(frozen=True)
@@ -64,10 +70,10 @@ class ServingTable:
 
 
 def _read(tables: Tables, dataset: str) -> pl.DataFrame:
-    """A pipeline table, or a model step's table as empty until its run lands."""
-    if tables.partitions(dataset) or dataset not in MODEL_TABLES:
+    """A pipeline table, or one of `EMPTY_UNTIL_RUN` as empty until its step runs."""
+    if tables.partitions(dataset) or dataset not in EMPTY_UNTIL_RUN:
         return tables.read(dataset)
-    return pl.DataFrame(schema=MODEL_TABLES[dataset])
+    return pl.DataFrame(schema=EMPTY_UNTIL_RUN[dataset])
 
 
 def _event_disclosures(tables: Tables) -> pl.DataFrame:
@@ -192,9 +198,12 @@ SERVING_TABLES = (
     ServingTable("link_reports", ("annual_reports", "resolved_link_records"), build=_link_reports),
     ServingTable(
         "delisting_filings",
-        ("filings",),
+        ("filings", "live_filings"),
         f"""
-        SELECT cik, form, accepted_at FROM {{filings}}
+        SELECT cik, form, accepted_at FROM (
+            SELECT cik, accession, form, accepted_at FROM {{filings}}
+            UNION SELECT cik, accession, form, accepted_at FROM {{live_filings}}
+        )
         WHERE form IN ({", ".join(f"'{form}'" for form in DELISTING_FORMS + DEREGISTRATION_FORMS)})
         ORDER BY cik, accepted_at
         """,
@@ -329,7 +338,7 @@ def _remove(database: Path) -> None:
 def _scan(con: duckdb.DuckDBPyConnection, tables: Tables, dataset: str) -> str:
     if tables.partitions(dataset):
         return "read_parquet('{}')".format(tables.glob(dataset).replace("'", "''"))
-    if dataset not in MODEL_TABLES:
+    if dataset not in EMPTY_UNTIL_RUN:
         raise FileNotFoundError(f"dataset {dataset!r} has no partitions")
     empty = f"empty_{dataset}"
     con.register(empty, _read(tables, dataset))

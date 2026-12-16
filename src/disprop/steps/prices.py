@@ -3,12 +3,18 @@
 Each common-equity symbol in the ticker map is queried with `asof` set to its `valid_on` date, so
 Alpaca returns the whole history of the security that held the symbol then, across renames. Bars
 are partitioned by the symbol's first letter, so a failed fetch costs one letter, not the run.
+
+A partition is fetched whole once; a forced run then fetches only the sessions after each query's
+latest bar, for the queries still trading, which is how the live loop adds the last session every
+night (spec 15). Raw bars are never adjusted, so the result equals a whole fetch, except that a
+security silent for longer than `STOPPED_AFTER` is taken to have stopped trading; removing the
+partition fetches it whole again.
 """
 
 import logging
 import string
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from itertools import batched
 from zoneinfo import ZoneInfo
 
@@ -31,6 +37,8 @@ MARKET_SYMBOL = "SPY"
 SYMBOLS_PER_REQUEST = 100
 FETCH_WORKERS = 4
 EASTERN = ZoneInfo("America/New_York")
+# A query without a bar this long before the last session has stopped trading.
+STOPPED_AFTER = timedelta(days=30)
 
 DAILY_BARS_TABLE_SCHEMA: dict[str, pl.DataType] = {"asof": pl.Date(), **DAILY_BARS_SCHEMA}
 # Alpaca's asset list on the day it was fetched, with symbols written as the ticker map writes them.
@@ -67,21 +75,35 @@ def _letters(_: Context) -> list[str]:
     return list(string.ascii_uppercase)
 
 
-def _daily_bars(context: Context, partition: str) -> pl.DataFrame:
-    end = last_complete_session(context.tables.read("sessions"), datetime.now(UTC))
-    queries = bar_queries(context.tables.read("listings"), end).filter(
-        pl.col("symbol").str.starts_with(partition)
+def planned_fetches(queries: pl.DataFrame, previous: pl.DataFrame, end: date) -> pl.DataFrame:
+    """Each query's first session to fetch: the first of all for a query never fetched, else the
+    day after its latest bar, for queries still trading and not yet current."""
+    latest = previous.group_by("asof", "symbol").agg(pl.col("session").max().alias("latest"))
+    return (
+        queries.join(latest, on=["asof", "symbol"], how="left")
+        .filter(pl.col("latest").is_null() | (pl.col("latest") >= end - STOPPED_AFTER))
+        .with_columns(
+            pl.when(pl.col("latest").is_null())
+            .then(pl.lit(FIRST_BAR_DATE))
+            .otherwise(pl.col("latest") + timedelta(days=1))
+            .alias("start")
+        )
+        .filter(pl.col("start") <= end)
+        .select("asof", "symbol", "start")
     )
+
+
+def _fetch_bars(context: Context, partition: str, planned: pl.DataFrame, end: date) -> pl.DataFrame:
     tasks = [
-        (asof, list(chunk))
-        for (asof,), group in queries.group_by("asof", maintain_order=True)
+        (asof, start, list(chunk))
+        for (asof, start), group in planned.group_by("asof", "start", maintain_order=True)
         for chunk in batched(group.get_column("symbol").to_list(), SYMBOLS_PER_REQUEST)
     ]
     client = alpaca_client(context)
 
-    def fetch(task: tuple[date, list[str]]) -> pl.DataFrame:
-        asof, symbols = task
-        bars = client.daily_bars(symbols, FIRST_BAR_DATE, end, asof)
+    def fetch(task: tuple[date, date, list[str]]) -> pl.DataFrame:
+        asof, start, symbols = task
+        bars = client.daily_bars(symbols, start, end, asof)
         return bars.select(pl.lit(asof, pl.Date).alias("asof"), pl.all())
 
     frames: list[pl.DataFrame] = []
@@ -92,7 +114,27 @@ def _daily_bars(context: Context, partition: str) -> pl.DataFrame:
                 log.info("bars %s: %d of %d requests", partition, done, len(tasks))
     if not frames:
         return pl.DataFrame(schema=DAILY_BARS_TABLE_SCHEMA)
-    return pl.concat(frames).sort("symbol", "asof", "session")
+    return pl.concat(frames)
+
+
+def _daily_bars(context: Context, partition: str) -> pl.DataFrame:
+    end = last_complete_session(context.tables.read("sessions"), datetime.now(UTC))
+    queries = bar_queries(context.tables.read("listings"), end).filter(
+        pl.col("symbol").str.starts_with(partition)
+    )
+    previous = (
+        context.tables.read("daily_bars", [partition])
+        if context.tables.exists("daily_bars", partition)
+        else pl.DataFrame(schema=DAILY_BARS_TABLE_SCHEMA)
+    )
+    # Bars of queries no longer asked, such as the market ETF's as of an earlier session, go.
+    kept = previous.join(queries.select("asof", "symbol"), on=["asof", "symbol"], how="semi")
+    fetched = _fetch_bars(context, partition, planned_fetches(queries, kept, end), end)
+    return (
+        pl.concat([kept, fetched.select(kept.columns)])
+        .unique(["asof", "symbol", "session"], keep="last", maintain_order=True)
+        .sort("symbol", "asof", "session")
+    )
 
 
 def _years(_: Context) -> list[str]:
@@ -123,7 +165,8 @@ DAILY_BARS = Step(
     version="1",
     compute=_daily_bars,
     partitions=_letters,
-    # Volatile: fetched once and refreshed with --force; the inputs only order the run.
+    # Volatile: fetched whole once, then a forced run adds the sessions since; the inputs only
+    # order the run.
     inputs=("listings", "sessions"),
     volatile=True,
     checks=(

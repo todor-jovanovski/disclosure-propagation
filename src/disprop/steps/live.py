@@ -1,0 +1,299 @@
+"""Filings since the latest SEC snapshot, as EDGAR disseminates them (spec 15, ADR-0025).
+
+The filings table comes from SEC's nightly bulk file, whose builds are checked before one is kept
+(spec 3.3), so it ends at the last snapshot kept. `live_filings` carries on from that snapshot's
+date, one partition per filing date. While a date is open, the Latest Filings feed says which
+8-Ks and 6-Ks to read; once EDGAR publishes the date's daily index, it lists every filing of the
+forms in `edgar.FORMS`, and the date is closed, so its partition is final. A date with no daily
+index, a weekend or a holiday, is closed once a later date has one. Every row is what the filing's
+index page states, the record the snapshot checks rest on, so no row depends on the feed, and a
+filing is listed once for each of its filers, as in the filings table.
+
+`detected_at` is when the system first fetched the filing's index page, its own Knowledge time,
+which measures how late the live system learns of a filing; `via` says whether the feed or the
+daily index found it first.
+"""
+
+import logging
+from collections import defaultdict
+from collections.abc import Iterable, Mapping
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, date, datetime, timedelta
+from typing import Any
+
+import polars as pl
+
+from disprop import checks
+from disprop.documents import decode
+from disprop.http import HttpError
+from disprop.pipeline import Context, Step, latest_partition
+from disprop.sources import edgar, edgar_live
+from disprop.steps.sec import FILINGS_SCHEMA
+
+log = logging.getLogger(__name__)
+
+# The forms the feed is polled for during the day: the current reports that hold Events.
+LIVE_FORMS = ("8-K", "6-K")
+# A filing accepted after 17:30 carries the next business day's date, a holiday weekend away.
+DAYS_AHEAD = 4
+# A date with no daily index once a later one has one is a weekend or a holiday; EDGAR has never
+# been closed this long.
+CLOSED_DAYS = 7
+FETCH_WORKERS = 4
+
+LIVE_FILINGS_SCHEMA: dict[str, pl.DataType] = {
+    **FILINGS_SCHEMA,
+    "detected_at": pl.Datetime("us", "UTC"),
+    "via": pl.String(),
+}
+
+
+def eastern_today(now: datetime | None = None) -> date:
+    """Today's date where EDGAR keeps its filing dates."""
+    return (now or datetime.now(UTC)).astimezone(edgar.EASTERN).date()
+
+
+def live_days(context: Context, now: datetime | None = None) -> list[str]:
+    """The filing dates from the latest snapshot's through those a filing accepted now can carry."""
+    start = date.fromisoformat(latest_partition(context, "sec_submissions"))
+    end = eastern_today(now) + timedelta(days=DAYS_AHEAD)
+    return [(start + timedelta(days=n)).isoformat() for n in range((end - start).days + 1)]
+
+
+def is_closed(context: Context, day: date) -> bool:
+    """Whether a filing date's partition is final: its daily index, or a later date's, is stored."""
+    return any(
+        context.raw.latest("sec", edgar_live.daily_index_key(day + timedelta(days=n))) is not None
+        for n in range(CLOSED_DAYS + 1)
+    )
+
+
+def open_days(context: Context, now: datetime | None = None) -> list[str]:
+    """The past filing dates whose partitions can still change, or were never built."""
+    today = eastern_today(now)
+    return [
+        day
+        for day in live_days(context, now)
+        if date.fromisoformat(day) < today
+        and not (
+            context.tables.exists("live_filings", day)
+            and is_closed(context, date.fromisoformat(day))
+        )
+    ]
+
+
+def _published_days(context: Context, day: date) -> set[date]:
+    """The filing dates with a daily index in the quarter of `day` and the next one."""
+    year, number = edgar_live.quarter(day)
+    following = (year + number // 4, number % 4 + 1)
+    published: set[date] = set()
+    for listed_year, listed_quarter in ((year, number), following):
+        url = edgar_live.quarter_listing_url(listed_year, listed_quarter)
+
+        def listing(url: str = url) -> set[date]:
+            try:
+                return edgar_live.parse_quarter_listing(context.http.get(url).content)
+            except HttpError as error:
+                # A quarter that has not begun has no listing yet.
+                if error.status in (403, 404):
+                    return set()
+                raise
+
+        published |= context.shared(f"daily_index_listing:{url}", (), listing)
+    return published
+
+
+def _daily_index(context: Context, day: date) -> bytes | None:
+    """A filing date's daily index, from the raw store or EDGAR, or None if it has none yet."""
+    stored = context.raw.latest("sec", edgar_live.daily_index_key(day))
+    if stored is not None:
+        return context.raw.read_bytes(stored.sha256)
+    if day not in _published_days(context, day):
+        return None
+    return context.http.get(edgar_live.daily_index_url(day)).content
+
+
+def _keep_daily_index(context: Context, day: date, content: bytes) -> None:
+    """Store a date's daily index once its partition is built from it, which closes the date."""
+    key = edgar_live.daily_index_key(day)
+    if context.raw.latest("sec", key) is None:
+        url = edgar_live.daily_index_url(day)
+        context.raw.put_bytes(source="sec", key=key, url=url, content=content)
+
+
+def _has_no_index(context: Context, day: date) -> bool:
+    """Whether EDGAR published a later date's daily index but none for this date."""
+    return any(published > day for published in _published_days(context, day))
+
+
+def _index_page(context: Context, cik: int, accession: str) -> tuple[bytes, datetime] | None:
+    """A filing's index page and when it was first fetched, or None if EDGAR has not posted it.
+
+    Unlike `Context.fetch`, a missing page is not remembered: it can appear a moment after the
+    feed lists its filing.
+    """
+    key = f"{accession}/{accession}-index.htm"
+    stored = context.raw.latest("sec", key)
+    if stored is None:
+        url = edgar.filing_index_url(cik, accession)
+        try:
+            content = context.http.get(url).content
+        except HttpError as error:
+            if error.status == 404:
+                log.info("%s has no index page yet", accession)
+                return None
+            raise
+        stored = context.raw.put_bytes(source="sec", key=key, url=url, content=content)
+    return context.raw.read_bytes(stored.sha256), stored.fetched_at
+
+
+def _rows(context: Context, filers: Mapping[str, Iterable[int]], via: str) -> list[dict[str, Any]]:
+    """The rows of filings, one for each filer, as their index pages state them.
+
+    `filers` maps each accession to the filers that found it; a filing whose page lists filers
+    is listed for those instead, as the daily index lists it.
+    """
+    context.http  # noqa: B018 - create the shared client before the worker threads use it
+
+    def read(accession: str) -> list[dict[str, Any]]:
+        listed = sorted(set(filers[accession]))
+        fetched = _index_page(context, listed[0], accession)
+        if fetched is None:
+            return []
+        content, detected_at = fetched
+        page = edgar_live.read_index_page(decode(content))
+        header = page.header
+        if header.form is None or header.filed is None or header.accepted_at is None:
+            raise RuntimeError(f"{accession}: its index page lacks its form, date or acceptance")
+        return [
+            {
+                "cik": cik,
+                "accession": accession,
+                "form": header.form,
+                "filed": header.filed,
+                "accepted_at": header.accepted_at,
+                "report_date": header.report_date,
+                "items": list(header.items),
+                "primary_document": page.primary_document,
+                "primary_doc_description": page.primary_doc_description,
+                "size": page.size,
+                "is_xbrl": page.is_xbrl,
+                "is_inline_xbrl": page.is_inline_xbrl,
+                "detected_at": detected_at,
+                "via": via,
+            }
+            for cik in (sorted(page.filers) if via == "feed" and page.filers else listed)
+        ]
+
+    with ThreadPoolExecutor(max_workers=FETCH_WORKERS) as pool:
+        return [row for rows in pool.map(read, sorted(filers)) for row in rows]
+
+
+def _known(context: Context) -> set[str]:
+    """The accessions every stored partition holds."""
+    partitions = context.tables.partitions("live_filings")
+    if not partitions:
+        return set()
+    return set(context.tables.read("live_filings", partitions).get_column("accession"))
+
+
+def _poll(context: Context) -> dict[date, list[dict[str, Any]]]:
+    """The rows of the filings the feed lists that no stored partition holds, by filing date.
+
+    Each form's pages are read newest first until one reaches a filing already stored or one
+    dated before the first live date, so a poll usually reads one page a form.
+    """
+    first = date.fromisoformat(live_days(context)[0])
+    known = _known(context)
+    found: dict[str, list[int]] = defaultdict(list)
+    for form in LIVE_FORMS:
+        for start in range(0, edgar_live.FEED_DEPTH, edgar_live.FEED_PAGE):
+            url = edgar_live.latest_filings_url(form, start)
+            entries = edgar_live.parse_latest_filings(context.http.get(url).text)
+            for entry in entries:
+                fresh = entry.accession not in known and entry.filed >= first
+                if fresh and entry.form in edgar.FORMS:
+                    found[entry.accession].append(entry.cik)
+            reached = any(entry.accession in known or entry.filed < first for entry in entries)
+            if reached or len(entries) < edgar_live.FEED_PAGE:
+                break
+    by_day: dict[date, list[dict[str, Any]]] = defaultdict(list)
+    for row in _rows(context, found, "feed"):
+        by_day[row["filed"]].append(row)
+    return by_day
+
+
+def _previous(context: Context, partition: str) -> pl.DataFrame:
+    if not context.tables.exists("live_filings", partition):
+        return pl.DataFrame(schema=LIVE_FILINGS_SCHEMA)
+    return context.tables.read("live_filings", [partition])
+
+
+def _frame(rows: list[dict[str, Any]]) -> pl.DataFrame:
+    return (
+        pl.DataFrame(rows, schema=LIVE_FILINGS_SCHEMA)
+        .unique(["cik", "accession"], keep="first", maintain_order=True)
+        .sort("accepted_at", "cik", "accession")
+    )
+
+
+def _closed(
+    context: Context, day: date, index: pl.DataFrame, previous: pl.DataFrame
+) -> list[dict[str, Any]]:
+    """A closed date's rows: every filing its daily index lists, found first as before."""
+    listed = index.filter(pl.col("form").is_in(sorted(edgar.FORMS)), pl.col("filed") == day)
+    seen = {(row["cik"], row["accession"]): row for row in previous.iter_rows(named=True)}
+    unlisted = set(seen) - set(listed.select("cik", "accession").iter_rows())
+    if unlisted:
+        # A filing counts only if EDGAR's own index lists it, as in the filings table.
+        log.warning("%s: %d filings the feed found are not in the daily index", day, len(unlisted))
+    filers: dict[str, list[int]] = defaultdict(list)
+    for cik, accession in listed.select("cik", "accession").iter_rows():
+        if (cik, accession) not in seen:
+            filers[accession].append(cik)
+    rows = [row for key, row in seen.items() if key not in unlisted]
+    for row in _rows(context, filers, "daily_index"):
+        if row["filed"] != day:
+            raise RuntimeError(
+                f"{row['accession']}: the daily index of {day} lists it, its index page says "
+                f"it was filed on {row['filed']}"
+            )
+        rows.append(row)
+    return rows
+
+
+def _live_filings(context: Context, partition: str) -> pl.DataFrame:
+    day = date.fromisoformat(partition)
+    previous = _previous(context, partition)
+    if day < eastern_today():
+        index = _daily_index(context, day)
+        if index is not None:
+            closed = _frame(_closed(context, day, edgar_live.parse_daily_index(index), previous))
+            _keep_daily_index(context, day, index)
+            return closed
+        if _has_no_index(context, day):
+            if not previous.is_empty():
+                log.warning("%s has no daily index but %d filings", day, previous.height)
+            return pl.DataFrame(schema=LIVE_FILINGS_SCHEMA)
+    polled = context.shared("latest_filings", (), lambda: _poll(context))
+    return _frame([*previous.iter_rows(named=True), *polled.get(day, [])])
+
+
+LIVE_FILINGS = Step(
+    name="live_filings",
+    # Bump when the rule for which filings count or how they are read changes.
+    version="1",
+    compute=_live_filings,
+    partitions=live_days,
+    # Volatile: the live loop recomputes open dates; it reads its own partitions and the latest
+    # snapshot's date, and the inputs only order the run.
+    inputs=("sec_submissions",),
+    volatile=True,
+    checks=(
+        checks.schema(LIVE_FILINGS_SCHEMA),
+        checks.not_null("cik", "accession", "form", "filed", "accepted_at", "detected_at", "via"),
+        checks.unique("cik", "accession"),
+    ),
+)
+
+STEPS = (LIVE_FILINGS,)
