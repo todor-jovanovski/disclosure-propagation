@@ -13,6 +13,7 @@ open, so facts learnt later leave the partition current; `select` returns the sa
 import hashlib
 import itertools
 import re
+import uuid
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
@@ -171,14 +172,19 @@ class Tables:
         """Replace a partition atomically, so readers never see a partly written file."""
         target = self.path(dataset, partition)
         target.parent.mkdir(parents=True, exist_ok=True)
-        temporary = target.with_suffix(".parquet.tmp")
+        # Its own temporary file, so that a concurrent writer of the partition cannot mix into it.
+        temporary = target.with_name(f"{target.name}.{uuid.uuid4().hex}.tmp")
         metadata = {
             FINGERPRINT_KEY: fingerprint,
             CONTENT_KEY: content_hash(frame),
             WRITTEN_AT_KEY: datetime.now(UTC).isoformat(),
         }
-        frame.write_parquet(temporary, metadata=metadata)
-        temporary.replace(target)
+        try:
+            frame.write_parquet(temporary, metadata=metadata)
+            temporary.replace(target)
+        except BaseException:
+            temporary.unlink(missing_ok=True)
+            raise
         self._metadata_cache.pop(target, None)
 
     def fingerprint(self, dataset: str, partition: str) -> str | None:

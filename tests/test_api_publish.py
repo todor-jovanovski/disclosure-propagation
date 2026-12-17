@@ -1,3 +1,4 @@
+import fcntl
 import threading
 from datetime import datetime
 from pathlib import Path
@@ -145,3 +146,20 @@ def test_a_republished_database_replaces_the_one_open_once_its_views_are_done(
     reading.close()
     waiting.join(timeout=5)
     assert later and later[0] > first
+
+
+def test_a_publish_waits_for_one_already_publishing_the_target(
+    tables: Tables, tmp_path: Path
+) -> None:
+    target = tmp_path / "disprop.duckdb"
+    publishing = threading.Thread(target=lambda: publish(tables, target, SERVING_TABLES[:1]))
+
+    with target.with_name("disprop.duckdb.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        publishing.start()
+        publishing.join(timeout=1)
+        assert publishing.is_alive()
+        assert not target.exists()
+
+    publishing.join(timeout=30)
+    assert target.exists()

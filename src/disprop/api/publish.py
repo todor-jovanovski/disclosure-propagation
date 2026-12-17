@@ -10,9 +10,11 @@ their run lands, so the API and the app take their final shape first and the nex
 the run fills them in; so is the live pipeline's table of filings since the snapshot, until it runs.
 """
 
+import fcntl
 import subprocess
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -299,21 +301,33 @@ def publish(
     digests = {dataset: tables.digest(dataset) for dataset in inputs}
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary = target.with_name(f"{target.name}.tmp")
-    _remove(temporary)
-    try:
-        with duckdb.connect(str(temporary)) as con:
-            con.execute("SET TimeZone = 'UTC'")
-            rows = {table.name: _create(con, tables, table) for table in serving_tables}
-            changed = [dataset for dataset in inputs if tables.digest(dataset) != digests[dataset]]
-            if changed:
-                raise InputChangedError(f"changed while publishing: {', '.join(changed)}")
-            _write_manifest(con, tables, digests)
-            con.execute("CHECKPOINT")
-    except BaseException:
+    with _publishing(target):
+        # Left behind by a publish that was killed.
         _remove(temporary)
-        raise
-    temporary.replace(target)
+        try:
+            with duckdb.connect(str(temporary)) as con:
+                con.execute("SET TimeZone = 'UTC'")
+                rows = {table.name: _create(con, tables, table) for table in serving_tables}
+                changed = [name for name in inputs if tables.digest(name) != digests[name]]
+                if changed:
+                    raise InputChangedError(f"changed while publishing: {', '.join(changed)}")
+                _write_manifest(con, tables, digests)
+                con.execute("CHECKPOINT")
+        except BaseException:
+            _remove(temporary)
+            raise
+        temporary.replace(target)
     return Published(target, rows, time.monotonic() - started)
+
+
+@contextmanager
+def _publishing(target: Path) -> Iterator[None]:
+    """One publish of a target at a time, as by the live loop and `disprop api publish`: a second
+    would remove the first's file while it is built, and the first would then publish the
+    second's, half built."""
+    with target.with_name(f"{target.name}.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
 
 
 def _create(con: duckdb.DuckDBPyConnection, tables: Tables, table: ServingTable) -> int:
