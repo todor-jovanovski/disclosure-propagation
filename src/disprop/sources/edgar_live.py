@@ -7,6 +7,7 @@ it the evening that date ends, about 22:00 Eastern; until then it answers 403. N
 filing's record: its index page is (spec 3.3), so both only say which index pages to read.
 """
 
+import logging
 import re
 from dataclasses import dataclass
 from datetime import date
@@ -17,6 +18,8 @@ import orjson
 import polars as pl
 
 from disprop.sources.edgar import Header, filing_header, parse_filing_filers, parse_filing_index
+
+log = logging.getLogger(__name__)
 
 LATEST_FILINGS_URL = (
     "https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type={form}"
@@ -57,14 +60,20 @@ def latest_filings_url(form: str, start: int) -> str:
 
 
 def parse_latest_filings(atom: str) -> list[FeedEntry]:
-    """The entries of a Latest Filings page, newest first."""
+    """The entries of a Latest Filings page, newest first.
+
+    An entry that lacks a field is skipped, since the daily index lists its filing anyway, unless
+    none of the page's entries can be read, as when the feed's format changed.
+    """
+    bodies = _ENTRY.findall(atom)
     entries = []
-    for body in _ENTRY.findall(atom):
+    for body in bodies:
         title, term = _TITLE.search(body), _TERM.search(body)
         accession, filed = _ACCESSION.search(body), _FILED.search(body)
         filer = _FILER.search(unescape(title.group(1)).strip()) if title else None
         if not (term and accession and filed and filer):
-            raise ValueError(f"a Latest Filings entry lacks a field: {body[:200]!r}")
+            log.warning("a Latest Filings entry lacks a field: %r", body[:200])
+            continue
         entries.append(
             FeedEntry(
                 cik=int(filer.group(1)),
@@ -74,6 +83,8 @@ def parse_latest_filings(atom: str) -> list[FeedEntry]:
                 role=filer.group(2).strip(),
             )
         )
+    if bodies and not entries:
+        raise ValueError(f"no Latest Filings entry could be read: {bodies[0][:200]!r}")
     return entries
 
 

@@ -22,6 +22,7 @@ from tests.test_edgar import index_page
 TODAY = date(2026, 12, 16)
 SNAPSHOT = date(2026, 12, 11)
 NVIDIA, CONED, CONED_NY, TSMC = 1045810, 1047862, 23632, 1046179
+ACCESSION = "0000000002-26-000001"
 
 
 def entry(form: str, cik: int, accession: str, filed: date, name: str = "C &amp; F") -> str:
@@ -154,8 +155,13 @@ def test_the_feed_lists_each_filers_entry_with_its_filing_date_and_form() -> Non
         edgar_live.FeedEntry(CONED, "0001047862-26-000040", "8-K", TODAY, "Filer"),
         edgar_live.FeedEntry(TSMC, "0001046179-26-000077", "6-K", date(2026, 12, 17), "Filer"),
     ]
-    with pytest.raises(ValueError, match="lacks a field"):
-        edgar_live.parse_latest_filings(atom([entry("8-K", 1, "x", TODAY)]))
+    # An odd entry is skipped, the daily index lists its filing anyway; a page of them is not.
+    odd = entry("8-K", 1, "x", TODAY)
+    assert edgar_live.parse_latest_filings(atom([odd, entry("8-K", 2, ACCESSION, TODAY)])) == [
+        edgar_live.FeedEntry(2, ACCESSION, "8-K", TODAY, "Filer")
+    ]
+    with pytest.raises(ValueError, match="no Latest Filings entry"):
+        edgar_live.parse_latest_filings(atom([odd]))
 
 
 def test_the_daily_index_lists_each_filing_once_for_each_filer() -> None:
