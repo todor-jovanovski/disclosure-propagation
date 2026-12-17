@@ -202,11 +202,19 @@ class Tables:
         lines = [f"{partition}:{self.content(dataset, partition)}" for partition in selected]
         return hashlib.sha256("\n".join(lines).encode()).hexdigest()
 
-    def read(self, dataset: str, partitions: Iterable[str] | None = None) -> pl.DataFrame:
+    def read(
+        self,
+        dataset: str,
+        partitions: Iterable[str] | None = None,
+        columns: Sequence[str] | None = None,
+    ) -> pl.DataFrame:
         selected = self.partitions(dataset) if partitions is None else list(partitions)
         if not selected:
             raise FileNotFoundError(f"dataset {dataset!r} has no partitions")
-        return pl.read_parquet([self.path(dataset, partition) for partition in selected])
+        paths = [self.path(dataset, partition) for partition in selected]
+        if columns is None:
+            return pl.read_parquet(paths)
+        return pl.read_parquet(paths, columns=list(columns)).select(columns)
 
     def select(self, dataset: str, rows: Rows) -> pl.DataFrame:
         """The rows a selection names, with ends after its moment read as null."""
@@ -267,8 +275,9 @@ class Tables:
         index = self._indexes.get(shape)
         if index is not None and index.content == content:
             return index
-        frame = self.read(dataset, rows.partitions)
-        frame = frame.select(rows.output(frame.columns))
+        frame = self.read(
+            dataset, rows.partitions, None if rows.columns is None else rows.output(())
+        )
         order = [*by, *([rows.known] if rows.known else [])]
         if order:
             frame = frame.sort(order, nulls_last=False, maintain_order=True)
