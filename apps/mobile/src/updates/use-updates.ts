@@ -30,7 +30,7 @@ export function useUpdates() {
   const running = replay?.runningSince != null;
 
   useEffect(() => {
-    recordUse(new Date());
+    if (openedByUser()) recordUse(new Date());
     // Sampling follows the preference, also when the permission was taken back outside the app.
     const sampling = readPreferences().sensors.location
       ? startLearningPlaces()
@@ -46,10 +46,12 @@ export function useUpdates() {
           if (decisions.length) void queries.invalidateQueries();
         })
         .catch(() => undefined);
-    void allowNotifications().then((allowed) => {
-      if (allowed) void checkInBackground();
-      check('foreground');
-    });
+    if (openedByUser()) {
+      void allowNotifications().then((allowed) => {
+        if (allowed) void checkInBackground();
+        check('foreground');
+      });
+    }
     // Background pushes reach the app whether or not it may show notifications.
     void registerForPushes();
     const subscription = AppState.addEventListener('change', (state) => {
@@ -78,4 +80,12 @@ export function useUpdates() {
     }
     Notifications.clearLastNotificationResponse();
   }, [response]);
+}
+
+/** Whether the user opened the app, rather than iOS launching it in the background for a push or
+ * a background check, whose task checks for updates itself; the app's use is a sensed context, so
+ * a launch in the background must not count as one. AppState reads 'unknown' while a launch is
+ * still inactive, so only 'background' means the user did not open it. */
+function openedByUser(): boolean {
+  return AppState.currentState !== 'background';
 }
