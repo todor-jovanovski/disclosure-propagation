@@ -522,6 +522,8 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
 - 2026-12-17: Decision, from the review of the live system: when iOS launches the app in the background for a push or a background check, the launch counts neither as app use, a sensed context, nor as the user opening the app, since React Native mounts the app's screens then too and would have logged the launch's own check as `foreground`, undercounting pushes as triggers.
   React Native has reported the app as active during such launches in some versions, so the check relies on its state reading `background` and otherwise behaves as before; only a device shows which.
   A push that Expo refused for every device leaves its updates for the next push, and the API's status says why the latest push reached no device, from Expo's answer or its receipts, where credential errors first show.
+- 2026-12-17: A cross-check of the live filings against an independent EDGAR listing, the Current Events pages (`cgi-bin/current?q1=<day>&q2=6&q3=<form>`): for 15 and 16 December, both closed by their daily index, every 8-K and 6-K listed there (472 and 227 filings, amendments included) is in `live_filings` except one 8-K12B, a form outside the project's, and the feed found all 330 of 16 December's before the daily index did.
+  The listing's most recent date is the previous filing date early in the morning, so it is not an intraday source, and no index page was missing when the feed listed its filing in about 18 hours of polling.
 
 ## 10. Discussion, limitations and future work
 
