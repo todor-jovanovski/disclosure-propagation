@@ -12,7 +12,7 @@ A push carries no content, only when it was sent: it wakes the app, which checks
 On iOS it is a background notification at Apple's low priority, on Android a high-priority data message.
 Pushes go at least 20 minutes apart, within Apple's advice of two or three background notifications an hour; updates that arrive in between go with the next push, and so do those of a push Expo refused for every device.
 The app registers its Expo push token with the API on every launch, receipts are checked a quarter of an hour after sending, and a token that no longer reaches its app is forgotten.
-Once a night, between 01:00 Eastern, when the last session's daily bars are final, and 06:00, when EDGAR opens, the loop fetches those bars, rebuilds the price tables the serving database reads and publishes; the refresh holds up the polls for about half an hour, so a night it missed, as while the machine was down, waits for the next.
+Once a night, between 01:00 Eastern, when the last session's daily bars are final, and 06:00, when EDGAR opens, starting by 05:00, the loop fetches those bars, rebuilds the price tables the serving database reads and publishes; the refresh holds up the polls for about half an hour, so a night it missed, as while the machine was down, waits for the next.
 
 ## Considered Options
 

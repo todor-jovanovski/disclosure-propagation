@@ -46,10 +46,11 @@ UPDATES_LOOKBACK = timedelta(days=1)
 UPDATES_LIMIT = 200
 # In Eastern time: the last session's daily bars are final once its date has passed, and EDGAR
 # accepts no filings until it opens at 06:00, so the refresh, which holds up the polls for about
-# half an hour, runs between the two; a night it missed, as while the machine was down, waits for
-# the next rather than holding up the day's filings.
+# half an hour, runs between the two: it starts by `NIGHTLY_BY`, an hour before EDGAR opens, and a
+# night it missed, as while the machine was down, waits for the next rather than holding up the
+# day's filings.
 NIGHTLY_AT = time(1, 0)
-NIGHTLY_BY = time(6, 0)
+NIGHTLY_BY = time(5, 0)
 # The steps between the daily bars and the serving database's prices, in dependency order.
 NIGHTLY_STEPS = (
     "security_owners",

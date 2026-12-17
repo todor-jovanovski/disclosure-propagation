@@ -245,10 +245,11 @@ def test_nightly_runs_once_a_night_after_the_last_sessions_bars_are_final(
     tmp_path: Path, published: Path
 ) -> None:
     loop, state = make_loop(tmp_path, published, FakePusher())
-    # 00:30, 01:30 and 06:30 Eastern on 16 December 2026: a night missed waits for the next.
+    # 00:30, 01:30 and 05:30 Eastern on 16 December 2026: a refresh starting after 05:00 could
+    # still run when EDGAR opens at 06:00, so a night missed waits for the next.
     assert not loop.nightly_due(datetime(2026, 12, 16, 5, 30, tzinfo=UTC))
     assert loop.nightly_due(datetime(2026, 12, 16, 6, 30, tzinfo=UTC))
-    assert not loop.nightly_due(datetime(2026, 12, 16, 11, 30, tzinfo=UTC))
+    assert not loop.nightly_due(datetime(2026, 12, 16, 10, 30, tzinfo=UTC))
 
     # Done for the day, also for a loop started again on the same state.
     LiveState(state).record_nightly(date(2026, 12, 16))
