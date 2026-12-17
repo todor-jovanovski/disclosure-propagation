@@ -107,6 +107,8 @@ class LiveLoop:
             try:
                 if self.nightly_due(now):
                     self.nightly(now)
+                    # The refresh takes about half an hour.
+                    now = datetime.now(UTC)
                 report = self.cycle(now)
                 if report.computed or report.pushed:
                     log.info(

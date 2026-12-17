@@ -12,7 +12,8 @@ from disprop.api.publish import publish
 from disprop.api.settings import ApiSettings
 from disprop.api.state import DeviceStore, HoldingsStore, LiveState
 from disprop.http import HttpClient
-from disprop.live.loop import PUSH_SPACING, RECEIPT_DELAY, LiveLoop
+from disprop.live import loop as live_loop
+from disprop.live.loop import PUSH_SPACING, RECEIPT_DELAY, CycleReport, LiveLoop
 from disprop.live.push import NOT_REGISTERED, ExpoPush, Ticket, silent_message
 from disprop.steps.prices import DAILY_BARS_TABLE_SCHEMA, FIRST_BAR_DATE, planned_fetches
 from tests import serving_store
@@ -254,6 +255,29 @@ def test_nightly_runs_once_a_night_after_the_last_sessions_bars_are_final(
     restarted = LiveLoop(ApiSettings(data_dir=tmp_path), FakePusher())
     assert not restarted.nightly_due(datetime(2026, 12, 16, 7, tzinfo=UTC))
     assert restarted.nightly_due(datetime(2026, 12, 17, 6, 30, tzinfo=UTC))
+
+
+def test_the_cycle_after_a_nightly_refresh_reads_the_clock_again(
+    tmp_path: Path, published: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    loop, _ = make_loop(tmp_path, published, FakePusher())
+    refreshed = NOW + timedelta(minutes=31)
+    moments = iter([NOW, refreshed])
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz: object = None) -> datetime:
+            return next(moments)
+
+    cycled: list[datetime] = []
+    monkeypatch.setattr(live_loop, "datetime", Clock)
+    monkeypatch.setattr(loop, "nightly_due", lambda now: True)
+    monkeypatch.setattr(loop, "nightly", lambda now: None)
+    monkeypatch.setattr(loop, "cycle", lambda now: cycled.append(now) or CycleReport(0, False, 0))
+
+    loop.run(cycles=1)
+
+    assert cycled == [refreshed]
 
 
 def test_a_nightly_fetch_asks_only_for_the_sessions_after_each_querys_latest_bar() -> None:
