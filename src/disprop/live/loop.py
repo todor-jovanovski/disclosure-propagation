@@ -166,6 +166,8 @@ class LiveLoop:
             computed = len(runner.run("live_filings", due, force=True).computed)
         except RunFailedError as error:
             failure, computed = error, len(due) - len(error.errors)
+            if any(date.fromisoformat(day) < today for day in error.errors):
+                self._past_checked = None
         published = False
         digest = tables.digest("live_filings")
         if digest != self._published or not self._settings.serving_path.exists():

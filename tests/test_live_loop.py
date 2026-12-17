@@ -1,6 +1,7 @@
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import orjson
@@ -22,6 +23,7 @@ from disprop.live.loop import (
     only_loop,
 )
 from disprop.live.push import NOT_REGISTERED, ExpoPush, Ticket, silent_message
+from disprop.pipeline import RunFailedError, RunReport
 from disprop.steps.prices import DAILY_BARS_TABLE_SCHEMA, FIRST_BAR_DATE, planned_fetches
 from tests import serving_store
 from tests.serving_store import BETA_EXIT_COSTS, at
@@ -263,6 +265,72 @@ def test_nightly_runs_once_a_night_after_the_last_sessions_bars_are_final(
     restarted = LiveLoop(ApiSettings(data_dir=tmp_path), FakePusher())
     assert not restarted.nightly_due(datetime(2026, 12, 16, 7, tzinfo=UTC))
     assert restarted.nightly_due(datetime(2026, 12, 17, 6, 30, tzinfo=UTC))
+
+
+class FakeRunner:
+    """Runs no step: the live filings' digest is what the test sets, and the dates named fail."""
+
+    def __init__(self, digest: dict[str, str], failing: set[str]) -> None:
+        self.context = SimpleNamespace(tables=SimpleNamespace(digest=lambda _: digest["now"]))
+        self.failing = failing
+        self.ran: list[tuple[str, list[str]]] = []
+
+    def run(
+        self, name: str, partitions: Sequence[str] | None = None, *, force: bool = False
+    ) -> RunReport:
+        self.ran.append((name, list(partitions or [])))
+        failed = {day: RuntimeError("EDGAR answered 503") for day in partitions or ()}
+        failed = {day: error for day, error in failed.items() if day in self.failing}
+        if failed:
+            raise RunFailedError(name, failed)
+        return RunReport(name, list(partitions or []), [])
+
+
+def test_a_cycle_publishes_when_a_filing_joined_and_reports_the_dates_that_failed(
+    tmp_path: Path, published: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pusher = FakePusher()
+    loop, state = make_loop(tmp_path, published, pusher)
+    DeviceStore(state).register(IPHONE, NOW)
+    digest, failing = {"now": "a"}, set[str]()
+    runners: list[FakeRunner] = []
+    publishes: list[Path] = []
+
+    def runner() -> FakeRunner:
+        runners.append(FakeRunner(digest, failing))
+        return runners[-1]
+
+    yesterday, today, tomorrow = "2022-09-14", "2022-09-15", "2022-09-16"
+    monkeypatch.setattr(loop, "runner", runner)
+    monkeypatch.setattr(live_loop, "live_days", lambda *_: [yesterday, today, tomorrow])
+    monkeypatch.setattr(live_loop, "open_days", lambda *_: [yesterday])
+    monkeypatch.setattr(live_loop, "publish", lambda _, target: publishes.append(target))
+
+    # The first cycle reads the open past dates too; one that fails holds up neither the others'
+    # publish nor the push, and is reported after them.
+    failing.add(yesterday)
+    with pytest.raises(RunFailedError, match=yesterday):
+        loop.cycle(NOW)
+    every = [yesterday, today, tomorrow]
+    assert runners[-1].ran == [("live_filings", every), ("event_filings", [])]
+    assert len(publishes) == 1
+    assert pusher.sent == [NOW]
+
+    # The next cycle reads it again; nothing joined, so nothing is published.
+    failing.clear()
+    minute = timedelta(minutes=1)
+    assert loop.cycle(NOW + minute) == CycleReport(computed=3, published=False, pushed=0)
+
+    # Then the past dates wait for their next check.
+    assert loop.cycle(NOW + 2 * minute) == CycleReport(computed=2, published=False, pushed=0)
+    assert runners[-1].ran == [("live_filings", [today, tomorrow])]
+
+    digest["now"] = "b"
+    assert loop.cycle(NOW + 3 * minute) == CycleReport(computed=2, published=True, pushed=0)
+    assert len(publishes) == 2
+    status = LiveState(state).status()
+    assert status is not None
+    assert status.polled_at == NOW + 3 * minute
 
 
 def test_the_cycle_after_a_nightly_refresh_reads_the_clock_again(
