@@ -92,12 +92,13 @@ class FakePusher:
     def __init__(self) -> None:
         self.sent: list[datetime] = []
         self.refused: set[str] = set()
+        self.refusal = NOT_REGISTERED
         self.receipts_answer: dict[str, str | None] = {}
 
     def send(self, devices: Sequence[Device], sent_at: datetime) -> list[Ticket]:
         self.sent.append(sent_at)
         return [
-            Ticket(device.push_token, None, NOT_REGISTERED)
+            Ticket(device.push_token, None, self.refusal)
             if device.push_token in self.refused
             else Ticket(device.push_token, f"{device.platform}-{len(self.sent)}", None)
             for device in devices
@@ -174,6 +175,39 @@ def test_a_device_whose_token_no_longer_reaches_its_app_is_forgotten(
     assert LiveState(state).awaiting_receipts(NOW + timedelta(days=2)) == []
 
 
+def test_updates_whose_push_reached_no_device_go_with_the_next_push(
+    tmp_path: Path, published: Path
+) -> None:
+    pusher = FakePusher()
+    pusher.refusal = "InvalidCredentials"
+    loop, state = make_loop(tmp_path, published, pusher)
+    live = LiveState(state)
+    live.record_poll(NOW, None)
+    DeviceStore(state).register(IPHONE, NOW)
+    pusher.refused.add(IPHONE.push_token)
+
+    assert loop.push(NOW) == 0
+    assert live.announced([BETA_EXIT_COSTS]) == set()
+    status = live.status()
+    assert status is not None
+    assert (status.pushed_at, status.push_error) == (NOW, "InvalidCredentials")
+
+    pusher.refused.clear()
+    assert loop.push(NOW + PUSH_SPACING / 2) == 0, "a refused push counts for the spacing"
+    assert loop.push(NOW + PUSH_SPACING) == 1
+    assert live.announced([BETA_EXIT_COSTS]) == {BETA_EXIT_COSTS}
+    status = live.status()
+    assert status is not None
+    assert status.push_error is None
+
+    # A receipt can say that the push reached no device.
+    pusher.receipts_answer = {"ios-2": "InvalidCredentials"}
+    loop.check_receipts(NOW + PUSH_SPACING + RECEIPT_DELAY * 2)
+    status = live.status()
+    assert status is not None
+    assert status.push_error == "InvalidCredentials"
+
+
 def test_a_push_without_a_receipt_after_a_day_is_recorded_as_lost(
     tmp_path: Path, published: Path
 ) -> None:
@@ -198,7 +232,12 @@ def test_the_live_status_reports_the_latest_poll_push_and_failure(tmp_path: Path
 
     status = state.status()
     assert status is not None
-    assert (status.polled_at, status.pushed_at, status.error) == (NOW, NOW, "HttpError: 503")
+    assert (status.polled_at, status.pushed_at, status.error, status.push_error) == (
+        NOW,
+        NOW,
+        "HttpError: 503",
+        None,
+    )
 
 
 def test_nightly_runs_once_a_night_after_the_last_sessions_bars_are_final(

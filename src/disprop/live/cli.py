@@ -81,6 +81,8 @@ def status() -> None:
     else:
         typer.echo(f"polled at  {live.polled_at}")
         typer.echo(f"pushed at  {live.pushed_at}")
+        if live.push_error:
+            typer.echo(f"no device reached: {live.push_error}")
         if live.error:
             typer.echo(f"failing:   {live.error}")
     devices = DeviceStore(settings.state_path).all()

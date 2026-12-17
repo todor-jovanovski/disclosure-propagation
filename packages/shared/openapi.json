@@ -1578,13 +1578,25 @@
               }
             ],
             "title": "Error"
+          },
+          "push_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Push Error"
           }
         },
         "type": "object",
         "required": [
           "polled_at",
           "pushed_at",
-          "error"
+          "error",
+          "push_error"
         ],
         "title": "LiveStatus",
         "description": "The live pipeline's latest poll of EDGAR and its latest push (spec 15)."

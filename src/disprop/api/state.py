@@ -222,12 +222,17 @@ class LiveState:
         """The latest poll and push, or None if the live loop has never run."""
         with _connect(self._path) as connection:
             values = dict(connection.execute("SELECT name, value FROM live").fetchall())
-            (pushed_at,) = connection.execute("SELECT max(sent_at) FROM pushes").fetchone()
+            latest = connection.execute(
+                "SELECT sent_at, status, error FROM pushes"
+                " WHERE sent_at = (SELECT max(sent_at) FROM pushes) ORDER BY push_id"
+            ).fetchall()
         if not values.keys() - {"nightly_on"}:
             return None
         polled_at = values.get("polled_at")
+        reached = any(status != "error" for _, status, _ in latest)
         return LiveStatus(
             polled_at=datetime.fromisoformat(polled_at) if polled_at else None,
-            pushed_at=datetime.fromisoformat(pushed_at) if pushed_at else None,
+            pushed_at=datetime.fromisoformat(latest[0][0]) if latest else None,
             error=values.get("error"),
+            push_error=latest[0][2] if latest and not reached else None,
         )

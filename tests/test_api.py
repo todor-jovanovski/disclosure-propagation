@@ -278,7 +278,12 @@ def test_the_status_reports_the_live_loop_once_it_runs(client: TestClient, tmp_p
     )
 
     live = get(client, "/v1/status")["live"]
-    assert live == {"polled_at": "2026-12-16T21:05:00Z", "pushed_at": None, "error": None}
+    assert live == {
+        "polled_at": "2026-12-16T21:05:00Z",
+        "pushed_at": None,
+        "error": None,
+        "push_error": None,
+    }
 
 
 def test_the_pairing_link_opens_the_apps_connect_screen() -> None:

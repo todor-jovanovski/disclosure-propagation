@@ -1,4 +1,4 @@
-import { formatDate, formatMoment } from '@disprop/shared';
+import { formatDate, formatMoment, type components } from '@disprop/shared';
 import { useState } from 'react';
 
 import { DeliverySettings } from '@/ambient/delivery-settings';
@@ -13,6 +13,8 @@ import { momentText, parseMoment } from '@/settings/moment';
 import { useSettings } from '@/settings/settings';
 import { readPushSetup, type PushSetup } from '@/updates/push';
 import { runUpdateCheck } from '@/updates/run';
+
+type LiveStatus = components['schemas']['LiveStatus'];
 
 // What the latest registration for the live pipeline's pushes means for when updates arrive.
 const PUSH_NOTES: Record<PushSetup, string> = {
@@ -118,9 +120,7 @@ export default function SettingsScreen() {
               <Row label="Published" value={formatMoment(data.serving.published_at)} />
               <Row
                 label="Live updates"
-                detail={
-                  data.live?.error ?? (data.live?.polled_at ? 'EDGAR last checked' : undefined)
-                }
+                detail={liveDetail(data.live)}
                 value={data.live?.polled_at ? formatMoment(data.live.polled_at) : 'Not running'}
               />
               <Row
@@ -139,4 +139,12 @@ export default function SettingsScreen() {
       </QueryState>
     </Screen>
   );
+}
+
+/** What the live pipeline's status row says under its latest poll: why it fails, if it does. */
+function liveDetail(live: LiveStatus | null | undefined): string | undefined {
+  if (!live) return undefined;
+  if (live.error) return live.error;
+  if (live.push_error) return `The latest push reached no device: ${live.push_error}`;
+  return live.polled_at ? 'EDGAR last checked' : undefined;
 }

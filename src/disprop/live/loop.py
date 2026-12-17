@@ -175,12 +175,20 @@ class LiveLoop:
         if not new:
             return 0
         tickets = self._pusher.send(devices, now)
-        self._state.record_push(now, new, [(t.push_token, t.ticket_id, t.error) for t in tickets])
+        accepted = sum(ticket.ticket_id is not None for ticket in tickets)
+        # Updates whose push Expo refused for every device go with the next push.
+        announced_now = new if accepted else []
+        records = [(t.push_token, t.ticket_id, t.error) for t in tickets]
+        self._state.record_push(now, announced_now, records)
         for ticket in tickets:
             if ticket.error == NOT_REGISTERED:
                 self._devices.remove(ticket.push_token)
-        log.info("woke %d devices for %d updates", len(tickets), len(new))
-        return sum(ticket.ticket_id is not None for ticket in tickets)
+        if accepted:
+            log.info("woke %d devices for %d updates", accepted, len(new))
+        else:
+            errors = sorted({str(ticket.error) for ticket in tickets})
+            log.warning("Expo refused every push: %s", "; ".join(errors))
+        return accepted
 
     def check_receipts(self, now: datetime) -> None:
         """Record what became of the pushes sent a while ago, and forget devices gone."""

@@ -400,6 +400,8 @@ class LiveStatus(ApiModel):
     pushed_at: datetime | None
     # Why the latest cycle failed, if it did.
     error: str | None
+    # Why the latest push reached no device, as Expo answered or its receipts said, if it did.
+    push_error: str | None
 
 
 class Status(ApiModel):

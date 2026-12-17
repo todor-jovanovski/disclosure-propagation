@@ -497,6 +497,8 @@ export interface components {
             pushed_at: string | null;
             /** Error */
             error: string | null;
+            /** Push Error */
+            push_error: string | null;
         };
         /**
          * Partner
