@@ -30,7 +30,7 @@ latest window, and is an Earnings Event if any of its disclosures is one.
 import polars as pl
 
 from disprop import checks
-from disprop.pipeline import Context, Step
+from disprop.pipeline import Context, Read, Step
 from disprop.steps.disclosures import EARNINGS_ITEM, SIX_K_FORMS
 
 # The items that come with a results release: the results, Regulation FD material and exhibits.
@@ -328,7 +328,22 @@ def _read_some(
     return context.tables.read(dataset, partitions).select(schema.keys())
 
 
-def _events(context: Context, corpus: str) -> pl.DataFrame:
+# What `corpus_event_disclosures` reads, which a step that calls it declares.
+EVENT_DISCLOSURE_INPUTS = (
+    "disclosures",
+    "event_filings",
+    "disclosure_screens",
+    "disclosure_classes",
+    "sessions",
+)
+
+
+def event_disclosure_reads(_: Context, corpus: str) -> dict[str, Read]:
+    return {"disclosures": [corpus]}
+
+
+def corpus_event_disclosures(context: Context, corpus: str) -> pl.DataFrame:
+    """The corpus's disclosures that are Events on their own, each timed as it states."""
     disclosures = context.tables.read("disclosures", [corpus])
     event_filings = context.tables.read("event_filings").filter(
         pl.col("accession").is_in(disclosures.get_column("accession").to_list())
@@ -371,8 +386,11 @@ def _events(context: Context, corpus: str) -> pl.DataFrame:
         classified,
         {"accession": pl.String(), "is_event": pl.Boolean()},
     )
-    sessions = context.tables.read("sessions")
-    return merge_events(event_disclosures(event_filings, screens, classes, sessions), sessions)
+    return event_disclosures(event_filings, screens, classes, context.tables.read("sessions"))
+
+
+def _events(context: Context, corpus: str) -> pl.DataFrame:
+    return merge_events(corpus_event_disclosures(context, corpus), context.tables.read("sessions"))
 
 
 EVENT_FILINGS = Step(
@@ -394,8 +412,8 @@ EVENTS = Step(
     version="2",
     compute=_events,
     partitions=lambda context: [context.settings.corpus],
-    inputs=("disclosures", "event_filings", "disclosure_screens", "disclosure_classes", "sessions"),
-    reads=lambda _, corpus: {"disclosures": [corpus]},
+    inputs=EVENT_DISCLOSURE_INPUTS,
+    reads=event_disclosure_reads,
     checks=(
         checks.schema(EVENTS_SCHEMA),
         checks.not_null("event_id", "cik", "event_date", "day0", "window_end", "accessions"),
