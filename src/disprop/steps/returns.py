@@ -44,15 +44,22 @@ DAILY_RETURNS_SCHEMA: dict[str, pl.DataType] = {
 def assign_actions(
     actions: pl.DataFrame, intervals: pl.DataFrame, traded: pl.DataFrame
 ) -> pl.DataFrame:
-    """Match actions to the security holding their symbol, at its first trade on or after them."""
-    matched = (
-        actions.join(intervals.select("security", "symbol", "valid_from", "valid_to"), on="symbol")
-        .filter(
-            pl.col("effective_date") >= pl.col("valid_from"),
-            pl.col("valid_to").is_null() | (pl.col("effective_date") < pl.col("valid_to")),
-        )
-        .drop("valid_from", "valid_to")
+    """Match actions to the security holding their symbol, at its first trade on or after them.
+
+    An action dated on the day its security changes symbol is listed under the old one (Cryptyde's
+    1-for-50 reverse split as TYDE on the day it began trading as OCTO), so it belongs to the
+    security that held the symbol until then, unless another holds the symbol that day.
+    """
+    held = pl.col("valid_to").is_null() | (pl.col("effective_date") < pl.col("valid_to"))
+    candidates = actions.join(
+        intervals.select("security", "symbol", "valid_from", "valid_to"), on="symbol"
+    ).filter(
+        pl.col("effective_date") >= pl.col("valid_from"),
+        held | (pl.col("effective_date") == pl.col("valid_to")),
     )
+    holding = candidates.filter(held)
+    renamed = candidates.filter(~held).join(holding.select("id"), on="id", how="anti")
+    matched = pl.concat([holding, renamed]).drop("valid_from", "valid_to")
     sessions = traded.select("security", pl.col("session").alias("effective_date"), "session")
     return (
         matched.sort("effective_date")
@@ -227,7 +234,7 @@ def _daily_returns(context: Context, _: str) -> pl.DataFrame:
 
 DAILY_RETURNS = Step(
     name="daily_returns",
-    version="2",
+    version="3",
     compute=_daily_returns,
     partitions=lambda _: ["all"],
     inputs=("daily_bars", "securities", "corporate_actions", "sessions"),

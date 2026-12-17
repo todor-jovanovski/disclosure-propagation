@@ -92,6 +92,26 @@ def test_dividends_follow_the_security_that_held_the_symbol_then() -> None:
     assert (symbols[day(5)], symbols[day(12)]) == ("ABC", "COR")
 
 
+def test_a_split_on_the_day_of_a_new_symbol_follows_the_security_listed_under_the_old() -> None:
+    # Cryptyde traded as TYDE until day 3 and as OCTO from then, splitting 1-for-50 that day under
+    # its old symbol.
+    bars = traded("cryptyde", {2: 0.05, 3: 2.40})
+    held = intervals(("cryptyde", "TYDE", day(0), day(3)), ("cryptyde", "OCTO", day(3), None))
+    split = pl.DataFrame(
+        [action("reverse_split", "TYDE", day(3), old_rate=50.0, new_rate=1.0)],
+        schema=CORPORATE_ACTIONS_SCHEMA,
+    )
+    result = daily_returns(bars, held, split, SESSIONS)
+    assert returns_by_day(result, "cryptyde")[day(3)] == pytest.approx(2.40 / 50 / 0.05 - 1)
+
+    # Had another company taken TYDE that day, the split would be its own.
+    bars = pl.concat([bars, traded("other", {2: 10.0, 3: 2.0})])
+    held = pl.concat([held, intervals(("other", "TYDE", day(3), None))])
+    result = daily_returns(bars, held, split, SESSIONS)
+    assert returns_by_day(result, "cryptyde")[day(3)] == pytest.approx(2.40 / 0.05 - 1)
+    assert returns_by_day(result, "other")[day(3)] == pytest.approx(2.0 / 50 / 10.0 - 1)
+
+
 def test_spin_off_value_comes_from_the_new_shares_first_close() -> None:
     bars = pl.concat([traded("ge", {0: 84.0, 1: 66.0}), traded("gehc", {1: 57.0, 2: 58.0})])
     held = intervals(("ge", "GE", day(0), None), ("gehc", "GEHC", day(1), None))
