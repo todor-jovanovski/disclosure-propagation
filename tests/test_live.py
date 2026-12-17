@@ -81,6 +81,8 @@ class FakeEdgar:
         self.pages: dict[str, str] = {}
         self.daily: dict[date, bytes] = {}
         self.requests: list[str] = []
+        # 16:00 Eastern on TODAY.
+        self.now = datetime(2026, 12, 16, 21, tzinfo=UTC)
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         url, path = request.url, request.url.path
@@ -110,7 +112,9 @@ class FakeEdgar:
 @pytest.fixture
 def fake(monkeypatch: pytest.MonkeyPatch) -> FakeEdgar:
     monkeypatch.setattr(live, "eastern_today", lambda now=None: TODAY)
-    return FakeEdgar()
+    made = FakeEdgar()
+    monkeypatch.setattr(live, "utc_now", lambda: made.now, raising=False)
+    return made
 
 
 def context(tmp_path: Path, fake: FakeEdgar) -> Context:
@@ -134,8 +138,9 @@ def context(tmp_path: Path, fake: FakeEdgar) -> Context:
 
 def poll(tmp_path: Path, fake: FakeEdgar, *days: date) -> Context:
     polled = context(tmp_path, fake)
-    runner = Runner(Registry([sec.SEC_XBRL_FEED, sec.SEC_SUBMISSIONS, live.LIVE_FILINGS]), polled)
-    runner.run("live_filings", [day.isoformat() for day in days], force=True)
+    runner = Runner(Registry([sec.SEC_XBRL_FEED, sec.SEC_SUBMISSIONS, *live.STEPS]), polled)
+    for step in live.STEPS:
+        runner.run(step.name, [day.isoformat() for day in days], force=True)
     return polled
 
 
@@ -261,6 +266,79 @@ def test_an_index_page_not_posted_yet_is_read_on_the_next_poll(
 
     fake.pages[accession] = filing_page("8-K", TODAY, "2026-12-16 16:20:00", [NVIDIA])
     assert rows(poll(tmp_path, fake, TODAY), TODAY) == [(NVIDIA, accession, "feed")]
+
+
+def test_a_filing_whose_index_page_comes_late_is_read_once_it_does_however_far_down_the_feed(
+    tmp_path: Path, fake: FakeEdgar
+) -> None:
+    late = "0000000009-26-000001"
+    fake.feed["8-K"] = [entry("8-K", 9, late, TODAY)]
+    assert rows(poll(tmp_path, fake, TODAY), TODAY) == []
+
+    # More than a page of newer filings arrive while its index page is still missing.
+    for n in range(150):
+        accession = f"0000000010-26-{n:06d}"
+        fake.feed["8-K"].insert(0, entry("8-K", 10, accession, TODAY))
+        fake.pages[accession] = filing_page("8-K", TODAY, "2026-12-16 15:00:00", [10])
+    fake.now += timedelta(hours=1)
+    assert len(rows(poll(tmp_path, fake, TODAY), TODAY)) == 150
+
+    fake.pages[late] = filing_page("8-K", TODAY, "2026-12-16 14:00:00", [9])
+    fake.now += timedelta(hours=1)
+    fake.requests.clear()
+    polled = poll(tmp_path, fake, TODAY)
+
+    assert (9, late, "feed") in rows(polled, TODAY)
+    # The feed's newest page of each form, and the late page: no deeper reading of the feed.
+    assert fake.requests == ["feed 8-K 0", "feed 6-K 0", f"page {late}"]
+
+
+def test_a_filing_listed_late_below_newer_ones_is_listed_within_the_settling_time(
+    tmp_path: Path, fake: FakeEdgar
+) -> None:
+    for n in range(150):
+        accession = f"0000000010-26-{n:06d}"
+        fake.feed["8-K"].insert(0, entry("8-K", 10, accession, TODAY))
+        fake.pages[accession] = filing_page("8-K", TODAY, "2026-12-16 15:00:00", [10])
+    poll(tmp_path, fake, TODAY)
+
+    # EDGAR lists a filing a minute later, but in its place by acceptance, on the second page.
+    late = "0000000009-26-000001"
+    fake.feed["8-K"].insert(120, entry("8-K", 9, late, TODAY))
+    fake.pages[late] = filing_page("8-K", TODAY, "2026-12-16 14:00:00", [9])
+    fake.now += timedelta(minutes=1)
+    fake.requests.clear()
+    polled = poll(tmp_path, fake, TODAY)
+
+    assert (9, late, "feed") in rows(polled, TODAY)
+    assert fake.requests == ["feed 8-K 0", "feed 8-K 100", "feed 6-K 0", f"page {late}"]
+
+    # Once the listings have settled, a poll reads the newest page alone.
+    fake.now += live.SETTLE
+    fake.requests.clear()
+    poll(tmp_path, fake, TODAY)
+    assert fake.requests == ["feed 8-K 0", "feed 6-K 0"]
+
+
+def test_a_listed_filing_whose_page_came_only_by_the_daily_index_counts_as_found_by_the_feed(
+    tmp_path: Path, fake: FakeEdgar
+) -> None:
+    yesterday = TODAY - timedelta(days=1)
+    late, withdrawn = "0000000009-26-000001", "0000000009-26-000002"
+    fake.feed["8-K"] = [entry("8-K", 9, late, yesterday), entry("8-K", 9, withdrawn, yesterday)]
+    assert rows(poll(tmp_path, fake, yesterday), yesterday) == []
+
+    fake.pages[late] = filing_page("8-K", yesterday, "2026-12-15 08:00:00", [9])
+    fake.daily[yesterday] = daily_index((9, "8-K", late, yesterday))
+    polled = poll(tmp_path, fake, yesterday)
+
+    assert rows(polled, yesterday) == [(9, late, "feed")]
+    assert live.is_closed(polled, yesterday)
+
+    # A closed date's listing whose page never came is not asked for again.
+    fake.requests.clear()
+    poll(tmp_path, fake, TODAY)
+    assert f"page {withdrawn}" not in fake.requests
 
 
 def test_a_date_closes_with_its_daily_index_which_lists_every_filing(

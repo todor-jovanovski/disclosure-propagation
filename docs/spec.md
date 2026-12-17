@@ -516,7 +516,7 @@ The architecture keeps every deferred item addable without restructuring:
 
 - New filings are detected by polling EDGAR's Latest Filings feed every 30 seconds within SEC fair-access limits ([ADR-0019](adr/0019-live-pipeline.md)).
   Each one's acceptance time, its Knowledge time, comes from its index page, never from SEC's nightly bulk submissions file, which has given wrong times and phantom filings (3.3).
-- The live filings carry on from the last bulk file kept, one partition per filing date: the feed says which 8-Ks and 6-Ks to read while a date is open, and EDGAR's daily index, published the same evening, lists every filing of the date and closes it ([ADR-0025](adr/0025-live-filings-and-silent-push.md)).
+- The live filings carry on from the last bulk file kept, one partition per filing date: the feed says which 8-Ks and 6-Ks to read while a date is open, each read as soon as EDGAR posts its index page and kept with when the feed first listed it, and EDGAR's daily index, published the same evening, lists every filing of the date and closes it ([ADR-0025](adr/0025-live-filings-and-silent-push.md)).
 - After each publish that adds a filing, the live loop sends the user's devices a silent push if they have updates no push has announced, at least 20 minutes apart; the push wakes the app, which checks the updates feed and decides how to deliver them (16.2).
 - The same pipeline steps process them, with the Research models on the in-house GPU machine; filings accepted while it is unavailable wait until it returns.
 - Release-moment outputs target 15 minutes from acceptance at the 95th percentile.
@@ -525,7 +525,7 @@ The architecture keeps every deferred item addable without restructuring:
 - New annual reports update Links in a nightly batch, which also refreshes Baseline ranges and Context feeds.
 - Deployed models stay frozen with online recalibration; retraining creates a logged model version shown in the app.
 - Every live forecast is written to the Prospective forecast log before its outcome exists, with a daily hash committed to git.
-- Monitoring covers pipeline failures, filings missing against the EDGAR daily index, coverage drift per Calibration group and latency; each live filing records when the system first read it and whether the feed or the daily index found it, and the API's status reports the loop's latest poll, push and failure, and why the latest push reached no device if it did.
+- Monitoring covers pipeline failures, filings missing against the EDGAR daily index, coverage drift per Calibration group and latency; each live filing records when the system first read it and whether the feed listed it or only the daily index did, and the feed's listings when it first did, and the API's status reports the loop's latest poll, push and failure, and why the latest push reached no device if it did.
 
 ## 16. Product
 

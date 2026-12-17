@@ -3,15 +3,17 @@
 The filings table comes from SEC's nightly bulk file, whose builds are checked before one is kept
 (spec 3.3), so it ends at the last snapshot kept. `live_filings` carries on from that snapshot's
 date, one partition per filing date. While a date is open, the Latest Filings feed says which
-8-Ks and 6-Ks to read; once EDGAR publishes the date's daily index, it lists every filing of the
-forms in `edgar.FORMS`, and the date is closed, so its partition is final. A date with no daily
-index, a weekend or a holiday, is closed once a later date has one. Every row is what the filing's
-index page states, the record the snapshot checks rest on, so no row depends on the feed, and a
-filing is listed once for each of its filers, as in the filings table.
+8-Ks and 6-Ks to read: `feed_listings` keeps every filing it lists, with when the system first saw
+it there, and each one's index page is read, again each cycle until EDGAR has posted it, however
+far down the feed it has moved by then. Once EDGAR publishes the date's daily index, it lists every
+filing of the forms in `edgar.FORMS`, and the date is closed, so its partition is final. A date
+with no daily index, a weekend or a holiday, is closed once a later date has one. Every row is what
+the filing's index page states, the record the snapshot checks rest on, so no row depends on the
+feed, and a filing is listed once for each of its filers, as in the filings table.
 
 `detected_at` is when the system first fetched the filing's index page, its own Knowledge time,
-which measures how late the live system learns of a filing; `via` says whether the feed or the
-daily index found it first.
+which measures how late the live system learns of a filing; `via` says whether the feed listed it
+or only the daily index did; `listed_at` in `feed_listings` says when the feed first did.
 """
 
 import logging
@@ -41,11 +43,26 @@ DAYS_AHEAD = 4
 CLOSED_DAYS = 7
 FETCH_WORKERS = 4
 
+# A poll reads the feed back past the filings it listed in this last while, so that one EDGAR
+# disseminates late, below newer ones, is listed too; the latest seen took 4 minutes.
+SETTLE = timedelta(minutes=15)
+
 LIVE_FILINGS_SCHEMA: dict[str, pl.DataType] = {
     **FILINGS_SCHEMA,
     "detected_at": pl.Datetime("us", "UTC"),
     "via": pl.String(),
 }
+FEED_LISTINGS_SCHEMA: dict[str, pl.DataType] = {
+    "cik": pl.Int64(),
+    "accession": pl.String(),
+    "form": pl.String(),
+    "filed": pl.Date(),
+    "listed_at": pl.Datetime("us", "UTC"),
+}
+
+
+def utc_now() -> datetime:
+    return datetime.now(UTC)
 
 
 def eastern_today(now: datetime | None = None) -> date:
@@ -197,36 +214,87 @@ def _known(context: Context) -> set[str]:
     return set(context.tables.read("live_filings", partitions).get_column("accession"))
 
 
-def _poll(context: Context) -> dict[date, list[dict[str, Any]]]:
-    """The rows of the filings the feed lists that no stored partition holds, by filing date.
+def _previous(context: Context, dataset: str, partition: str) -> pl.DataFrame:
+    if not context.tables.exists(dataset, partition):
+        schema = LIVE_FILINGS_SCHEMA if dataset == "live_filings" else FEED_LISTINGS_SCHEMA
+        return pl.DataFrame(schema=schema)
+    return context.tables.read(dataset, [partition])
 
-    Each form's pages are read newest first until one reaches a filing already stored or one
-    dated before the first live date, so a poll usually reads one page a form.
+
+def _listings(context: Context) -> pl.DataFrame:
+    """The filings the feed listed on the live dates, as stored."""
+    first = live_days(context)[0]
+    partitions = [day for day in context.tables.partitions("feed_listings") if day >= first]
+    if not partitions:
+        return pl.DataFrame(schema=FEED_LISTINGS_SCHEMA)
+    return context.tables.read("feed_listings", partitions)
+
+
+def _scan(context: Context) -> dict[date, list[dict[str, Any]]]:
+    """The feed's entries on the live dates that no stored partition lists, by filing date.
+
+    Each form's pages are read newest first until one reaches a filing listed `SETTLE` ago or
+    more, or one dated before the first live date, so a poll usually reads one page a form.
     """
+    now = utc_now()
     first = date.fromisoformat(live_days(context)[0])
-    known = _known(context)
-    found: dict[str, list[int]] = defaultdict(list)
+    listings = _listings(context)
+    listed = dict(listings.group_by("accession").agg(pl.col("listed_at").min()).iter_rows())
+    found: dict[date, list[dict[str, Any]]] = defaultdict(list)
     for form in LIVE_FORMS:
         for start in range(0, edgar_live.FEED_DEPTH, edgar_live.FEED_PAGE):
             url = edgar_live.latest_filings_url(form, start)
             entries = edgar_live.parse_latest_filings(context.http.get(url).text)
             for entry in entries:
-                fresh = entry.accession not in known and entry.filed >= first
-                if fresh and entry.form in edgar.FORMS:
-                    found[entry.accession].append(entry.cik)
-            reached = any(entry.accession in known or entry.filed < first for entry in entries)
+                new = entry.accession not in listed and entry.filed >= first
+                if new and entry.form in edgar.FORMS:
+                    found[entry.filed].append(
+                        {
+                            "cik": entry.cik,
+                            "accession": entry.accession,
+                            "form": entry.form,
+                            "filed": entry.filed,
+                            "listed_at": now,
+                        }
+                    )
+            settled = now - SETTLE
+            reached = any(
+                entry.filed < first or listed.get(entry.accession, now) <= settled
+                for entry in entries
+            )
             if reached or len(entries) < edgar_live.FEED_PAGE:
                 break
+    return found
+
+
+def _feed_listings(context: Context, partition: str) -> pl.DataFrame:
+    """A filing date's listings: those stored, and those the feed lists now for the first time."""
+    previous = _previous(context, "feed_listings", partition)
+    found = context.shared("feed_scan", (), lambda: _scan(context))
+    rows = [*previous.iter_rows(named=True), *found.get(date.fromisoformat(partition), [])]
+    return (
+        pl.DataFrame(rows, schema=FEED_LISTINGS_SCHEMA)
+        .unique(["cik", "accession"], keep="first", maintain_order=True)
+        .sort("listed_at", "cik", "accession")
+    )
+
+
+def _unread(context: Context) -> dict[date, list[dict[str, Any]]]:
+    """The rows of the filings the feed listed on open dates that no stored partition holds, by
+    the filing date their index pages state; a filing whose page EDGAR has not posted yet is
+    asked for again in the next cycle."""
+    listings = _listings(context)
+    unread = listings.filter(~pl.col("accession").is_in(sorted(_known(context))))
+    open_dates = [day for day in unread["filed"].unique() if not is_closed(context, day)]
+    filers: dict[str, list[int]] = defaultdict(list)
+    for cik, accession in (
+        unread.filter(pl.col("filed").is_in(open_dates)).select("cik", "accession").iter_rows()
+    ):
+        filers[accession].append(cik)
     by_day: dict[date, list[dict[str, Any]]] = defaultdict(list)
-    for row in _rows(context, found, "feed"):
+    for row in _rows(context, filers, "feed"):
         by_day[row["filed"]].append(row)
     return by_day
-
-
-def _previous(context: Context, partition: str) -> pl.DataFrame:
-    if not context.tables.exists("live_filings", partition):
-        return pl.DataFrame(schema=LIVE_FILINGS_SCHEMA)
-    return context.tables.read("live_filings", [partition])
 
 
 def _frame(rows: list[dict[str, Any]]) -> pl.DataFrame:
@@ -240,7 +308,8 @@ def _frame(rows: list[dict[str, Any]]) -> pl.DataFrame:
 def _closed(
     context: Context, day: date, index: pl.DataFrame, previous: pl.DataFrame
 ) -> list[dict[str, Any]]:
-    """A closed date's rows: every filing its daily index lists, found first as before."""
+    """A closed date's rows: every filing its daily index lists, found as before; one the feed
+    listed counts as found by it, even if its index page came only now."""
     listed = index.filter(pl.col("form").is_in(sorted(edgar.FORMS)), pl.col("filed") == day)
     seen = {(row["cik"], row["accession"]): row for row in previous.iter_rows(named=True)}
     unlisted = set(seen) - set(listed.select("cik", "accession").iter_rows())
@@ -252,7 +321,10 @@ def _closed(
         if (cik, accession) not in seen:
             filers[accession].append(cik)
     rows = [row for key, row in seen.items() if key not in unlisted]
-    for row in _rows(context, filers, "daily_index"):
+    in_feed = set(_previous(context, "feed_listings", day.isoformat()).get_column("accession"))
+    by_feed = {accession: ciks for accession, ciks in filers.items() if accession in in_feed}
+    by_index = {accession: ciks for accession, ciks in filers.items() if accession not in in_feed}
+    for row in [*_rows(context, by_feed, "feed"), *_rows(context, by_index, "daily_index")]:
         if row["filed"] != day:
             raise RuntimeError(
                 f"{row['accession']}: the daily index of {day} lists it, its index page says "
@@ -264,7 +336,7 @@ def _closed(
 
 def _live_filings(context: Context, partition: str) -> pl.DataFrame:
     day = date.fromisoformat(partition)
-    previous = _previous(context, partition)
+    previous = _previous(context, "live_filings", partition)
     if day < eastern_today():
         index = _daily_index(context, day)
         if index is not None:
@@ -273,9 +345,25 @@ def _live_filings(context: Context, partition: str) -> pl.DataFrame:
             if not previous.is_empty():
                 log.warning("%s has no daily index but %d filings", day, previous.height)
             return pl.DataFrame(schema=LIVE_FILINGS_SCHEMA)
-    polled = context.shared("latest_filings", (), lambda: _poll(context))
-    return _frame([*previous.iter_rows(named=True), *polled.get(day, [])])
+    unread = context.shared("unread_listings", (), lambda: _unread(context))
+    return _frame([*previous.iter_rows(named=True), *unread.get(day, [])])
 
+
+FEED_LISTINGS = Step(
+    name="feed_listings",
+    version="1",
+    compute=_feed_listings,
+    partitions=live_days,
+    # Volatile: the live loop recomputes open dates; it reads its own partitions and the latest
+    # snapshot's date, and the inputs only order the run.
+    inputs=("sec_submissions",),
+    volatile=True,
+    checks=(
+        checks.schema(FEED_LISTINGS_SCHEMA),
+        checks.not_null("cik", "accession", "form", "filed", "listed_at"),
+        checks.unique("cik", "accession"),
+    ),
+)
 
 LIVE_FILINGS = Step(
     name="live_filings",
@@ -283,9 +371,9 @@ LIVE_FILINGS = Step(
     version="1",
     compute=_live_filings,
     partitions=live_days,
-    # Volatile: the live loop recomputes open dates; it reads its own partitions and the latest
-    # snapshot's date, and the inputs only order the run.
-    inputs=("sec_submissions",),
+    # Volatile: the live loop recomputes open dates after their listings; it reads its own
+    # partitions, the listings and the latest snapshot's date, and the inputs only order the run.
+    inputs=("sec_submissions", "feed_listings"),
     volatile=True,
     checks=(
         checks.schema(LIVE_FILINGS_SCHEMA),
@@ -294,4 +382,4 @@ LIVE_FILINGS = Step(
     ),
 )
 
-STEPS = (LIVE_FILINGS,)
+STEPS = (FEED_LISTINGS, LIVE_FILINGS)

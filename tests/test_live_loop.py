@@ -312,7 +312,11 @@ def test_a_cycle_publishes_when_a_filing_joined_and_reports_the_dates_that_faile
     with pytest.raises(RunFailedError, match=yesterday):
         loop.cycle(NOW)
     every = [yesterday, today, tomorrow]
-    assert runners[-1].ran == [("live_filings", every), ("event_filings", [])]
+    assert runners[-1].ran == [
+        ("feed_listings", every),
+        ("live_filings", every),
+        ("event_filings", []),
+    ]
     assert len(publishes) == 1
     assert pusher.sent == [NOW]
 
@@ -323,7 +327,10 @@ def test_a_cycle_publishes_when_a_filing_joined_and_reports_the_dates_that_faile
 
     # Then the past dates wait for their next check.
     assert loop.cycle(NOW + 2 * minute) == CycleReport(computed=2, published=False, pushed=0)
-    assert runners[-1].ran == [("live_filings", [today, tomorrow])]
+    assert runners[-1].ran == [
+        ("feed_listings", [today, tomorrow]),
+        ("live_filings", [today, tomorrow]),
+    ]
 
     digest["now"] = "b"
     assert loop.cycle(NOW + 3 * minute) == CycleReport(computed=2, published=True, pushed=0)

@@ -1,11 +1,13 @@
 # Live filings carry on from the last snapshot through EDGAR's index pages, and silent pushes wake the app
 
 The filings table ends at the last bulk submissions file that passed its checks (spec 3.3), so the live pipeline keeps a table of its own, `live_filings`, one partition per filing date from that snapshot's date on.
-While a date is open, EDGAR's Latest Filings feed, polled every 30 seconds for 8-Ks and 6-Ks, says which filings to read; once EDGAR publishes the date's daily index, about 22:00 Eastern, the index lists every filing of the forms the project uses, and the date is closed, so its partition is final.
+While a date is open, EDGAR's Latest Filings feed, polled every 30 seconds for 8-Ks and 6-Ks, says which filings to read.
+Every filing it lists is kept in a table of its own, `feed_listings`, with when the system first saw it there, and its index page is read, again each cycle until EDGAR has posted it, so a page posted late is read as soon as it appears, however far down the feed its filing has moved; each poll also reads back past the filings it listed in the last 15 minutes, so a filing EDGAR lists late, below newer ones, is not passed over.
+Once EDGAR publishes the date's daily index, about 22:00 Eastern, the index lists every filing of the forms the project uses, and the date is closed, so its partition is final.
 A date without a daily index, a weekend or a holiday, is closed once a later date has one.
 Every row is what the filing's index page states, the record the snapshot checks already rest on, so no row depends on the feed or on the bulk file, and a filing the daily index does not list is not counted, as in the filings table.
 The same `event_filings` step reads the filings table and the live filings after it, and the same publish builds the serving database, so the live product serves exactly what the research computes (ADR-0017).
-Each row also records when the system first read its index page and whether the feed or the daily index found it, which measures the live system's latency and the filings the feed missed.
+Each row also records when the system first read its index page and whether the feed listed it or only the daily index did, and the listings when the feed first did, which measure the live system's latency, how late EDGAR posts index pages, and the filings the feed missed.
 
 After each publish that adds a filing, the live loop (`disprop live run`) asks the API's own `updates` function for the user's updates of the past day and, if a push has not announced one of them yet, sends every registered device a silent push through Expo's push service.
 A push carries no content, only when it was sent: it wakes the app, which checks the updates feed and decides on the device how each update reaches the user (ADR-0024), so Expo, Apple and Google learn only when one was sent.

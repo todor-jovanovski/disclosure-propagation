@@ -1,12 +1,13 @@
 """The live loop (spec 15, ADR-0025): it polls EDGAR, publishes what is new, and wakes the devices.
 
-Each cycle runs the `live_filings` step on the filing dates still open to the Latest Filings feed,
-and when a filing joined, rebuilds `event_filings`, publishes the serving database and sends a
-silent push if the user has updates no push has announced. Pushes go at least `PUSH_SPACING`
-apart, within Apple's advice for background notifications, and a push held back goes with the
-next cycle after it. Past filing dates are rechecked every `PAST_DAYS_EVERY` until EDGAR's daily
-index closes them. Once a night, after the last session's daily bars are final and before EDGAR
-opens, it fetches those bars, rebuilds the price tables the serving database reads and publishes.
+Each cycle runs the `feed_listings` and `live_filings` steps on the filing dates still open to the
+Latest Filings feed, and when a filing joined, rebuilds `event_filings`, publishes the serving
+database and sends a silent push if the user has updates no push has announced. Pushes go at
+least `PUSH_SPACING` apart, within Apple's advice for background notifications, and a push held
+back goes with the next cycle after it. Past filing dates are rechecked every `PAST_DAYS_EVERY`
+until EDGAR's daily index closes them. Once a night, after the last session's daily bars are final
+and before EDGAR opens, it fetches those bars, rebuilds the price tables the serving database
+reads and publishes.
 
 The steps are the backfill's own (ADR-0017), so the live system serves exactly what the research
 computes.
@@ -162,12 +163,16 @@ class LiveLoop:
             due = open_days(runner.context, now) + due
             self._past_checked = now
         failure: RunFailedError | None = None
-        try:
-            computed = len(runner.run("live_filings", due, force=True).computed)
-        except RunFailedError as error:
-            failure, computed = error, len(due) - len(error.errors)
-            if any(date.fromisoformat(day) < today for day in error.errors):
-                self._past_checked = None
+        computed = 0
+        # The filings the feed lists, then their index pages: those of filings it listed before
+        # are read even if this poll of the feed failed.
+        for step in ("feed_listings", "live_filings"):
+            try:
+                computed = len(runner.run(step, due, force=True).computed)
+            except RunFailedError as error:
+                failure, computed = failure or error, len(due) - len(error.errors)
+                if any(date.fromisoformat(day) < today for day in error.errors):
+                    self._past_checked = None
         published = False
         digest = tables.digest("live_filings")
         if digest != self._published or not self._settings.serving_path.exists():
