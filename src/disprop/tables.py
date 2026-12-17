@@ -187,6 +187,11 @@ class Tables:
     def content(self, dataset: str, partition: str) -> str | None:
         return self._metadata(dataset, partition).get(CONTENT_KEY)
 
+    def written_at(self, dataset: str, partition: str) -> datetime | None:
+        """When a partition was last written, or None if it does not exist."""
+        written = self._metadata(dataset, partition).get(WRITTEN_AT_KEY)
+        return datetime.fromisoformat(written) if written else None
+
     def partitions(self, dataset: str) -> list[str]:
         directory = self._root / _validate("dataset", dataset)
         if not directory.exists():

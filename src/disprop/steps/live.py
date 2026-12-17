@@ -61,10 +61,18 @@ def live_days(context: Context, now: datetime | None = None) -> list[str]:
 
 
 def is_closed(context: Context, day: date) -> bool:
-    """Whether a filing date's partition is final: its daily index, or a later date's, is stored."""
+    """Whether a filing date's partition is final: written since its daily index was stored, or,
+    for a date without one, once a later date's is stored."""
+    written = context.tables.written_at("live_filings", day.isoformat())
+    if written is None:
+        return False
+    own = context.raw.latest("sec", edgar_live.daily_index_key(day))
+    if own is not None:
+        # A run that stopped between fetching the index and writing the partition left it open.
+        return written >= own.fetched_at
     return any(
         context.raw.latest("sec", edgar_live.daily_index_key(day + timedelta(days=n))) is not None
-        for n in range(CLOSED_DAYS + 1)
+        for n in range(1, CLOSED_DAYS + 1)
     )
 
 
@@ -74,11 +82,7 @@ def open_days(context: Context, now: datetime | None = None) -> list[str]:
     return [
         day
         for day in live_days(context, now)
-        if date.fromisoformat(day) < today
-        and not (
-            context.tables.exists("live_filings", day)
-            and is_closed(context, date.fromisoformat(day))
-        )
+        if date.fromisoformat(day) < today and not is_closed(context, date.fromisoformat(day))
     ]
 
 
@@ -110,15 +114,11 @@ def _daily_index(context: Context, day: date) -> bytes | None:
         return context.raw.read_bytes(stored.sha256)
     if day not in _published_days(context, day):
         return None
-    return context.http.get(edgar_live.daily_index_url(day)).content
-
-
-def _keep_daily_index(context: Context, day: date, content: bytes) -> None:
-    """Store a date's daily index once its partition is built from it, which closes the date."""
+    url = edgar_live.daily_index_url(day)
+    content = context.http.get(url).content
     key = edgar_live.daily_index_key(day)
-    if context.raw.latest("sec", key) is None:
-        url = edgar_live.daily_index_url(day)
-        context.raw.put_bytes(source="sec", key=key, url=url, content=content)
+    context.raw.put_bytes(source="sec", key=key, url=url, content=content)
+    return content
 
 
 def _has_no_index(context: Context, day: date) -> bool:
@@ -268,9 +268,7 @@ def _live_filings(context: Context, partition: str) -> pl.DataFrame:
     if day < eastern_today():
         index = _daily_index(context, day)
         if index is not None:
-            closed = _frame(_closed(context, day, edgar_live.parse_daily_index(index), previous))
-            _keep_daily_index(context, day, index)
-            return closed
+            return _frame(_closed(context, day, edgar_live.parse_daily_index(index), previous))
         if _has_no_index(context, day):
             if not previous.is_empty():
                 log.warning("%s has no daily index but %d filings", day, previous.height)

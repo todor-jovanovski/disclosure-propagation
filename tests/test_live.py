@@ -284,6 +284,23 @@ def test_a_date_closes_with_its_daily_index_which_lists_every_filing(
     assert yesterday.isoformat() not in live.open_days(polled)
 
 
+def test_a_date_stays_open_until_its_partition_is_written_from_its_daily_index(
+    tmp_path: Path, fake: FakeEdgar
+) -> None:
+    yesterday = TODAY - timedelta(days=1)
+    polled = poll(tmp_path, fake, yesterday)
+
+    # A run stopped after storing the daily index and before writing the partition.
+    fake.daily[yesterday] = daily_index()
+    url = edgar_live.daily_index_url(yesterday)
+    key = edgar_live.daily_index_key(yesterday)
+    polled.raw.put_bytes(source="sec", key=key, url=url, content=fake.daily[yesterday])
+
+    assert not live.is_closed(polled, yesterday)
+    assert yesterday.isoformat() in live.open_days(polled)
+    assert live.is_closed(poll(tmp_path, fake, yesterday), yesterday)
+
+
 def test_a_date_without_a_daily_index_closes_once_a_later_date_has_one(
     tmp_path: Path, fake: FakeEdgar
 ) -> None:
