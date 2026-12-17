@@ -455,6 +455,15 @@ Quantiles at 5, 10, 25, 50, 75, 90 and 95% of the outcome predicted at each Pred
 | Link | Type, role, Dependency on both sides, Input specificity, disclosed by, evidence count, Link age, direct mention in the Event, baseline-connection indicators |
 | Regime and calendar | VIX, 20-day market realized volatility, Events per week, calendar effects |
 
+- Company and regime features are tables by session, each row with the Knowledge time of its last input: a company's when after-hours trading ends, four hours after the close, because a daily bar's volume counts those trades, and the regime's 15 minutes after the close, when VIX closes.
+- An Event's features describe it as its first disclosure showed it (4.2), with the Source's and the market's state from the latest rows known strictly before the earlier of that disclosure's acceptance and the open of its Day 0, so they serve every Prediction moment; the disclosure's class, kinds, Filing lag and time of day are known from the Release moment.
+- Size is the log market capitalization with the size tercile, and beta the Dimson beta of the abnormal returns (4.3); volatility, idiosyncratic volatility, Amihud (2002) illiquidity and dollar volume run over 60 sessions of one-session returns and need 40 of them.
+- Idiosyncratic volatility uses the market model's abnormal returns, not the Fama-French factors', because the factors are revised after the fact (3.1).
+- Sector is the Fama-French 12 industry of the SIC code known then, unknown where the code is learnt only from a later filing.
+- Events per week counts the Universe's Events with Day 0 in the five sessions through the row's, as known by its Knowledge time; it reads 8-K items alone, so 6-K releases and officer changes, which need classification, are left out.
+- Calendar effects are Day 0's weekday, month and whether a market holiday follows it.
+- Past reaction magnitudes, past Transfer and the Post-reaction prices are outcomes, so they join only after the Pre-registration tag; Shock card, Link and pair features wait for the Research model's outputs.
+
 ### 11.3 Models
 
 - Baselines are a volatility-scaled zero-mean distribution, the Source reaction times return correlation, and the average Transfer to industry peers.
@@ -491,7 +500,7 @@ Quantiles at 5, 10, 25, 50, 75, 90 and 95% of the outcome predicted at each Pred
 ## 14. Data engineering
 
 - Raw files are immutable and content-addressed; derived tables are Parquet datasets computed with DuckDB and Polars; the API reads a DuckDB file published from the results ([ADR-0016](adr/0016-data-storage.md)).
-- Pipeline steps are plain Python functions in one registry, partitioned per filing for extraction, per Event for features and per year for walk-forward; a small runner recomputes only stale partitions, and the live pipeline calls the same steps ([ADR-0017](adr/0017-pipeline-and-reproducibility.md)).
+- Pipeline steps are plain Python functions in one registry, partitioned per filing for extraction, per corpus for Events and their features, and per year for company features and walk-forward; a small runner recomputes only stale partitions, and the live pipeline calls the same steps ([ADR-0017](adr/0017-pipeline-and-reproducibility.md)).
 - A partition's fingerprint covers what it reads as known at its Knowledge time: its own filing's row, its Source's rows known by then, or a whole table as known then, with ends learnt later read as open, so a new snapshot leaves earlier partitions current unless something known before them changed.
 - While a step computes, it can read nothing that its partition's fingerprint does not cover, so an incremental build equals a fresh one; a whole table declared as known at a moment is the one exception, which a lookup built once, such as the Resolver, reads whole and filters to that moment itself.
 - Checks cover schema, value ranges, coverage (price sanity, ticker-map coverage, Link record fields) and leakage, and failures block downstream steps.

@@ -442,6 +442,19 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   By year the 80% one-day coverage stays between 78.2% (2021) and 81.9% (2019), 80.5% in 2020 and 79.4% in 2022, and by size tercile between 79.8% and 80.2%, because each month's multipliers come from the previous 12 months per size tercile.
   The multipliers average 1.09 (80%) and 1.96 (95%) times the horizon's volatility: below the normal 1.28 and close to the normal 1.96, the fat-tailed shape of daily returns, which a normal model would have missed in both directions.
   The whole computation over 15.6 million company-days takes 11 seconds.
+- 2026-12-17: Decision: the feature tables are keyed by the session whose close they describe, each row with the Knowledge time of its last input, and an Event takes the latest rows known strictly before its cutoff, the earlier of its first disclosure's acceptance and the open of its Day 0.
+  A row per Day 0 holding the previous close's data, as first planned, would leak for releases after the close: a daily bar's close is the official closing price, but its volume counts after-hours trades until 20:00 (Apple on 28 April 2022, the evening of its results: 137.7 million shares in the daily bar, 98.4 million in regular hours, 32.3 million from 16:00), and VIX closes at 16:15, after many releases at 16:01 to 16:10.
+  So a company row is known four hours after the close and a regime row 15 minutes after it; a release at 16:05 takes both from two sessions before Day 0, one before the open from the previous session.
+  Calendar effects describe Day 0 itself, so they belong to the Event, not to the session row.
+- 2026-12-17: Decision: an Event's features describe it as its first disclosure showed it, since a disclosure that joins the Event later is not known at its Release moment.
+  Market-wide, 2,005 of 220,467 Events from 8-K items merge several disclosures; in 379 a later one moves Day 0 earlier, in 123 it changes the Event class and in 86 the Filing lag.
+- 2026-12-17: Company features, 2016-2026: 13.7 million rows (every Universe company-day), built in 39 seconds; from 2017, the first year of Events, beta is missing for 3-4% of company-days, 60-session volatility for 1-2% and idiosyncratic volatility, which needs a beta, for 4-6%.
+  The sector is unknown where the SIC code comes only from a later filing: 10% of company-days in 2016-2017, 1.4% in 2026.
+  On 1 June 2023 the median daily volatility is 3.1% (5.1%, 3.2% and 2.0% by size tercile), idiosyncratic volatility is 95% of it, the cap-weighted Dimson beta is 1.07, and Amihud illiquidity falls with size (Spearman -0.93); a numpy recomputation of Apple's four window measures matches to the last digit.
+  Idiosyncratic volatility uses the market model's abnormal returns, because the Fama-French factors are revised after the fact.
+- 2026-12-17: Regime features: 2,748 sessions; VIX at 82.69 on 16 March 2020 and 9.14 on 3 November 2017, SPY's 20-session volatility at 67% and 4.7% annualized on those days, correlated 0.81 with VIX.
+  Events per week peak in February, May, August and November at 1,200 to 1,500 and drop to single digits around the holidays; 99.3% of them are Earnings Events, so the count is the earnings-season intensity, and no separate measure of it was added.
+  It counts 8-K Events only: 6-K releases and officer changes need the Research model's classification.
 
 ## 8. Lookahead and robustness
 
@@ -552,6 +565,7 @@ Filled in during implementation.
 - Prices: 22.9 million raw bars, 11,349 securities (10,643 equity, 354 funds, 352 notes), 10,243 companies with equity, 16.4 million daily total returns.
 - Universe size: 4,603 (June 2016) to 5,385 (June 2023) companies a day, 5,071 on 7 December 2026; without market capitalization on 1 June 2023: 250.
 - Baseline range coverage 2017-2026 on days without Events: 79.9% (80% range) and 94.9% (95% range), one and five days.
+- Forecasting feature tables: 13.7 million company-days and 2,748 sessions, 2016-2026; Events per week up to 1,506 (2022), 99.3% of them Earnings Events.
 - Daily returns corrected for corporate actions listed under the symbol a security had just left: 53 of 16.4 million; unflagged in-Universe moves above +200% or below -75% left: 1,237.
 - SEC snapshot checks: the 5 December 2026 submissions file matches EDGAR's full index on all 1,538,616 filings, the Financial Statement Data Sets on all 317,191 shared acceptance times, and the XBRL feed on 763,750 of 763,823 to the second (the other 73, of 24 October 2019, are the feed's errors); the faulty 11 December file listed 52,298 filings EDGAR never disseminated and moved 4,174 acceptance times of filings the project uses (29 filers), SEC's rebuild of 12 December still moved 2,953 and listed 52,672 phantoms, that of 15 December moved 2,726 and listed 52,298, and that of 16 December still moved 2,259; all 3,438 index pages in the raw store state the 5 December file's header fields.
 - Development sample annual reports 2020-2023: 190; sectioned at item headings: 166 of 178 10-Ks, 4 of 8 20-Fs.

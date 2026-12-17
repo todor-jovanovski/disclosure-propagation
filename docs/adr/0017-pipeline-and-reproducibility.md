@@ -1,6 +1,6 @@
 # One set of pipeline steps runs both the backfill and the live pipeline; cached model outputs are the record
 
-Every dataset is produced by a pipeline step partitioned by filing, Event or year, registered in one registry and run by a small runner that recomputes only stale partitions; the live pipeline calls the same steps on new filings, so the product cannot drift from the research.
+Every dataset is produced by a pipeline step partitioned by filing, Event, corpus or year, registered in one registry and run by a small runner that recomputes only stale partitions; the live pipeline calls the same steps on new filings, so the product cannot drift from the research.
 Research models are self-hosted behind an OpenAI-compatible server: vLLM on the in-house GPU machine, in batch-invariant mode where the GPU supports it.
 The content-addressed output cache, keyed by model hash, runtime, prompt version and input hash, is the record that results rest on, and reruns report their agreement with it.
 Every result carries a Run manifest.
