@@ -12,11 +12,14 @@ The steps are the backfill's own (ADR-0017), so the live system serves exactly w
 computes.
 """
 
+import fcntl
 import logging
 import time as clock
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
+from pathlib import Path
 from typing import Protocol
 
 from disprop.api import responses
@@ -77,6 +80,22 @@ class CycleReport:
     pushed: int
 
 
+class LoopRunningError(RuntimeError):
+    pass
+
+
+@contextmanager
+def only_loop(path: Path) -> Iterator[None]:
+    """Hold a store's live loop lock: two loops would publish over each other and push twice."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise LoopRunningError(f"a live loop already runs on this store ({path})") from None
+        yield
+
+
 class LiveLoop:
     def __init__(self, settings: ApiSettings, pusher: Pusher | None) -> None:
         self._settings = settings
@@ -101,6 +120,10 @@ class LiveLoop:
 
     def run(self, cycles: int | None = None, sleep: Callable[[float], None] = clock.sleep) -> None:
         """Cycle until stopped, or `cycles` times; a failed cycle is recorded and the next runs."""
+        with only_loop(self._settings.state_path.with_name("live.lock")):
+            self._cycles(cycles, sleep)
+
+    def _cycles(self, cycles: int | None, sleep: Callable[[float], None]) -> None:
         done = 0
         while cycles is None or done < cycles:
             started = clock.monotonic()

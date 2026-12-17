@@ -13,7 +13,14 @@ from disprop.api.settings import ApiSettings
 from disprop.api.state import DeviceStore, HoldingsStore, LiveState
 from disprop.http import HttpClient
 from disprop.live import loop as live_loop
-from disprop.live.loop import PUSH_SPACING, RECEIPT_DELAY, CycleReport, LiveLoop
+from disprop.live.loop import (
+    PUSH_SPACING,
+    RECEIPT_DELAY,
+    CycleReport,
+    LiveLoop,
+    LoopRunningError,
+    only_loop,
+)
 from disprop.live.push import NOT_REGISTERED, ExpoPush, Ticket, silent_message
 from disprop.steps.prices import DAILY_BARS_TABLE_SCHEMA, FIRST_BAR_DATE, planned_fetches
 from tests import serving_store
@@ -279,6 +286,13 @@ def test_the_cycle_after_a_nightly_refresh_reads_the_clock_again(
     loop.run(cycles=1)
 
     assert cycled == [refreshed]
+
+
+def test_a_second_loop_on_the_same_store_refuses_to_start(tmp_path: Path, published: Path) -> None:
+    loop, state = make_loop(tmp_path, published, FakePusher())
+
+    with only_loop(state.with_name("live.lock")), pytest.raises(LoopRunningError):
+        loop.run(cycles=1)
 
 
 def test_a_nightly_fetch_asks_only_for_the_sessions_after_each_querys_latest_bar() -> None:

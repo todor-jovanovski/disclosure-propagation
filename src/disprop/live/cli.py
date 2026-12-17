@@ -36,12 +36,16 @@ def run(
 ) -> None:
     """Poll EDGAR, publish what is new and wake the devices; refresh prices nightly."""
     from disprop.api.settings import ApiSettings
-    from disprop.live.loop import LiveLoop
+    from disprop.live.loop import LiveLoop, LoopRunningError
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
     settings = ApiSettings()
-    LiveLoop(settings, _pusher(settings)).run(cycles)
+    try:
+        LiveLoop(settings, _pusher(settings)).run(cycles)
+    except LoopRunningError as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(1) from None
 
 
 @app.command()
