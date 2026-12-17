@@ -10,7 +10,7 @@ Each row also records when the system first read its index page and whether the 
 After each publish that adds a filing, the live loop (`disprop live run`) asks the API's own `updates` function for the user's updates of the past day and, if a push has not announced one of them yet, sends every registered device a silent push through Expo's push service.
 A push carries no content, only when it was sent: it wakes the app, which checks the updates feed and decides on the device how each update reaches the user (ADR-0024), so Expo, Apple and Google learn only when one was sent.
 On iOS it is a background notification at Apple's low priority, on Android a high-priority data message.
-Pushes go at least 20 minutes apart, within Apple's advice of two or three background notifications an hour; updates that arrive in between go with the next push.
+Pushes go at least 20 minutes apart, within Apple's advice of two or three background notifications an hour; updates that arrive in between go with the next push, and so do those of a push Expo refused for every device.
 The app registers its Expo push token with the API on every launch, receipts are checked a quarter of an hour after sending, and a token that no longer reaches its app is forgotten.
 Once a night, between 01:00 Eastern, when the last session's daily bars are final, and 06:00, when EDGAR opens, the loop fetches those bars, rebuilds the price tables the serving database reads and publishes; the refresh holds up the polls for about half an hour, so a night it missed, as while the machine was down, waits for the next.
 
@@ -29,4 +29,4 @@ The app's build enables remote notifications and the Time Sensitive entitlement,
 The app needs an Expo project, set by `eas init`, before it can get a push token; until then, and wherever a push is lost, it checks when the user opens it and when iOS runs its background check, and each decision logs which of these, or a push, made the app check.
 Apple does not guarantee background notifications and delivers none to an app the user has force-quit, so the field study's protocol keeps the app in the app switcher, and the latency from acceptance to decision is reported.
 6-K releases become updates only once the Research model classifies them, so foreign issuers' releases wait for the GPU machine, as spec 15 says; 8-K releases need no model.
-The loop runs where the API does, on the GPU machine under a process manager (ADR-0021), and reports its latest poll, push and failure in the API's status.
+The loop runs where the API does, on the GPU machine under a process manager (ADR-0021), and reports its latest poll, push and failure in the API's status, with why the latest push reached no device if it did.

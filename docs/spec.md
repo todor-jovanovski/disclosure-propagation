@@ -525,7 +525,7 @@ The architecture keeps every deferred item addable without restructuring:
 - New annual reports update Links in a nightly batch, which also refreshes Baseline ranges and Context feeds.
 - Deployed models stay frozen with online recalibration; retraining creates a logged model version shown in the app.
 - Every live forecast is written to the Prospective forecast log before its outcome exists, with a daily hash committed to git.
-- Monitoring covers pipeline failures, filings missing against the EDGAR daily index, coverage drift per Calibration group and latency; each live filing records when the system first read it and whether the feed or the daily index found it, and the API's status reports the loop's latest poll, push and failure.
+- Monitoring covers pipeline failures, filings missing against the EDGAR daily index, coverage drift per Calibration group and latency; each live filing records when the system first read it and whether the feed or the daily index found it, and the API's status reports the loop's latest poll, push and failure, and why the latest push reached no device if it did.
 
 ## 16. Product
 
