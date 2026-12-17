@@ -151,10 +151,12 @@ class View:
 
     def close(self) -> None:
         """Let the database be replaced by a newer publish; the view reads nothing after."""
-        self.cursor.close()
-        if self._release is not None:
-            self._release, release = None, self._release
-            release()
+        try:
+            self.cursor.close()
+        finally:
+            if self._release is not None:
+                self._release, release = None, self._release
+                release()
 
     def rows(self, query: str, parameters: Mapping[str, Any]) -> list[tuple[Any, ...]]:
         return self.cursor.execute(query, dict(parameters)).fetchall()
