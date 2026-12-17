@@ -234,12 +234,24 @@ def _scan(context: Context) -> dict[date, list[dict[str, Any]]]:
     """The feed's entries on the live dates that no stored partition lists, by filing date.
 
     Each form's pages are read newest first until one reaches a filing listed `SETTLE` ago or
-    more, or one dated before the first live date, so a poll usually reads one page a form.
+    more, one on a closed date, whose daily index lists every filing below it, or one dated before
+    the first live date, so a poll usually reads one page a form.
     """
     now = utc_now()
     first = date.fromisoformat(live_days(context)[0])
     listings = _listings(context)
     listed = dict(listings.group_by("accession").agg(pl.col("listed_at").min()).iter_rows())
+    closed: dict[date, bool] = {}
+
+    def settled(entry: edgar_live.FeedEntry) -> bool:
+        if entry.filed < first:
+            return True
+        if entry.accession in listed:
+            return listed[entry.accession] <= now - SETTLE
+        if entry.filed not in closed:
+            closed[entry.filed] = is_closed(context, entry.filed)
+        return closed[entry.filed]
+
     found: dict[date, list[dict[str, Any]]] = defaultdict(list)
     for form in LIVE_FORMS:
         for start in range(0, edgar_live.FEED_DEPTH, edgar_live.FEED_PAGE):
@@ -257,12 +269,7 @@ def _scan(context: Context) -> dict[date, list[dict[str, Any]]]:
                             "listed_at": now,
                         }
                     )
-            settled = now - SETTLE
-            reached = any(
-                entry.filed < first or listed.get(entry.accession, now) <= settled
-                for entry in entries
-            )
-            if reached or len(entries) < edgar_live.FEED_PAGE:
+            if any(settled(entry) for entry in entries) or len(entries) < edgar_live.FEED_PAGE:
                 break
     return found
 

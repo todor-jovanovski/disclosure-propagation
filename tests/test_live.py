@@ -320,6 +320,24 @@ def test_a_filing_listed_late_below_newer_ones_is_listed_within_the_settling_tim
     assert fake.requests == ["feed 8-K 0", "feed 6-K 0"]
 
 
+def test_a_poll_stops_at_the_filings_of_a_closed_date_though_the_feed_never_listed_them(
+    tmp_path: Path, fake: FakeEdgar
+) -> None:
+    # Started after the daily index closed yesterday, before today's first filing.
+    yesterday = TODAY - timedelta(days=1)
+    accessions = [f"0000000010-26-{n:06d}" for n in range(150)]
+    for accession in accessions:
+        fake.pages[accession] = filing_page("8-K", yesterday, "2026-12-15 15:00:00", [10])
+    fake.daily[yesterday] = daily_index(*((10, "8-K", a, yesterday) for a in accessions))
+    poll(tmp_path, fake, yesterday)
+    fake.feed["8-K"] = [entry("8-K", 10, accession, yesterday) for accession in accessions]
+
+    fake.requests.clear()
+    poll(tmp_path, fake, TODAY)
+
+    assert fake.requests == ["feed 8-K 0", "feed 6-K 0"]
+
+
 def test_a_listed_filing_whose_page_came_only_by_the_daily_index_counts_as_found_by_the_feed(
     tmp_path: Path, fake: FakeEdgar
 ) -> None:
