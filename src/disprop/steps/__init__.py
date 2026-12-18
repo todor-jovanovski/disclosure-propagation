@@ -19,6 +19,7 @@ from disprop.steps import (
     industries,
     links,
     listings,
+    live,
     masking,
     network,
     networks,
@@ -39,6 +40,7 @@ def build_registry() -> Registry:
     return Registry(
         [
             *sec.STEPS,
+            *live.STEPS,
             *calendar.STEPS,
             *events.STEPS,
             *factors.STEPS,

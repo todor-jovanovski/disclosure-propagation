@@ -3,7 +3,7 @@
 // and the behavior measures of the course document. Node runs this module directly for
 // `pnpm --filter @disprop/mobile evaluate`, so it imports only by relative paths.
 import { expected, learn, newBandit, type Bandit } from './bandit.ts';
-import type { Decision, Response } from './decisions.ts';
+import type { Decision, Response, Trigger } from './decisions.ts';
 import { certain, MODES, ruleMode, URGENT, type Mode, type Probabilities } from './policies.ts';
 
 /** A policy to evaluate: its probability of each mode for a logged decision. */
@@ -85,6 +85,11 @@ export type Behavior = {
   urgentDelayed: number;
   interruptionsPerDay: number;
   byMode: Record<Mode, number>;
+  /** The median minutes from a filing's acceptance to the decision on its update, as of the
+   * moment the app answered, which in a replay differs from the phone's clock. */
+  minutesToDecision: number | null;
+  /** What made the app check, for each decision: pushes make decision moments follow filings. */
+  byTrigger: Record<Trigger, number>;
 };
 
 /** What the logged behavior was: the course document's measures. */
@@ -101,19 +106,29 @@ export function behavior(decisions: Decision[], responses: Response[]): Behavior
     .map((minutes) => Math.max(minutes, 0))
     .sort((a, b) => a - b);
   const byMode = { notify: 0, digest: 0, widget: 0 };
-  for (const decision of decisions) byMode[decision.mode] += 1;
+  const byTrigger = { push: 0, background: 0, foreground: 0, clock: 0, manual: 0 };
+  for (const decision of decisions) {
+    byMode[decision.mode] += 1;
+    byTrigger[decision.trigger] += 1;
+  }
+  const lags = decisions
+    .map((decision) => (Date.parse(decision.moment) - Date.parse(decision.updateAt)) / 60_000)
+    .map((minutes) => Math.max(minutes, 0))
+    .sort((a, b) => a - b);
   return {
     decisions: decisions.length,
     responseRate: decisions.length
       ? decisions.filter((decision) => decision.reward !== null && decision.reward > 0).length /
         decisions.length
       : 0,
-    minutesToOpen: waits.length ? waits[Math.floor(waits.length / 2)] : null,
+    minutesToOpen: median(waits),
     urgentDelayed: decisions.filter(
       (decision) => decision.mode !== 'notify' && ruleMode(decision.urgency, 1) === 'notify'
     ).length,
     interruptionsPerDay: byMode.notify / days(decisions),
     byMode,
+    minutesToDecision: median(lags),
+    byTrigger,
   };
 }
 
@@ -121,6 +136,11 @@ function days(decisions: Decision[]): number {
   const times = decisions.map((decision) => Date.parse(decision.decidedAt));
   if (!times.length) return 1;
   return Math.max((Math.max(...times) - Math.min(...times)) / 86_400_000, 1);
+}
+
+/** The middle of sorted values, the upper one of an even count; null for none. */
+function median(sorted: number[]): number | null {
+  return sorted.length ? sorted[Math.floor(sorted.length / 2)] : null;
 }
 
 function mean(values: number[]): number {

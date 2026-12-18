@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -139,3 +140,17 @@ def test_a_selection_reads_only_its_columns(tmp_path: Path) -> None:
     assert tables.select("prices", rows).columns == ["symbol", "cik"]
     tables.write("prices", "all", frame.with_columns(pl.col("close") * 2), "x")
     assert tables.view_digest("prices", rows) == digest
+
+
+def test_writers_of_a_partition_at_once_leave_one_whole_file(tmp_path: Path) -> None:
+    tables = Tables(tmp_path)
+    frames = [pl.DataFrame({"n": list(range(n, n + 200_000))}) for n in range(8)]
+
+    def write(frame: pl.DataFrame) -> None:
+        tables.write("d", "p", frame, "f")
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(write, frames))
+
+    assert any(tables.read("d", ["p"]).equals(frame) for frame in frames)
+    assert [path.name for path in tmp_path.joinpath("d").iterdir()] == ["p.parquet"]

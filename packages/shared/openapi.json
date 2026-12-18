@@ -301,6 +301,43 @@
         ]
       }
     },
+    "/v1/devices": {
+      "put": {
+        "summary": "Put Device",
+        "description": "Register this device's push token, so that the live pipeline wakes it when updates\narrive; the app registers on every launch, since the token can change.",
+        "operationId": "put_device",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Device"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Device"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/v1/portfolio": {
       "get": {
         "summary": "Get Portfolio",
@@ -997,6 +1034,31 @@
         ],
         "title": "CompanyNetwork"
       },
+      "Device": {
+        "properties": {
+          "push_token": {
+            "type": "string",
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Push Token"
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "ios",
+              "android"
+            ],
+            "title": "Platform"
+          }
+        },
+        "type": "object",
+        "required": [
+          "push_token",
+          "platform"
+        ],
+        "title": "Device",
+        "description": "A device whose app receives pushes: silent ones that wake it to check for updates."
+      },
       "Disclosure": {
         "properties": {
           "accession": {
@@ -1479,6 +1541,65 @@
         ],
         "title": "LinkEvidence",
         "description": "One annual report's statement of a Link, with its Verified quotes."
+      },
+      "LiveStatus": {
+        "properties": {
+          "polled_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Polled At"
+          },
+          "pushed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pushed At"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "push_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Push Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "polled_at",
+          "pushed_at",
+          "error",
+          "push_error"
+        ],
+        "title": "LiveStatus",
+        "description": "The live pipeline's latest poll of EDGAR and its latest push (spec 15)."
       },
       "Partner": {
         "properties": {
@@ -2215,6 +2336,16 @@
             ],
             "title": "Filings Through"
           },
+          "live": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LiveStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "notes": {
             "items": {
               "type": "string"
@@ -2229,6 +2360,7 @@
           "serving",
           "prices_through",
           "filings_through",
+          "live",
           "notes"
         ],
         "title": "Status"

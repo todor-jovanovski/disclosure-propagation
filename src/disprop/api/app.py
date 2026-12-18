@@ -7,7 +7,7 @@ now; the holdings are the user's current ones at every moment.
 import json
 import secrets
 from collections.abc import Iterator
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated
 
@@ -18,7 +18,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from disprop.api import models, responses
 from disprop.api.serving import Serving, ServingUnavailableError, View, aware
-from disprop.api.state import HoldingsStore
+from disprop.api.state import DeviceStore, HoldingsStore, LiveState
 
 API_VERSION = "1"
 SEARCH_LIMIT = 20
@@ -54,7 +54,7 @@ def _view(
     try:
         yield view
     finally:
-        view.cursor.close()
+        view.close()
 
 
 def _current(request: Request) -> Iterator[View]:
@@ -63,11 +63,15 @@ def _current(request: Request) -> Iterator[View]:
     try:
         yield view
     finally:
-        view.cursor.close()
+        view.close()
 
 
 def _holdings_store(request: Request) -> HoldingsStore:
     return request.app.state.holdings
+
+
+def _device_store(request: Request) -> DeviceStore:
+    return request.app.state.devices
 
 
 HistorySessions = Annotated[
@@ -81,6 +85,7 @@ HistorySessions = Annotated[
 AsOf = Annotated[View, Depends(_view)]
 Current = Annotated[View, Depends(_current)]
 Store = Annotated[HoldingsStore, Depends(_holdings_store)]
+Devices = Annotated[DeviceStore, Depends(_device_store)]
 
 
 def _not_found(what: str) -> HTTPException:
@@ -102,6 +107,8 @@ def create_app(*, token: str, serving: Path, state: Path) -> FastAPI:
     app.state.token = token
     app.state.serving = Serving(serving)
     app.state.holdings = HoldingsStore(state)
+    app.state.devices = DeviceStore(state)
+    app.state.live = LiveState(state)
 
     @app.exception_handler(ServingUnavailableError)
     def _unavailable(_: Request, error: ServingUnavailableError) -> JSONResponse:
@@ -110,8 +117,9 @@ def create_app(*, token: str, serving: Path, state: Path) -> FastAPI:
     router = APIRouter(prefix=f"/v{API_VERSION}", dependencies=[Depends(_authorize)])
 
     @router.get("/status")
-    def get_status(view: Current) -> models.Status:
-        return responses.status(view, API_VERSION)
+    def get_status(view: Current, request: Request) -> models.Status:
+        live: LiveState = request.app.state.live
+        return responses.status(view, API_VERSION, live.status())
 
     @router.get("/companies")
     def search_companies(
@@ -154,6 +162,13 @@ def create_app(*, token: str, serving: Path, state: Path) -> FastAPI:
             )
         store.replace(holdings)
         return store.read()
+
+    @router.put("/devices", responses={422: {}})
+    def put_device(devices: Devices, device: models.Device) -> models.Device:
+        """Register this device's push token, so that the live pipeline wakes it when updates
+        arrive; the app registers on every launch, since the token can change."""
+        devices.register(device, datetime.now(UTC))
+        return device
 
     @router.get("/portfolio")
     def get_portfolio(view: AsOf, store: Store) -> models.Portfolio:

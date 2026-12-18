@@ -258,8 +258,22 @@ def merge_events(disclosures: pl.DataFrame, sessions: pl.DataFrame) -> pl.DataFr
     )
 
 
+def known_filings(context: Context) -> pl.DataFrame:
+    """The filings table and, after its snapshot, the filings the live pipeline has read."""
+    filings = context.tables.read("filings")
+    live_partitions = context.tables.partitions("live_filings")
+    if not live_partitions:
+        return filings
+    live = (
+        context.tables.read("live_filings", live_partitions)
+        .select(filings.columns)
+        .join(filings, on=["cik", "accession"], how="anti")
+    )
+    return pl.concat([filings, live])
+
+
 def _event_filings(context: Context, _: str) -> pl.DataFrame:
-    return find_event_filings(context.tables.read("filings"), context.tables.read("sessions"))
+    return find_event_filings(known_filings(context), context.tables.read("sessions"))
 
 
 def event_disclosure_accessions(context: Context, *, earnings_only: bool = False) -> list[str]:
@@ -337,10 +351,10 @@ def _events(context: Context, corpus: str) -> pl.DataFrame:
 
 EVENT_FILINGS = Step(
     name="event_filings",
-    version="1",
+    version="2",
     compute=_event_filings,
     partitions=lambda _: ["all"],
-    inputs=("filings", "sessions"),
+    inputs=("filings", "live_filings", "sessions"),
     checks=(
         checks.schema(EVENT_FILINGS_SCHEMA),
         checks.not_null("cik", "accession", "accepted_at", "event_date", "day0", "window_end"),

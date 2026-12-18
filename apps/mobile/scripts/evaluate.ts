@@ -53,7 +53,14 @@ console.log(
 console.log(`| Urgent updates delayed | ${logged.urgentDelayed} |`);
 console.log(`| Interruptions per day | ${round(logged.interruptionsPerDay)} |`);
 console.log(
-  `| Notified, Digest, widget | ${logged.byMode.notify}, ${logged.byMode.digest}, ${logged.byMode.widget} |\n`
+  `| Notified, Digest, widget | ${logged.byMode.notify}, ${logged.byMode.digest}, ${logged.byMode.widget} |`
+);
+console.log(
+  `| Median minutes from filing to decision | ${logged.minutesToDecision === null ? 'n/a' : round(logged.minutesToDecision)} |`
+);
+const { push, background, foreground, clock, manual } = logged.byTrigger;
+console.log(
+  `| Decided after a push, a background check, opening the app, the clock, by hand | ${push}, ${background}, ${foreground}, ${clock}, ${manual} |\n`
 );
 
 const model = train(training);

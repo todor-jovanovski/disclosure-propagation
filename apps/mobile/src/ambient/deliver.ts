@@ -2,7 +2,7 @@ import { displayName, eventName } from '@disprop/shared';
 
 import { newBandit, thompson, type Bandit } from '@/ambient/bandit';
 import type { Context } from '@/ambient/context';
-import type { Decision } from '@/ambient/decisions';
+import type { Decision, Trigger } from '@/ambient/decisions';
 import { nextDigest } from '@/ambient/digest';
 import { FEATURES, features, type Update } from '@/ambient/features';
 import { interruptibility } from '@/ambient/interruptibility';
@@ -29,6 +29,7 @@ export type Delivery = {
   /** The moment the API answered as of, and whether it is a replay of the past. */
   moment: string;
   replay: boolean;
+  trigger: Trigger;
   preferences: Preferences;
   random: () => number;
   sense: () => Promise<Context>;
@@ -61,10 +62,12 @@ export async function deliver(updates: Update[], delivery: Delivery): Promise<De
     const decision: Decision = {
       updateId: update.update_id,
       eventId: update.event.event_id,
+      updateAt: update.at,
       title: updateTitle(update),
       decidedAt: now.toISOString(),
       moment: delivery.moment,
       replay: delivery.replay,
+      trigger: delivery.trigger,
       policy: preferences.policy,
       mode,
       propensity: probabilities[mode],
