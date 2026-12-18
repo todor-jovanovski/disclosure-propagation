@@ -39,20 +39,19 @@ type Target = components['schemas']['Target'];
 export default function EventScreen() {
   const { id, source } = useLocalSearchParams<{ id: string; source?: string }>();
   const event = useEvent(id);
+  // Once per visit: the sections mount again whenever the Event loads as of a new moment.
+  useOpened(id, source);
   return (
     <Screen onRefresh={() => event.refetch()}>
       <AsOfBanner />
-      <QueryState query={event}>
-        {(data) => <EventSections detail={data} source={source} />}
-      </QueryState>
+      <QueryState query={event}>{(data) => <EventSections detail={data} />}</QueryState>
     </Screen>
   );
 }
 
-function EventSections({ detail, source }: { detail: Detail; source: string | undefined }) {
+function EventSections({ detail }: { detail: Detail }) {
   const { event, shock_card: card } = detail;
   const company = event.company;
-  useOpened(event.event_id, source);
   return (
     <>
       <Stack.Screen options={{ title: companySymbol(company) }} />
