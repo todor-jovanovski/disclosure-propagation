@@ -28,6 +28,7 @@ Once a night, between 01:00 Eastern, when the last session's daily bars are fina
 ## Consequences
 
 The app's build enables remote notifications and the Time Sensitive entitlement, so iOS builds need the paid Apple Developer Program; the author chose it on 16 December 2026 for the field study (ADR-0024).
+A development build for a free Personal Team (`DISPROP_IOS_FREE_TEAM`) leaves both out, under a bundle identifier of its own, for running the app on an iPhone without the paid program.
 The app needs an Expo project, set by `eas init`, before it can get a push token; until then, and wherever a push is lost, it checks when the user opens it and when iOS runs its background check, and each decision logs which of these, or a push, made the app check.
 Apple does not guarantee background notifications and delivers none to an app the user has force-quit, so the field study's protocol keeps the app in the app switcher, and the latency from acceptance to decision is reported.
 6-K releases become updates only once the Research model classifies them, so foreign issuers' releases wait for the GPU machine, as spec 15 says; 8-K releases need no model.

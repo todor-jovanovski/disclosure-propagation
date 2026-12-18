@@ -569,7 +569,7 @@ This section is the Ambient Intelligence course component.
 - Raw data and the serving database are backed up to storage the author controls.
 - The API is reachable only over a Tailscale private network with a device token.
 - Pushes are silent and carry only when they were sent; the notifications the app shows carry only the Event and its Expected impact.
-- The app is installed as local builds on iOS and Android; iOS builds are signed by the paid Apple Developer Program, which remote push and Time Sensitive notifications need.
+- The app is installed as local builds on iOS and Android; iOS builds are signed by the paid Apple Developer Program, which remote push and Time Sensitive notifications need, and a development build without both can be signed by a free Personal Team ([ADR-0025](adr/0025-live-filings-and-silent-push.md)).
 - The repository is public on GitHub under the MIT license, without data, and CI runs on GitHub Actions.
 - `main` cannot be force-pushed or deleted, and a pull request merges into it with a merge commit once CI passes.
 
