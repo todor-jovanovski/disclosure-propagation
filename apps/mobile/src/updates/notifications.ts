@@ -81,12 +81,14 @@ export async function notify(update: Update): Promise<void> {
   });
 }
 
-/** Schedules the Digest notification at `at`, replacing the one scheduled before. */
+/** Schedules the Digest notification at `at`, replacing the one scheduled for that time. Each
+ * time has its own, so a Digest still pending at a time the user has since changed comes too. */
 export async function scheduleDigest(decisions: Decision[], at: Date): Promise<void> {
-  await cancelScheduledNotificationAsync(DIGEST);
+  const identifier = `${DIGEST}-${at.toISOString()}`;
+  await cancelScheduledNotificationAsync(identifier);
   if (!decisions.length) return;
   await scheduleNotificationAsync({
-    identifier: DIGEST,
+    identifier,
     content: {
       ...digestContent(decisions.map((decision) => decision.title)),
       data: { digest: true },
