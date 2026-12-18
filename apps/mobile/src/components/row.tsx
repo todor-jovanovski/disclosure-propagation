@@ -6,11 +6,12 @@ import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 /** A row with an optional mark before it, a label with a detail and chips under it, and a value on
- * the right; pressable when `onPress` is given. */
+ * the right; pressable when `onPress` is given. The detail shows two lines unless `fullDetail`. */
 export function Row({
   leading,
   label,
   detail,
+  fullDetail = false,
   accessory,
   value,
   valueDetail,
@@ -20,6 +21,7 @@ export function Row({
   leading?: ReactNode;
   label: ReactNode;
   detail?: ReactNode;
+  fullDetail?: boolean;
   accessory?: ReactNode;
   value?: ReactNode;
   valueDetail?: ReactNode;
@@ -33,7 +35,10 @@ export function Row({
       <View style={styles.left}>
         <ThemedText type="strong">{label}</ThemedText>
         {detail ? (
-          <ThemedText type="small" themeColor="textSecondary" numberOfLines={2}>
+          <ThemedText
+            type="small"
+            themeColor="textSecondary"
+            numberOfLines={fullDetail ? undefined : 2}>
             {detail}
           </ThemedText>
         ) : null}

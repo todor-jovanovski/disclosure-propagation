@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
 import { Switch, StyleSheet, View } from 'react-native';
 
 import { exportLog } from '@/ambient/export';
@@ -75,12 +76,14 @@ export function DeliverySettings() {
   const valid = !times.includes(null) && !quiet.includes(null);
   const [known, setKnown] = useState(() => readKnown(preferences));
   const refresh = (next: Preferences) => setKnown(readKnown(next));
+  // The tab stays mounted, so the log's counts and the places are read again whenever it shows.
+  useFocusEffect(useCallback(() => setKnown(readKnown(readPreferences())), []));
   const { learned, decisions, settled } = known;
 
   async function toggle(sensor: Sensor, on: boolean) {
     const allowed = on ? await ALLOW[sensor]() : true;
     if (!on && sensor === 'location') await stopLearningPlaces();
-    if (on && !allowed) setNote(`The ${sensor} permission was not given.`);
+    setNote(on && !allowed ? `The ${sensor} permission was not given.` : null);
     save({ ...preferences, sensors: { ...preferences.sensors, [sensor]: on && allowed } });
   }
 
@@ -125,6 +128,7 @@ export function DeliverySettings() {
             key={sensor}
             label={label}
             detail={detail}
+            fullDetail
             value={
               <Switch
                 accessibilityLabel={label}
