@@ -95,9 +95,13 @@ class AlpacaClient:
         self._headers = {"APCA-API-KEY-ID": key_id, "APCA-API-SECRET-KEY": secret_key}
 
     def daily_bars(
-        self, symbols: Sequence[str], start: date, end: date, asof: date
+        self, symbols: Sequence[str], start: date, end: date, asof: date | None
     ) -> pl.DataFrame:
-        """Unadjusted daily bars, one row per queried symbol and session."""
+        """Unadjusted daily bars, one row per queried symbol and session.
+
+        Without `asof` Alpaca skips its symbol mapping and returns only the bars traded under each
+        symbol itself, of whichever securities used it.
+        """
         params = {
             "symbols": ",".join(symbols),
             "timeframe": "1Day",
@@ -105,7 +109,7 @@ class AlpacaClient:
             "end": end.isoformat(),
             "adjustment": "raw",
             "feed": "sip",
-            "asof": asof.isoformat(),
+            "asof": asof.isoformat() if asof else "-",
             "limit": str(MAX_BARS_LIMIT),
         }
         frames = [

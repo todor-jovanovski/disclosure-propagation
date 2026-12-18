@@ -1,8 +1,11 @@
 """Daily prices from Alpaca: raw bars per ticker-map query, and every corporate action.
 
 Each common-equity symbol in the ticker map is queried with `asof` set to its `valid_on` date, so
-Alpaca returns the whole history of the security that held the symbol then, across renames. Bars
-are partitioned by the symbol's first letter, so a failed fetch costs one letter, not the run.
+Alpaca returns the whole history of the security that held the symbol then, across renames. Each
+of these symbols, and each symbol of Alpaca's corporate actions, is also queried without symbol
+mapping, which returns only the sessions traded under the symbol itself and so dates every ticker
+change exactly (the securities step). Bars are partitioned by the symbol's first letter, so a
+failed fetch costs one letter, not the run.
 """
 
 import logging
@@ -29,6 +32,8 @@ log = logging.getLogger(__name__)
 FIRST_BAR_DATE = date(2016, 1, 1)
 MARKET_SYMBOL = "SPY"
 SYMBOLS_PER_REQUEST = 100
+# Letters, with a class or series after a dot (BRK.B, ARNC.WI).
+SYMBOL = r"^[A-Z]+(\.[A-Z]+)?$"
 FETCH_WORKERS = 4
 EASTERN = ZoneInfo("America/New_York")
 
@@ -95,6 +100,46 @@ def _daily_bars(context: Context, partition: str) -> pl.DataFrame:
     return pl.concat(frames).sort("symbol", "asof", "session")
 
 
+def symbol_queries(listings: pl.DataFrame, actions: pl.DataFrame) -> list[str]:
+    """Every symbol of the ticker map and of Alpaca's corporate actions, the market ETF's among
+    them, so that each action's symbol is dated wherever it traded.
+
+    Actions also record CUSIP-like placeholders (032ESC014, XZW0), which the bars API refuses.
+    """
+    symbols = pl.concat(
+        [
+            listings.get_column("symbol"),
+            actions.get_column("symbol"),
+            actions.get_column("new_symbol"),
+            pl.Series([MARKET_SYMBOL]),
+        ]
+    )
+    symbols = symbols.drop_nulls()
+    return sorted(set(symbols.filter(symbols.str.contains(SYMBOL)).to_list()))
+
+
+def _symbol_bars(context: Context, partition: str) -> pl.DataFrame:
+    end = last_complete_session(context.tables.read("sessions"), datetime.now(UTC))
+    symbols = [
+        symbol
+        for symbol in symbol_queries(
+            context.tables.read("listings"), context.tables.read("corporate_actions")
+        )
+        if symbol.startswith(partition)
+    ]
+    client = alpaca_client(context)
+
+    def fetch(chunk: tuple[str, ...]) -> pl.DataFrame:
+        # Placeholder bars without trades carry a delisted symbol's last close for years.
+        return client.daily_bars(chunk, FIRST_BAR_DATE, end, None).filter(pl.col("volume") > 0)
+
+    with ThreadPoolExecutor(max_workers=FETCH_WORKERS) as pool:
+        frames = list(pool.map(fetch, batched(symbols, SYMBOLS_PER_REQUEST)))
+    if not frames:
+        return pl.DataFrame(schema=DAILY_BARS_SCHEMA)
+    return pl.concat(frames).sort("symbol", "session")
+
+
 def _years(_: Context) -> list[str]:
     return [str(year) for year in range(FIRST_BAR_DATE.year, datetime.now(UTC).year + 1)]
 
@@ -133,6 +178,21 @@ DAILY_BARS = Step(
     ),
 )
 
+SYMBOL_BARS = Step(
+    name="symbol_bars",
+    version="1",
+    compute=_symbol_bars,
+    partitions=_letters,
+    # Volatile like the bars: fetched once and refreshed with --force.
+    inputs=("listings", "corporate_actions", "sessions"),
+    volatile=True,
+    checks=(
+        checks.schema(DAILY_BARS_SCHEMA),
+        checks.not_null("symbol", "session", "close", "volume"),
+        checks.unique("symbol", "session"),
+    ),
+)
+
 CORPORATE_ACTIONS = Step(
     name="corporate_actions",
     version="1",
@@ -159,4 +219,4 @@ ALPACA_ASSETS = Step(
     ),
 )
 
-STEPS = (DAILY_BARS, CORPORATE_ACTIONS, ALPACA_ASSETS)
+STEPS = (DAILY_BARS, CORPORATE_ACTIONS, SYMBOL_BARS, ALPACA_ASSETS)
