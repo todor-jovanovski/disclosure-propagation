@@ -108,6 +108,8 @@ Context feeds never feed a model; headlines only remove Targets with their own n
 - Blank-check companies (SIC 6770), funds, ETFs, closed-end funds and over-the-counter stocks are excluded.
 - A company is listed only while it files with the SEC: a security still trading more than 400 days after its company's last filing carries a reused ticker and leaves the Universe.
 - Listing periods come from a point-in-time ticker map built from XBRL cover-page symbols, archived SEC ticker files and SEC's current ticker list, with end dates from Form 25 notices, joined to Alpaca bars by symbol and date.
+- A security's symbol on each session is the one its trades were reported under, which Alpaca's bars of each symbol by itself, without its symbol mapping, date exactly, because Alpaca's rename records start in 2019 and SEC's ticker file kept former tickers for years.
+- A trade belongs to one company: where Alpaca's history of a ticker runs on into its next holder's trades, so that two companies' securities carry the same bars, the company with the latest evidence of holding its security keeps them.
 - A security that a company's symbols find but that is a fund or exchange-traded or listed notes belongs to no company: notes by the company's cover-page titles, a security still trading also by its name in Alpaca's asset list or its symbol in SEC's fund ticker file, and one that stopped trading by its symbol in an archived capture of the fund ticker file taken while it traded.
 - Subsidiaries are merged into their listed parent, and a registrant that files its reports together with another lists no symbol that SEC's ticker file maps only to the other, so a utility's subsidiary never carries the utility's shares.
 - Market capitalization multiplies the latest share count known before the session by the price per ordinary share; a depositary share's ratio comes from its cover-page title when stated, else from its program's Form F-6 registrations, and a foreign issuer without a program lists its ordinary shares.
@@ -115,6 +117,7 @@ Context feeds never feed a model; headlines only remove Targets with their own n
 - A Target with its own Event inside the window is excluded from Transfer estimation and kept with a flag.
 - A Target that delists inside a Drift horizon receives its final return; performance-related delistings without one receive an exchange-specific replacement return estimated from the sample's own performance delistings with known final prices, following Shumway (1997).
 - Results are reported by size tercile, with a robustness run that includes stocks below $5.
+- A size tercile is a third of the session's Universe companies by market capitalization, and a company outside the Universe is placed by the same breakpoints, so a tercile is one size range wherever it is used.
 - The share of delisted firms that the ticker map recovers is measured and reported, because coverage before mandatory cover-page tagging (2019-2021) is incomplete.
 
 ### 3.3 Point-in-time model
@@ -168,6 +171,9 @@ Context feeds never feed a model; headlines only remove Targets with their own n
 
 - Daily total returns are computed from raw closes and each security's own splits, dividends and spin-offs, because Alpaca's adjusted bars apply dividends by ticker and so leak them between securities that used one ticker at different times.
 - A security's history ends where more than ten sessions pass without a trade, because a delisted ticker can carry placeholder bars and then another security's trades.
+- A split, stock dividend or exchange of shares changes the share count only on a session within a few of its recorded date whose price confirms it, because Alpaca's records include splits that never happened, misdated ones and spin-offs recorded as reverse splits; an unconfirmed spin-off of that kind leaves the session's return unknown.
+- Splits Alpaca never lists come from the company's XBRL facts, where a later filing reports an earlier period's share counts and EPS restated by the split's ratio; the ratio applies on the session between the two filings that it explains at the open, where several facts agree, a share count among them, and no recorded change falls between the filings.
+- A return that is likely wrong is left out: a bad print, which the next session undoes or reverses on thin volume, and a price that at least doubles while the shares traded shrink by about as much without a burst of volume, an exchange of shares that no record dates (new shares out of bankruptcy under the old ticker).
 - Announcement-window abnormal returns use a market model with SPY as the market.
 - Betas are estimated over trading days −250 to −21 relative to Day 0 with at least 120 valid days, using Dimson (1979) betas with one lead and one lag to correct for infrequent trading.
 - Drift abnormal returns use the Fama-French five factors plus momentum, estimated over the same window.
