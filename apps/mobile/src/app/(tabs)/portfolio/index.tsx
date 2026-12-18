@@ -53,6 +53,8 @@ export default function PortfolioScreen() {
       }>
       <Stack.Screen
         options={{
+          // Android puts the title beside the left button unless centered, as iOS always does.
+          headerTitleAlign: 'center',
           headerLeft: () => (
             <Link href="/updates">
               <ThemedText type="link">Updates</ThemedText>
