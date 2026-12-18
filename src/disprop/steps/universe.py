@@ -4,13 +4,15 @@ Each equity security's trading is attributed, session by session, to one company
 most recent evidence of holding its ticker (a maintained ticker-file sighting or the current list,
 then a cover page) or, for the successor in a holding-company reorganization, its first filing.
 Funds and notes that a company's symbols found belong to no company. A security can be found by
-several CIKs: a parent and a subsidiary filing one annual report, or the old and new
-registrant of a reorganization. A company's primary class is the security it holds with the highest
-trailing dollar volume. A company is in the Universe on a session when its primary class traded and,
-as of that session, it has a SIC code that is not a blank check (6770), a commodity pool (6221) or a
-closed-end fund or unit trust (6726), it is not an investment company, and it has filed with the SEC
-within 400 days, because a security still trading long after its company stopped filing carries a
-reused ticker (SunGard's SDS is now a ProShares fund, Blue Buffalo's BUFF an Innovator fund).
+several CIKs: a parent and a subsidiary filing one annual report, or the old and new registrant of
+a reorganization. Two securities can also carry the same trades, when Alpaca's history of a ticker
+runs on into its next holder's, and each such trade belongs to one company. A company's primary
+class is the security it holds with the highest trailing dollar volume. A company is in the
+Universe on a session when its primary class traded and, as of that session, it has a SIC code
+that is not a blank check (6770), a commodity pool (6221) or a closed-end fund or unit trust
+(6726), it is not an investment company, and it has filed with the SEC within 400 days, because a
+security still trading long after its company stopped filing carries a reused ticker (SunGard's
+SDS is now a ProShares fund, Blue Buffalo's BUFF an Innovator fund).
 
 Market capitalization multiplies the latest share count reported before the session (the cover
 page's, then the balance sheet's, then the weighted average for earnings per share) by the highest
@@ -40,6 +42,9 @@ PRIMARY_CLASS_WINDOW = 60
 MAX_FILING_GAP_DAYS = 400
 # Evidence that a company holds a ticker, strongest first when two arrive on one date.
 EVIDENCE_PRIORITY = {"ticker_file": 0, "cover_page": 1, "first_filing": 2}
+# Trades two companies' securities must share before one of them gives the shared sessions up;
+# shells trading 100 shares at $10 can coincide on a session or two.
+MIN_SHARED_TRADES = 3
 # Share counts by preference when several are reported in one filing.
 SHARE_CONCEPTS = {
     "EntityCommonStockSharesOutstanding": 0,
@@ -158,6 +163,50 @@ def session_owners(traded: pl.DataFrame, evidence: pl.DataFrame) -> pl.DataFrame
         .select("security", "session", pl.coalesce("cik", "first_cik").alias("cik"))
         .drop_nulls("cik")
     )
+
+
+def one_company_per_trade(
+    owned: pl.DataFrame, traded: pl.DataFrame, evidence: pl.DataFrame
+) -> pl.DataFrame:
+    """Session owners without a company whose security only repeats another's trades then.
+
+    Alpaca's history of a ticker can run on into the trades of the company that took it over or
+    succeeded it under the same symbol, so two securities carry identical bars: the AA that Alcoa
+    found in 2016 goes on as Alcoa Corporation's after the separation, while the old Alcoa became
+    Arconic and later Howmet. Where securities of different companies share at least
+    MIN_SHARED_TRADES trades, each shared session belongs to the company with the latest evidence
+    of holding its security by then. `owned` holds (security, session, cik), `traded` (security,
+    session, close, volume) and `evidence` (security, cik, date, kind).
+    """
+    trade = ["session", "close", "volume"]
+    known = evidence.select("security", "cik", pl.col("date").alias("evidenced")).unique()
+    latest = (
+        owned.sort("session")
+        .join_asof(
+            known.sort("evidenced"),
+            left_on="session",
+            right_on="evidenced",
+            by=["security", "cik"],
+            check_sortedness=False,
+        )
+        .join(traded.select("security", *trade), on=["security", "session"])
+    )
+    shared = latest.filter(pl.col("cik").n_unique().over(trade) > 1)
+    others = shared.select(*trade, pl.col("security").alias("other"), pl.col("cik").alias("by"))
+    repeated = (
+        shared.join(others, on=trade)
+        .filter(pl.col("cik") != pl.col("by"))
+        .filter(pl.len().over("security", "other") >= MIN_SHARED_TRADES)
+        .select("security", "session")
+        .unique()
+    )
+    newest = pl.col("evidenced").fill_null(date.min)
+    losers = (
+        shared.join(repeated, on=["security", "session"])
+        .filter(newest < newest.max().over(trade))
+        .select("security", "session", "cik")
+    )
+    return owned.join(losers, on=["security", "session", "cik"], how="anti")
 
 
 def primary_classes(traded: pl.DataFrame, owned: pl.DataFrame) -> pl.DataFrame:
@@ -420,7 +469,7 @@ def _universe(context: Context, _: str) -> pl.DataFrame:
         # A likely bad print keeps its session but not its return.
         pl.when(pl.col("suspect")).then(None).otherwise(pl.col("ret")).alias("ret"),
     )
-    owned = session_owners(traded, evidence)
+    owned = one_company_per_trade(session_owners(traded, evidence), traded, evidence)
     investment = set(
         companies.filter(pl.col("entity_type") == "investment").get_column("cik").to_list()
     )
@@ -438,7 +487,7 @@ def _universe(context: Context, _: str) -> pl.DataFrame:
 
 UNIVERSE = Step(
     name="universe",
-    version="5",
+    version="6",
     compute=_universe,
     partitions=lambda _: ["all"],
     inputs=(
