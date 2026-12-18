@@ -75,7 +75,7 @@ def universe_sizes(tables: Tables) -> pl.DataFrame:
     universe = (
         pl.scan_parquet(tables.glob("universe"))
         .filter(pl.col("in_universe"))
-        .select("session", "cik", "market_cap", "sic")
+        .select("session", "cik", "market_cap", "sic", "in_universe")
         .collect()
     )
     return size_groups(universe).select(
