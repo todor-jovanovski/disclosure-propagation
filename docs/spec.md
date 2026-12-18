@@ -552,7 +552,7 @@ This section is the Ambient Intelligence course component.
 - Interruptibility comes from rules on the sensed context, and a delivery policy weighs Urgency against it and chooses a Delivery mode: notify now, add to the next Digest, or update only the home-screen widget, which shows the portfolio's state at a glance.
 - The policy starts from rules and adapts to the user's responses with a contextual bandit (linear Thompson sampling); an update of Urgency 0.5 or more always notifies, with a Time Sensitive notification that passes through Focus, and raw context and learning stay on the device.
 - The app decides when the live pipeline's silent push wakes it, when the user opens it, or when the system runs its background check, and each decision logs which, since decision moments that follow the user's own phone use would sample the very context the policy learns about ([ADR-0025](adr/0025-live-filings-and-silent-push.md)).
-- Every decision is logged with its context, the probability of each mode, and the user's responses; a decision earns 1 when its update is opened within two hours of delivery and -0.5 for a notification dismissed or put off.
+- Every decision is logged with its context, the probability of each mode, and the user's responses; a decision earns 1 when its update is opened within two hours of delivery and -0.5 for a notification dismissed or put off; Android reports no dismissals, so there only "Not now" puts one off ([ADR-0024](adr/0024-delivery-on-the-device.md)).
 - It is evaluated in a single-user field study during an earnings season, comparing policies offline on the logged decisions and responses by inverse propensity scoring, its self-normalized form and doubly robust estimates.
 
 ### 16.3 Behavior

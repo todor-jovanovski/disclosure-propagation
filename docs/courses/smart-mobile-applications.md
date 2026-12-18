@@ -63,3 +63,4 @@ Times are typed on the phone's clock; those below are Central European Summer Ti
 - [ ] Remote push running: an Expo project (`eas init`) and its push credentials, the paid Apple Developer Program for iOS, and a Firebase project for Android
 - [x] Demo script, replaying the real data of May 2022
 - [x] Local iOS build run on the simulator against the real data
+- [x] Local Android build run on a phone against the real data, over USB

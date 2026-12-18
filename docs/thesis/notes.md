@@ -530,6 +530,14 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
 - 2026-12-17: Steady-state latency of the live filings, from a filing's acceptance to the system reading its index page, over the 180 8-Ks and 6-Ks accepted while the machine was awake on 16 and 17 December: median 47 seconds, 90th percentile 74 seconds, at most 237 seconds, in the rush when EDGAR opens at 06:00 Eastern; polls are 30 seconds apart.
 - 2026-12-17: The late index page, staged on the real feed with pages cut to 10 entries: an 8-K accepted at 07:44 Eastern, listed 46 seconds later, had its index page withheld until it was 12 entries down the feed, and was read in the next cycle, which read only the feed's newest page, so from its listing; its row keeps `via` = `feed` and the half hour between listing and reading.
   A 6-K withheld the same way was read in the first cycle after the loop restarted, so the listing outlives the process.
+- 2026-12-18: The app's first run on a physical phone, an Android 17 phone over USB, found thirteen faults, all fixed.
+  The background check never ran in a headless start, the way Android runs it with no screen, because the tasks were defined only in modules a screen imports; defined in the app's entry, the check ran headless in 8 seconds.
+  An Event screen recorded the user's opening again each time it reloaded, every minute while a replay's clock ran: 54 openings in 53 minutes for one visit, which would have inflated the rewards of a replay pilot.
+  On Android a notification answered with "Useful" or "Not now" stayed in the shade, the widget's tap opened nothing and a spacer hid its last line, the Motion sense lacked its permission, and the tab icons failed the launch; a Digest scheduled for a new time cancelled one still pending at the old time; and the status bar's colors, the Portfolio's title, and a cut-off description, a stale note and stale counts in Settings needed fixing.
+  Motion read "stationary" for a phone on a desk, and a release decided in a background check went to the Digest and then waited on the widget.
+- 2026-12-18: Android differs from iOS in two ways that touch the evaluation; the field study runs on an iPhone, where neither applies.
+  It does not tell the app when a notification is swiped away (Expo's notifications set no delete intent), so a dismissal earns nothing there and only "Not now" earns -0.5.
+  Without the exact-alarm permission, which Android 14 and later deny by default, a scheduled notification may come up to three quarters of its wait late: a Digest scheduled 4 minutes 49 seconds ahead came 3 minutes 37 seconds late, while the log keeps the scheduled time.
 
 ## 10. Discussion, limitations and future work
 

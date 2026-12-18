@@ -25,7 +25,7 @@ Phase 5 (the Gold set) has begun: its sample is drawn into `gold/` ([ADR-0012](d
 - A contact for SEC's EDGAR, which needs no key: SEC's fair-access policy asks every client to declare a User-Agent with a name and an email, set as `DISPROP_SEC_USER_AGENT`, and the client keeps to its request rate.
 - An [Alpaca](https://alpaca.markets) account, where a free paper-trading account's API keys give the daily prices, corporate actions and the asset list (`DISPROP_ALPACA_KEY_ID`, `DISPROP_ALPACA_SECRET_KEY`).
 - For the language-model steps only: an OpenAI-compatible server, such as vLLM on a GPU, serving the Research model `openai/gpt-oss-20b` with a context of at least 16,384 tokens (`DISPROP_LLM_*`); every other step runs on a laptop.
-- For the app: Node.js 24.3 or later, pnpm in the version `package.json` names, and Xcode or the Android SDK for a local build.
+- For the app: Node.js 24.3 or later, pnpm in the version `package.json` names, and Xcode or the Android SDK for a local build, the latter with `ANDROID_HOME` set to it.
 - For remote push only: an Expo project (`eas init` in `apps/mobile`, with its push credentials from `eas credentials`), the paid Apple Developer Program for iOS, whose builds enable remote notifications, and a Firebase project for Android; without them the app checks for updates when it is opened and when the system runs its background check.
 - About 25 GB of disk for the development corpus: SEC's bulk files, the filings and the tables built from them.
 
