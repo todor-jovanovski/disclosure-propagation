@@ -4,15 +4,13 @@ import { router } from 'expo-router';
 import { useEffect } from 'react';
 import { AppState } from 'react-native';
 
-import { respond } from '@/ambient/learn';
 import { readPreferences } from '@/ambient/preferences';
 import { recordUse } from '@/ambient/sensing/device';
 import { startLearningPlaces, stopLearningPlaces } from '@/ambient/sensing/location';
-import { store } from '@/ambient/store';
 import { useSettings } from '@/settings/settings';
 import { checkInBackground } from '@/updates/background';
 import { allowNotifications, readResponse } from '@/updates/notifications';
-import { registerForPushes } from '@/updates/push';
+import { recordAnswer, registerForPushes } from '@/updates/push';
 import { runUpdateCheck } from '@/updates/run';
 import type { Trigger } from '@/ambient/decisions';
 
@@ -75,9 +73,7 @@ export function useUpdates() {
     // The Event screen records the opening itself, with where it was opened from.
     else if (eventId !== null && kind === 'opened') {
       router.push({ pathname: '/event/[id]', params: { id: eventId, source: 'notification' } });
-    } else if (eventId !== null && kind !== null) {
-      respond(store, eventId, kind, 'notification', new Date());
-    }
+    } else recordAnswer(response);
     Notifications.clearLastNotificationResponse();
   }, [response]);
 }

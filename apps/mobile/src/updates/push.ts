@@ -3,6 +3,7 @@ import Constants from 'expo-constants';
 import Storage from 'expo-sqlite/kv-store';
 import {
   BackgroundNotificationTaskResult,
+  dismissNotificationAsync,
   getExpoPushTokenAsync,
   registerTaskAsync,
   type NotificationResponse,
@@ -40,11 +41,13 @@ TaskManager.defineTask<NotificationTaskPayload>(TASK, async ({ data }) => {
   }
 });
 
-function recordAnswer(response: NotificationResponse): void {
+/** Records the user's answer to an update's notification from its buttons or its dismissal, and
+ * clears the notification, which Android keeps after a button that opens nothing. */
+export function recordAnswer(response: NotificationResponse): void {
   const { eventId, kind } = readResponse(response);
-  if (eventId !== null && kind !== null && kind !== 'opened') {
-    respond(store, eventId, kind, 'notification', new Date());
-  }
+  if (eventId === null || kind === null || kind === 'opened') return;
+  respond(store, eventId, kind, 'notification', new Date());
+  void dismissNotificationAsync(response.notification.request.identifier).catch(() => undefined);
 }
 
 /** The Expo project pushes go through, once `eas init` has set one in the app's config. */
