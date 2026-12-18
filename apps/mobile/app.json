@@ -50,7 +50,8 @@
           "locationAlwaysAndWhenInUsePermission": "Disprop learns the places where you spend your time, such as home and work, to time its notifications. Locations stay on this phone.",
           "motionUsagePermission": "Disprop holds back notifications while you drive or exercise.",
           "isIosBackgroundLocationEnabled": true,
-          "isAndroidBackgroundLocationEnabled": true
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidMotionActivityEnabled": true
         }
       ],
       [
