@@ -396,6 +396,10 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   A label must quote the text verbatim and name counterparties as written, attributes must fit the role (a competitor's Supply attributes are not applicable) and Channels without a direction must have none; every save appends a line with the seconds the item was open, the pre-fill shown and a digest of the guide.
 - 2026-12-14: The gold corpus holds the 50 reports, the latest annual report before each Shock card item for Masking's brand names (228 more), and 534 disclosures; fetching the 1,519 pool and reserve filings took about 100 minutes, through SEC answering 502 and 504 and a lost network that failed 11 filings, which the rerun fetched.
 
+- 2026-12-20: Customer concentration facts, the external check of Supply links (spec 9.2), are not in SEC's Financial Statement Data Sets, which hold the face statements only (5 to 16 facts with a customer member a quarter in 2024-2026, none before), but in its Financial Statement and Notes Data Sets, whose `num.tsv` references each fact's set of axis members in `dim.tsv` by hash.
+  For 2020-2023 (16 quarterly archives, 8.1 GB) they hold 162,078 concentration facts with a customer member in 19,721 filings of 2,873 filers, 100,327 of them shares of revenue or sales.
+  Most members are anonymous ("CustomerOne", "CustomerA", "TwoCustomers"), which check Unnamed dependencies; of 41,946 filer, filing and member mentions, 3,417 (8.1%) name a company the Resolver finds by its name or an alias as of the filing, 748 distinct Supplier and Customer pairs, 177 of them touching the development sample: Applied Materials to Intel and TSMC, Hasbro to Walmart and Amazon, Lear and Aptiv to Stellantis, Cardinal Health to CVS.
+  A member is tagged in camel case ("CardinalHealthInc"), so its words are split before matching; anonymous members and governments resolve to nothing.
 - 2026-12-12: A Link's end is not always known when its Validity period ends, so a view of the network as of a moment recomputes the periods from what was known then instead of cutting the `links` table.
   Renewal ends are known at their time: a lapse at the later of both firms' next annual reports read for Links, or an expiry 15 months after the last evidence.
   Delisting ends are not: the end falls on the delisting notice (Form 25), which counts only once a deregistration (Form 15) follows within 120 days, and the table takes each firm's latest notice, which replaces an earlier one.
@@ -547,6 +551,8 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   Arconic's February 2020 report newly selects two passages naming "Howmet Aerospace Inc", its own name from April 2020, which the old filter excluded as the filer's name only because SEC's current data already had it.
 
 ## 9. The system
+
+- 2026-12-20: The statistics run on SciPy, statsmodels (quantile regression and covariance estimators), LightGBM (the main model, through its native interface, so scikit-learn is not needed) and arch (the Model Confidence Set); the two-way clustered regressions are implemented in a hundred lines and checked against statsmodels rather than taken from pyfixest, whose dependencies (seaborn, numba-based within-transformations, table makers) would outweigh one estimator.
 
 - 2026-12-05: Course components: the mobile app is the Smart Mobile Applications project, context-aware delivery the Ambient Intelligence project, and the Predictive track with calibration the Applied Machine Learning project (spec 1.3).
 - 2026-12-05: Compute facts checked: free hosted model tiers are far too small (about 20 requests a day on Gemini's free tier, 200,000 tokens a day for gpt-oss-120b on Groq's); gpt-oss-20b runs at about 8 tokens per second on an Apple M3 with 16 GB (Ollama, August 2026); Kaggle offers about 30 free GPU-hours a week on two T4s.
