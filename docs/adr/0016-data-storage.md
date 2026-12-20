@@ -15,3 +15,4 @@ Every result records the content hashes of the datasets it read, so it is reprod
 ## Consequences
 
 Automated tests assert that no feature row has a Knowledge time later than its Prediction moment.
+Raw documents are kept compressed with zlib under the SHA-256 of their content, which shrinks filed HTML about twelvefold and lets the full corpus's half a terabyte of documents fit on one machine's disk; archives stay as they came, so steps open them in place.

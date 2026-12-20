@@ -505,7 +505,7 @@ Quantiles at 5, 10, 25, 50, 75, 90 and 95% of the outcome predicted at each Pred
 
 ## 14. Data engineering
 
-- Raw files are immutable and content-addressed; derived tables are Parquet datasets computed with DuckDB and Polars; the API reads a DuckDB file published from the results ([ADR-0016](adr/0016-data-storage.md)).
+- Raw files are immutable and content-addressed, documents kept compressed under the address of their content; derived tables are Parquet datasets computed with DuckDB and Polars; the API reads a DuckDB file published from the results ([ADR-0016](adr/0016-data-storage.md)).
 - Pipeline steps are plain Python functions in one registry, partitioned per filing for extraction, per corpus for Events and their features, and per year for company features and walk-forward; a small runner recomputes only stale partitions, and the live pipeline calls the same steps ([ADR-0017](adr/0017-pipeline-and-reproducibility.md)).
 - A partition's fingerprint covers what it reads as known at its Knowledge time: its own filing's row, its Source's rows known by then, or a whole table as known then, with ends learnt later read as open, so a new snapshot leaves earlier partitions current unless something known before them changed.
 - While a step computes, it can read nothing that its partition's fingerprint does not cover, so an incremental build equals a fresh one; a whole table declared as known at a moment is the one exception, which a lookup built once, such as the Resolver, reads whole and filters to that moment itself.
