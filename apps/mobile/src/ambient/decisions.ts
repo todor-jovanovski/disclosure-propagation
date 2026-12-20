@@ -5,9 +5,15 @@ import type { Mode, PolicyName, Probabilities } from '@/ambient/policies';
 // it was to choose what it did, and every response of the user's to an update. It stays on the
 // device; the user exports it for the evaluation.
 
+/** What made the app check for updates: a push from the live pipeline, the system's background
+ * check, the user opening the app, a running replay's clock, or the user asking in Settings. */
+export type Trigger = 'push' | 'background' | 'foreground' | 'clock' | 'manual';
+
 export type Decision = {
   updateId: string;
   eventId: string;
+  /** When the update's filing was accepted, its Knowledge time. */
+  updateAt: string;
   /** What the update said, such as "NVDA: Earnings Event", for the Digest and the widget. */
   title: string;
   /** When the policy decided, by the phone's clock, and the moment the app answered as of, which
@@ -15,6 +21,9 @@ export type Decision = {
   decidedAt: string;
   moment: string;
   replay: boolean;
+  /** What made the app check: decision moments that follow the user's own phone use would
+   * sample the very context the policy learns about (ADR-0024). */
+  trigger: Trigger;
   policy: PolicyName;
   /** The mode used, its probability under the policy, and every mode's. */
   mode: Mode;

@@ -1,5 +1,11 @@
 import { Column, Spacer, Text } from '@expo/ui/jetpack-compose';
-import { background, fillMaxSize, paddingAll } from '@expo/ui/jetpack-compose/modifiers';
+import {
+  background,
+  fillMaxSize,
+  height,
+  openURL,
+  paddingAll,
+} from '@expo/ui/jetpack-compose/modifiers';
 import { createWidget, type WidgetEnvironment } from 'expo-widgets';
 
 import { EMPTY, type WidgetContent } from '@/ambient/widget/content';
@@ -19,7 +25,13 @@ const PortfolioWidget = (props: WidgetContent, environment: WidgetEnvironment) =
         ? '1 update waiting'
         : `${props.waiting} updates waiting`;
   return (
-    <Column modifiers={[fillMaxSize(), background(dark ? '#111827' : '#FFFFFF'), paddingAll(14)]}>
+    <Column
+      modifiers={[
+        fillMaxSize(),
+        background(dark ? '#111827' : '#FFFFFF'),
+        paddingAll(14),
+        openURL('disprop://updates'),
+      ]}>
       <Text color={secondary} style={{ fontSize: 12 }}>
         Portfolio
       </Text>
@@ -29,7 +41,8 @@ const PortfolioWidget = (props: WidgetContent, environment: WidgetEnvironment) =
       <Text color={secondary} maxLines={2} style={{ fontSize: 11 }}>
         {props.range}
       </Text>
-      <Spacer />
+      {/* A Spacer without a size takes the rest of the widget and hides what follows it. */}
+      <Spacer modifiers={[height(10)]} />
       {waiting ? (
         <Text color="#1F6FEB" style={{ fontSize: 12, fontWeight: '600' }}>
           {waiting}

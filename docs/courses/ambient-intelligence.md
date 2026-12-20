@@ -61,11 +61,14 @@ The rules and the learned policy spread a share of their decisions, 10% by defau
 
 A decision earns 1 when the user opens its update within two hours of its delivery, from the notification, the Digest, the widget or anywhere in the app, and -0.5 when the user dismisses the notification or answers it "Not now"; anything else earns 0.
 The "Useful" and "Not now" buttons on each notification give the user's word directly.
+Android does not tell the app when a notification is swiped away, so there only "Not now" earns -0.5.
 A cost for every notification left unopened was rejected: it would teach the policy to avoid notifying when the user simply has not looked yet.
 
 ### Digest and widget
 
 The Digest is one notification at the user's Digest times (08:00 and 18:00 by default), rescheduled whenever an update joins it, listing its updates most urgent first; it opens the Updates screen.
+Each Digest time has its own notification, so an update waiting for a Digest at a time the user has since changed still comes at that time.
+On Android, without the exact-alarm permission that Android 14 and later deny by default, the system may show the Digest up to three quarters of the wait late; the log keeps the scheduled time.
 The widget shows the portfolio's value, its 1-day range in money, the next relevant Event, and the updates waiting, those delivered to the widget or the Digest and not yet opened; tapping it opens the Updates screen (calm technology, Weiser and Brown 1996).
 
 ### Privacy
@@ -84,14 +87,14 @@ The log leaves the phone only when the user exports it from Settings, as JSON Li
 ## Boundaries
 
 - Code: `apps/mobile/src/ambient/` (sensing, context, policies, the bandit, the log, the Digest, the widget and the evaluation) and `apps/mobile/scripts/evaluate.ts`.
-- Input: updates and their Urgency from the thesis API (`src/disprop/api/urgency.py`).
+- Input: updates and their Urgency from the thesis API (`src/disprop/api/urgency.py`), and silent pushes from the live loop (`src/disprop/live/`) that wake the app to check for them.
 - Output: delivery decisions and an exportable log for evaluation.
 
 ## Evaluation
 
 - A single-user field study during an earnings season.
 - Offline comparison of policies (always notify, rules, learned) on the logged decisions and responses: inverse propensity scoring, its self-normalized form (Swaminathan and Joachims 2015) and the doubly robust estimate (Dudík, Langford and Li 2011), with the learned policy and the reward model trained on the log's earlier half and every policy scored on its later half.
-- Behavior measures: response rate, time to open, urgent updates delayed, and interruptions per day.
+- Behavior measures: response rate, time to open, urgent updates delayed, interruptions per day, the time from a filing to the decision on its update, and what made the app check (a push, a background check, the user opening it).
 - `pnpm --filter @disprop/mobile evaluate <log.jsonl>` prints both tables from an exported log.
 
 ## Deliverables
@@ -118,7 +121,9 @@ Steps 1 to 3 of the [Smart Mobile Applications demo](smart-mobile-applications.m
 - [x] Learned policy: linear Thompson sampling with exploration and the urgent guardrail
 - [x] Offline evaluation: IPS, SNIPS, doubly robust and the behavior measures, as a script on the exported log
 - [x] A running replay, for the demo and for testing the policy against the real timing of a past season
-- [ ] Run on a physical phone: sensing, background checks and the widget have run only on the simulator
-- [ ] Live updates for the field study: the live pipeline's polling of EDGAR (spec 15), with remote push waking the app on iOS (the paid Apple Developer Program)
+- [x] Run on an Android phone: motion, places and calendar, the background check in a headless start, notifications and their buttons, the Digest, the widget and the log's export
+- [ ] Run on an iPhone: the same, and whether a background launch reads as one; it needs a signing team of the author's own in Xcode
+- [x] Live updates for the field study, built ([ADR-0025](../adr/0025-live-filings-and-silent-push.md)): the live pipeline polls EDGAR and wakes the app with a silent push, and each decision logs what made the app check and how long after the filing it decided
+- [ ] Live updates running: the live loop deployed on the GPU machine, and the accounts remote push needs (the paid Apple Developer Program, an Expo project)
 - [ ] Pilot: a running replay of a past season on the phone before the field study
 - [ ] Field study and offline evaluation

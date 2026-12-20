@@ -3,6 +3,7 @@
 import hashlib
 import shutil
 import sqlite3
+import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -57,7 +58,8 @@ class RawStore:
         target = self.path(sha256)
         if not target.exists():
             target.parent.mkdir(parents=True, exist_ok=True)
-            temporary = target.with_suffix(".tmp")
+            # Writers of the same content, in other threads or processes, each use their own.
+            temporary = target.with_name(f"{target.name}.{uuid.uuid4().hex}.tmp")
             temporary.write_bytes(content)
             temporary.replace(target)
         return self._record(source, key, url, sha256, len(content))

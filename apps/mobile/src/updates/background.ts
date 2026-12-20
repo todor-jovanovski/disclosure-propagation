@@ -9,7 +9,7 @@ const MINUTES = 15;
 
 TaskManager.defineTask(TASK, async () => {
   try {
-    await runUpdateCheck();
+    await runUpdateCheck('background');
     return BackgroundTask.BackgroundTaskResult.Success;
   } catch {
     return BackgroundTask.BackgroundTaskResult.Failed;

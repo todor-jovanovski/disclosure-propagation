@@ -2,7 +2,7 @@
 
 The pipeline, the serving database and the API run under a process manager on the in-house GPU machine, because the single-machine engines fit the data scale and nothing needs to be rented.
 Raw data and the serving database are backed up to storage the author controls.
-The API is reachable only over a Tailscale private network with a device token, which also enforces the single-user deployment of [ADR-0018](0018-personal-deployment.md); push notifications travel through Expo's service and carry only the Event and its Expected impact.
+The API is reachable only over a Tailscale private network with a device token, which also enforces the single-user deployment of [ADR-0018](0018-personal-deployment.md); pushes travel through Expo's service and are silent, carrying only when they were sent ([ADR-0025](0025-live-filings-and-silent-push.md)), and the notifications the app shows carry only the Event and its Expected impact.
 
 ## Considered Options
 

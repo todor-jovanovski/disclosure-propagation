@@ -9,7 +9,10 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "icon": "./assets/disprop.icon",
-      "bundleIdentifier": "dev.disprop.app"
+      "bundleIdentifier": "dev.disprop.app",
+      "entitlements": {
+        "com.apple.developer.usernotifications.time-sensitive": true
+      }
     },
     "android": {
       "package": "dev.disprop.app",
@@ -36,7 +39,7 @@
       [
         "expo-notifications",
         {
-          "enableRemoteNotifications": false
+          "enableBackgroundRemoteNotifications": true
         }
       ],
       "expo-background-task",
@@ -47,7 +50,8 @@
           "locationAlwaysAndWhenInUsePermission": "Disprop learns the places where you spend your time, such as home and work, to time its notifications. Locations stay on this phone.",
           "motionUsagePermission": "Disprop holds back notifications while you drive or exercise.",
           "isIosBackgroundLocationEnabled": true,
-          "isAndroidBackgroundLocationEnabled": true
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidMotionActivityEnabled": true
         }
       ],
       [
