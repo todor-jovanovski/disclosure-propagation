@@ -24,16 +24,18 @@ class RawObject:
 
 # zlib's default level: filed HTML shrinks about twelvefold at about 160 MB/s on a laptop.
 COMPRESSION_LEVEL = 6
-# Content that compresses to more than this share of its size, such as a zip, is kept as it came.
+# Content that compresses to more than this share of its size is kept as it came.
 COMPRESSED_AT_MOST = 0.9
+# Archives (zip, gzip) are compressed already, and steps open them in place.
+ARCHIVE_SIGNATURES = (b"PK\x03\x04", b"PK\x05\x06", b"\x1f\x8b")
 
 
 class RawStore:
     """Files are stored once by their SHA-256; the index records which fetch produced which file.
 
     Content put whole is kept compressed when that saves space, as filed documents always do,
-    under the SHA-256 of what was fetched, so compression changes no address; a download moved in
-    from a file stays as it came, so that `path` can open it in place.
+    under the SHA-256 of what was fetched, so compression changes no address; an archive, and a
+    download moved in from a file, stay as they came, so that `path` can open them in place.
     """
 
     def __init__(self, root: Path) -> None:
@@ -72,8 +74,12 @@ class RawStore:
     def put_bytes(self, *, source: str, key: str, url: str, content: bytes) -> RawObject:
         sha256 = hashlib.sha256(content).hexdigest()
         if not (self.path(sha256).exists() or self._compressed_path(sha256).exists()):
-            compressed = zlib.compress(content, COMPRESSION_LEVEL)
-            if len(compressed) <= COMPRESSED_AT_MOST * len(content):
+            compressed = (
+                None
+                if content.startswith(ARCHIVE_SIGNATURES)
+                else zlib.compress(content, COMPRESSION_LEVEL)
+            )
+            if compressed is not None and len(compressed) <= COMPRESSED_AT_MOST * len(content):
                 self._write(self._compressed_path(sha256), compressed)
             else:
                 self._write(self.path(sha256), content)

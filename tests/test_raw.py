@@ -56,15 +56,17 @@ def test_documents_are_kept_compressed_under_the_address_of_their_content(tmp_pa
     noise = os.urandom(4_096)
 
     document = store.put_bytes(source="sec", key="page", url="u", content=page)
-    archive = store.put_bytes(source="sec", key="zip", url="u", content=noise)
+    noisy = store.put_bytes(source="sec", key="noise", url="u", content=noise)
+    archive = store.put_bytes(source="sec", key="zip", url="u", content=b"PK\x03\x04" + page)
 
     assert document.sha256 == hashlib.sha256(page).hexdigest() and document.size == len(page)
     assert store.read_bytes(document.sha256) == page
     stored = {path.name: path.stat().st_size for path in (tmp_path / "objects").rglob("*")}
     assert stored[f"{document.sha256}.z"] < len(page) / 10
-    # What does not compress, as a zip, stays as it came, where `path` finds it.
-    assert store.path(archive.sha256).read_bytes() == noise
-    assert store.read_bytes(archive.sha256) == noise
+    # What does not compress, and an archive, stay as they came, where `path` finds them.
+    assert store.path(noisy.sha256).read_bytes() == noise
+    assert store.read_bytes(noisy.sha256) == noise
+    assert store.path(archive.sha256).read_bytes().startswith(b"PK")
 
 
 def test_objects_stored_as_they_came_by_earlier_versions_still_read(tmp_path: Path) -> None:
