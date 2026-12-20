@@ -175,7 +175,7 @@ Context feeds never feed a model; headlines only remove Targets with their own n
 - Splits Alpaca never lists come from the company's XBRL facts, where a later filing reports an earlier period's share counts and EPS restated by the split's ratio; the ratio applies on the session between the two filings that it explains at the open, where several facts agree, a share count among them, and no recorded change falls between the filings.
 - A return that is likely wrong is left out: a bad print, which the next session undoes or reverses on thin volume, and a price that at least doubles while the shares traded shrink by about as much without a burst of volume, an exchange of shares that no record dates (new shares out of bankruptcy under the old ticker).
 - Announcement-window abnormal returns use a market model with SPY as the market.
-- Betas are estimated over trading days −250 to −21 relative to Day 0 with at least 120 valid days, using Dimson (1979) betas with one lead and one lag to correct for infrequent trading.
+- Betas are estimated over trading days −250 to −21 relative to Day 0 with at least 120 valid days, using Dimson (1979) betas with one lead and one lag to correct for infrequent trading, and Day 0's estimates apply to every session of an Event's windows.
 - Drift abnormal returns use the Fama-French five factors plus momentum, estimated over the same window.
 - Industry co-movement stays inside the outcome and is handled in the test design ([ADR-0013](adr/0013-two-modeling-tracks.md)).
 
@@ -183,7 +183,7 @@ Context feeds never feed a model; headlines only remove Targets with their own n
 |---|---|
 | Source reaction | The Announcement window |
 | Transfer | The Announcement window; Day 0 to +1 as robustness |
-| Drift | Cumulative abnormal return over Days +1 to +5 and +1 to +20 |
+| Drift | Cumulative abnormal return over the 5 and the 20 sessions after the Announcement window closes: Days +1 to +5 and +1 to +20 for a window of Day 0 alone |
 
 ### 4.4 Prediction moments
 

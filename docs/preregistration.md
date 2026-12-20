@@ -1,8 +1,8 @@
 # Pre-registration
 
 Status: draft, not frozen.
-This document is frozen by a tagged commit before any outcome data is joined to Events (see [ADR-0015](adr/0015-preregistration.md)).
-The Sign matrix, metrics, filters, model sets and decision rules are in [the spec](spec.md) (sections 7 and 21) and are copied here before the freeze.
+This document is frozen by a commit tagged `preregistration` before any outcome data is joined to Events (see [ADR-0015](adr/0015-preregistration.md)); the pipeline's `outcomes` step refuses to run until that tag exists.
+The analysis code named below is part of what the tag freezes: it was written and tested on synthetic data before any outcome was joined to an Event.
 Hypotheses that belonged to deferred parts of the design (Market nodes, two-hop Path patterns, intraday timing, ChronoBERT replication, materiality) are listed in [future-work.md](future-work.md), not here.
 
 ## Hypotheses
@@ -21,6 +21,110 @@ Hypotheses that belonged to deferred parts of the design (Market nodes, two-hop 
 | H4b | RQ4 | The extracted network and the taxonomy beat the baselines on interval score and pinball loss | Diebold-Mariano tests and the Model Confidence Set |
 | H4c | RQ4 | Portfolio Impact ranges reach coverage on synthetic portfolio families | Coverage tests per family |
 | HL | Lookahead | Effects in the Final holdout are not significantly smaller than before the Training cutoff | Equality tests |
+
+## Sample
+
+- Events are the Universe's Earnings Events and Material Events with Day 0 from 2017-01-01 (spec 4.1, 4.2), as the `events` table builds them; the Final holdout holds those with Day 0 from 2024-11-01 and is opened exactly once, with frozen models.
+- A filing several registrants file together counts once, for the one in the Universe when it was accepted, the largest by market capitalization if several were.
+- An Event's Targets are the Listed firms linked to its Source by a Link open at its first acceptance as known then: renewal periods from the evidence and reports filed by then, and a firm's delisting ending its Links only once its deregistration was filed by then (`disprop.pairs`).
+- A Target's role is its relation to the Source: Supplier, Customer or Competitor; its Link attributes are the strongest of the two sides' latest evidence filed by then.
+- A Target qualifies if its price was at least $5 at the close before Day 0 and it traded on Day 0; one with its own Event overlapping the Source's Announcement window is kept with a flag and left out of Transfer estimation.
+- Each linked pair gets up to three Control pairs: Universe firms of the Target's SIC three-digit industry on Day 0, unlinked to the Source, qualifying as Targets do, without an Event of their own overlapping the window, nearest in log market capitalization before Day 0 within 0.5, ties to the lower CIK.
+
+## Outcomes
+
+Computed by `disprop.outcomes` on each firm's primary security of Day 0, with Day 0's estimates for every session of the windows:
+
+| Outcome | Definition |
+|---|---|
+| Source reaction | The Source's cumulative market-model abnormal return over the Announcement window |
+| Transfer | The Target's cumulative market-model abnormal return over the Source's Announcement window; over Day 0 and +1 as robustness |
+| Drift | The Target's cumulative Fama-French five-factor and momentum abnormal return over the 5 and the 20 sessions after the Announcement window closes |
+
+- The market model regresses daily returns on SPY's with Dimson betas (one lead, one lag) over sessions -250 to -21 relative to Day 0, with at least 120 one-session returns; the factor model regresses excess returns on the daily factors over the same sessions.
+- Drift starts after the Announcement window, so it never overlaps Transfer; for an Event whose window is Day 0 alone, it covers Days +1 to +5 and +1 to +20.
+- A window without any abnormal return has no outcome; sessions without a trade enter through the next trade's return, compared with the benchmark over the same span.
+- A firm whose trading ends inside a Drift horizon keeps its abnormal returns through its last session, which carries the final return its merger terms or worthless removal give.
+
+## Explanatory track
+
+- Unit: an Event and a qualifying Target or control firm (Control pairs carry the role `control`).
+- Regressors: the signed intensity of each Channel, Scope and timing combination (spec 6.5), with magnitude weights 1, 2 and 3 for minor, moderate and major and Novelty weights 1 for new or changed and 0.25 for reiterated statements, interacted with the Target's role, Dependency and, for Supply shocks reaching Customers, Input specificity.
+- Controls: the Source reaction interacted with role, baseline-connection indicators (same SIC three-digit code, return-correlation partner, product-similarity peer), and the Target's log market capitalization, Dimson beta and Amihud illiquidity before Day 0.
+- Fixed effects: the Target's SIC three-digit industry by Day 0, absorbed; groups with a single row are dropped.
+- Standard errors: clustered by Day 0 and by Target (Cameron, Gelbach and Miller 2011), with R fixest's adjustments: no parameters for the nested fixed effect, every term scaled by G/(G-1) of the dimension with fewer clusters, whose count less one gives the degrees of freedom (`disprop.explanatory.fe_ols`).
+- Sign matrix cells with a predicted sign: one-sided t tests, with the Benjamini-Hochberg procedure across all such cells at a false-discovery rate of 5%.
+- Cells predicting no effect: two one-sided tests with a margin of one tenth of the mean absolute estimate of the same role's predicted-nonzero cells.
+- Cells without a prediction: two-sided tests, reported as exploratory.
+- Headline claims: t above 3 (Harvey, Liu and Zhu 2016).
+- Nested content test (H3c): the joint Wald F test of all content terms, against the model with the Source reaction alone; for Drift at Post-reaction also the walk-forward gain in pinball loss.
+- Placebos: 100 Rewired placebos (each Link's `b` end exchanged with another of its type, every firm keeping its number of Links of each type and side, ten swaps a Link, seeds 1 to 100), the Control pairs themselves, and one Pseudo-Event per Event (a random session of its year at least 10 sessions from any of its Source's Events, the window's length kept, seed 20261220); the content effects must vanish on each.
+- Robustness: Transfer over Day 0 and +1; size terciles; stocks below $5 included; Targets with their own news headline on Day 0 removed; four-digit SIC industries.
+
+## Predictive track
+
+- Targets: the 5, 10, 25, 50, 75, 90 and 95% quantiles of each outcome at each Prediction moment (spec 4.4).
+- Models: LightGBM quantile regression, one booster per level (main); linear quantile regression on the theory's interactions (twin); baselines: a volatility-scaled zero-mean distribution, the Source reaction times return correlation, and the average Transfer to industry peers, each with its training residuals' quantiles (`disprop.forecast.models`).
+- Content representations swapped into the main model: none, FinBERT sentiment, the taxonomy; baseline networks swapped likewise.
+- Walk-forward: each year from 2020 forecast by models trained on earlier Events in expanding windows of at least three years; within a fold the model is fitted on the years before the last, its hyperparameters chosen by pinball loss on the last year fitted from a fixed budget of candidates, and the training period's last 12 months calibrate the ranges; 20 sessions separate fitting, calibration and test (`disprop.forecast.walkforward`).
+- Crossing quantiles are rearranged by sorting.
+- Calibration: conformalized quantile regression of the 50, 80, 90 and 95% ranges (from the 25-75, 10-90 and 5-95% quantile ranges), separately per Calibration group, the cross of VIX tercile, Event class, size tercile and Target role; a group with fewer than 50 calibration scores takes the pooled correction.
+- Online adaptation: dynamically tuned adaptive conformal inference per group (Gibbs and Candès 2024, Algorithm 2), step sizes 0.001 to 0.128 doubling, mixing 1/1000 and learning rate set for intervals of 500 forecasts, each forecast learnt from only once its outcome has resolved.
+- Scores: pinball loss, interval width, interval score (Gneiting and Raftery 2007) and coverage at 50, 80, 90 and 95% per Calibration group and year.
+- Tests: Kupiec's proportion of failures and Christoffersen's independence and conditional coverage per group (H4a); Diebold-Mariano with the Harvey-Leybourne-Newbold correction against each baseline, and the Model Confidence Set at 90% with a stationary bootstrap of 1,000 draws (H4b); portfolio coverage per synthetic family (H4c).
+- The product uses the model with the lowest walk-forward pinball loss, confirmed once on the Final holdout.
+
+## Sign matrix
+
+The predicted sign of Transfer for a Source shock in the stated direction; the opposite direction flips every sign.
+"0" predicts no effect and is tested for equivalence; "?" makes no prediction and is tested two-sided as exploratory.
+
+| Channel and Quantity direction | Scope | Supplier | Customer | Competitor |
+|---|---|---|---|---|
+| Demand down | Firm-specific | − | 0 | + |
+| Demand down | Market-wide | − | − | − |
+| Supply down | Firm-specific | − | −, stronger with Input specificity | + |
+| Supply down | Market-wide | ? | − | + |
+| Input cost up | Firm-specific | ? | ? | + |
+| Input cost up | Market-wide | ? | ? | − |
+| Pricing down | Firm-specific | ? | + | − |
+| Pricing down | Market-wide | ? | + | − |
+| Inventory down | Firm-specific | − | 0 | ? |
+| Inventory down | Market-wide | − | ? | − |
+| Investment down | Any | − | 0 | ? |
+| Financial condition down | Firm-specific | − | − | ? |
+| Financial condition down | Market-wide | − | − | − |
+| Corporate control: Source acquired | n/a | − | 0 | + |
+| Corporate control: Source acquires a Competitor | n/a | − | ? | + |
+| Reporting integrity | n/a | ? | ? | − |
+| Regulation up | Firm-specific | 0 | ? | + |
+| Regulation up | Market-wide | ? | ? | − |
+| Idiosyncratic | Any | 0 | 0 | 0 |
+
+Economy-wide statements carry no Link-specific prediction, because the market model removes market-wide movement.
+
+## Parameters
+
+Spec section 21 holds every parameter fixed before the freeze; these are the ones the analysis code adds.
+
+| Parameter | Value |
+|---|---|
+| Quantile levels | 5, 10, 25, 50, 75, 90, 95% |
+| Walk-forward | First test year 2020; at least three training years; 20-session embargo; 12 calibration months |
+| Minimum calibration scores per group | 50, else the pooled scores |
+| Control pair candidates | Five ranked, the first three that qualify used |
+| False-discovery rate | 5% (Benjamini-Hochberg) |
+| Rewired placebos | 100, ten swaps a Link |
+| Pseudo-Events | One per Event, at least 10 sessions from its Source's Events |
+| Model Confidence Set | 90%, stationary bootstrap, 1,000 draws |
+
+## To settle before the freeze
+
+- The ordinal Dependency mapping (spec 21: a numeric scale per level, set on the development split).
+- The hyperparameter candidates and their number for LightGBM and the tuning of the twin.
+- The replacement return for a performance-related delisting without a final return (spec 3.2 follows Shumway 1997, but the free prices carry no trades after a delisting from which to estimate it).
+- The full corpus's scope (every Event, or Events of linked Sources with a random sample of the rest) and the main Research model, which the Gold set's development split decides (spec 21).
+- Any field coarsened after the ambiguity checks of the Gold set (spec 9.1).
 
 ## Descriptive results
 
