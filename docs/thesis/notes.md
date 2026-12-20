@@ -469,6 +469,13 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
 
 ## 6. Propagation (RQ3)
 
+- 2026-12-20: The analysis code was written before any outcome was joined to an Event and is frozen with the Pre-registration, tested only on synthetic data; the `outcomes` step refuses to run until the commit is tagged `preregistration`, so the freeze is enforced by the code, not only by the record.
+  Pre-registering the code as well as the hypotheses removes the analyst's remaining freedom after the outcomes are seen, the specification search that Simmons, Nelson and Simonsohn (2011) call researcher degrees of freedom.
+- 2026-12-20: Decision: Drift runs over the 5 and 20 sessions after the Announcement window closes, which the glossary's definition ("after the Source's Announcement window has closed") and spec 4.3's "Days +1 to +5" state alike for an Event whose window is Day 0, but not for a Material Event whose window runs from its Event date to the first session after its filing; counting from Day 0 would have put part of Transfer into Drift.
+- 2026-12-20: Decision: an Event's Targets are the firms linked to its Source by a Link open at its first acceptance as known then, without recomputing every period at every Event: renewals are known when the reports that make them are filed, so the periods computed from all evidence agree on whether a Link was open at a moment with those computed from what was known then, and only delisting ends need the moment, since a notice ends a firm's Links only once a deregistration confirms it, up to 120 days later.
+  The app's view (`links_known_at`) recomputes the periods per request, which would take hours for 300,000 Events.
+- 2026-12-20: The two-way clustered covariance of the Explanatory track reproduces statsmodels' one-way cluster covariances term by term on a synthetic panel with industry-by-date dummies, once fixest's convention of not counting a fixed effect nested in the clusters is applied, and combines them as Cameron, Gelbach and Miller (2011) do.
+
 ## 7. Forecasting calibrated impact (RQ4)
 
 - 2026-12-05: With Events from 2017 and at least three training years, walk-forward testing starts in 2020, so the COVID crash and the 2022 drawdown are both out-of-sample years for calibration.

@@ -1,6 +1,6 @@
 # Applied Machine Learning: calibrated forecasts of disclosure impact
 
-Status: in progress; the third course component, with the feature tables that hold no outcome built.
+Status: in progress; the third course component, with the feature tables that hold no outcome and the whole modelling and evaluation machinery built and tested on synthetic data, waiting for the Research model's runs and the Pre-registration tag.
 This component is part of the thesis system ([spec 1.3](../spec.md#13-course-components), sections 11 and 12); this document describes it on its own, and the course presentation and demo are built from it.
 
 ## Problem
@@ -35,7 +35,10 @@ Point forecasts of such noisy quantities mislead, so the task is to forecast hon
 
 - [x] Feature tables without outcomes: company and market regime features by session, and Event features once Events exist (`src/disprop/forecast/features.py`, spec 11.2)
 - [ ] Shock card, Link and pair features, after the Research model's runs; past reactions and past Transfer, after the Pre-registration tag
-- [ ] Baselines and models
-- [ ] Calibration
-- [ ] Walk-forward evaluation and ablations
-- [ ] Final holdout
+- [x] Models behind one quantile interface and registry: LightGBM with the pinball loss, its linear quantile twin, and location-scale baselines (`models.py`)
+- [x] Calibration: rearrangement, Mondrian conformalized quantile regression with a pooled fallback, and DtACI online per Calibration group, learning from a forecast only once it resolves (`conformal.py`)
+- [x] Walk-forward folds with a 20-session embargo, tuning on the last fitted year and 12 held-out calibration months; on synthetic data the 50, 80 and 95% ranges cover within two points of nominal out of sample (`walkforward.py`)
+- [x] Scores and tests: pinball loss, interval score, Kupiec and Christoffersen, Diebold-Mariano with the Harvey-Leybourne-Newbold correction, the Model Confidence Set (`evaluation.py`)
+- [x] Portfolio ranges by a joint bootstrap of whole Events, and random, sector and index-like synthetic portfolios (`portfolio.py`)
+- [ ] TreeSHAP attributions and the API's model registry entries
+- [ ] Runs: walk-forward evaluation and ablations once outcomes may join Events, then the Final holdout

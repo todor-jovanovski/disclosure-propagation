@@ -12,7 +12,12 @@ Estimates use only sessions at least 21 before the one they are applied to, so e
 before its session. The table holds no Event and is joined to none before the Pre-registration tag.
 A return spanning sessions without trades (`gap`) is compared with the benchmark over the same span.
 Returns marked `suspect` (a likely bad print) are left out of both estimation and the table.
+
+An Event's outcomes keep the estimates of its Day 0 for every session of its windows, as an event
+study does (`event_abnormal_returns`), rather than each session's own.
 """
+
+from collections.abc import Iterator
 
 import numpy as np
 import polars as pl
@@ -89,56 +94,112 @@ def _span(values: np.ndarray, gap: np.ndarray) -> np.ndarray:
     return np.where(missing[ends] - missing[starts] > 0, np.nan, compounded)
 
 
+class _Estimates:
+    """Both models' rolling estimates over one security's dense panel, and what they apply to."""
+
+    def __init__(self, panel: pl.DataFrame) -> None:
+        ret = panel.get_column("ret").to_numpy(allow_copy=True).astype(float)
+        gap = panel.get_column("gap").fill_null(0).to_numpy().astype(np.int64)
+        market = panel.get_column("market").to_numpy(allow_copy=True).astype(float)
+        rf = panel.get_column("rf").to_numpy(allow_copy=True).astype(float)
+        factors = np.column_stack(
+            [panel.get_column(name).to_numpy(allow_copy=True).astype(float) for name in FACTORS]
+        )
+        traded = ~np.isnan(ret)
+        lagged = np.concatenate([[np.nan], market[:-1]])
+        lead = np.concatenate([market[1:], [np.nan]])
+        dimson = np.column_stack([lagged, market, lead])
+        one_session = traded & (gap == 0)
+        market_valid = one_session & ~np.isnan(dimson).any(axis=1)
+        beta_terms, self.observations, self.residual_sd = rolling_ols(
+            np.nan_to_num(ret), np.nan_to_num(dimson), market_valid
+        )
+        self.ret = ret
+        self.alpha, self.beta = beta_terms[:, 0], beta_terms[:, 1:].sum(axis=1)
+        self.sessions = gap + 1
+        self.market_span = _span(market, gap)
+        self.excess = ret - _span(rf, gap)
+        factor_valid = one_session & ~np.isnan(factors).any(axis=1) & ~np.isnan(rf)
+        self.loadings, _, _ = rolling_ols(
+            np.nan_to_num(self.excess), np.nan_to_num(factors), factor_valid
+        )
+        self.factor_span = np.column_stack([_span(factors[:, i], gap) for i in range(len(FACTORS))])
+
+    def ar_market(self, at: np.ndarray | slice, estimated: np.ndarray | slice) -> np.ndarray:
+        """The market model's abnormal returns of rows `at`, with the estimates of rows
+        `estimated`."""
+        return (
+            self.ret[at]
+            - self.alpha[estimated] * self.sessions[at]
+            - self.beta[estimated] * self.market_span[at]
+        )
+
+    def ar_factors(self, at: np.ndarray | slice, estimated: np.ndarray | slice) -> np.ndarray:
+        loadings = self.loadings[estimated]
+        expected = loadings[..., 0] * self.sessions[at] + np.einsum(
+            "...i,...i->...", loadings[..., 1:], self.factor_span[at]
+        )
+        return self.excess[at] - expected
+
+
 def security_abnormal_returns(panel: pl.DataFrame) -> pl.DataFrame:
     """One security on a dense grid of consecutive sessions, with market and factor columns."""
-    ret = panel.get_column("ret").to_numpy(allow_copy=True).astype(float)
-    gap = panel.get_column("gap").fill_null(0).to_numpy().astype(np.int64)
-    market = panel.get_column("market").to_numpy(allow_copy=True).astype(float)
-    rf = panel.get_column("rf").to_numpy(allow_copy=True).astype(float)
-    factors = np.column_stack(
-        [panel.get_column(name).to_numpy(allow_copy=True).astype(float) for name in FACTORS]
-    )
-    traded = ~np.isnan(ret)
-    lagged = np.concatenate([[np.nan], market[:-1]])
-    lead = np.concatenate([market[1:], [np.nan]])
-    dimson = np.column_stack([lagged, market, lead])
-    one_session = traded & (gap == 0)
-    market_valid = one_session & ~np.isnan(dimson).any(axis=1)
-    beta_terms, observations, residual_sd = rolling_ols(
-        np.nan_to_num(ret), np.nan_to_num(dimson), market_valid
-    )
-    alpha, beta = beta_terms[:, 0], beta_terms[:, 1:].sum(axis=1)
-    sessions = gap + 1
-    market_span = _span(market, gap)
-    ar_market = ret - alpha * sessions - beta * market_span
-
-    excess = ret - _span(rf, gap)
-    factor_valid = one_session & ~np.isnan(factors).any(axis=1) & ~np.isnan(rf)
-    loadings, _, _ = rolling_ols(np.nan_to_num(excess), np.nan_to_num(factors), factor_valid)
-    factor_span = np.column_stack([_span(factors[:, i], gap) for i in range(len(FACTORS))])
-    expected = loadings[:, 0] * sessions + np.einsum("ti,ti->t", loadings[:, 1:], factor_span)
-    ar_factors = excess - expected
+    estimates = _Estimates(panel)
+    every = slice(None)
     return pl.DataFrame(
         {
             "security": panel.get_column("security"),
             "session": panel.get_column("session"),
-            "ret": ret,
-            "market_ret": market_span,
-            "alpha": alpha,
-            "beta": beta,
-            "idiosyncratic_vol": residual_sd,
-            "observations": observations.astype(np.int32),
-            "ar_market": ar_market,
-            "ar_factors": ar_factors,
+            "ret": estimates.ret,
+            "market_ret": estimates.market_span,
+            "alpha": estimates.alpha,
+            "beta": estimates.beta,
+            "idiosyncratic_vol": estimates.residual_sd,
+            "observations": estimates.observations.astype(np.int32),
+            "ar_market": estimates.ar_market(every, every),
+            "ar_factors": estimates.ar_factors(every, every),
         },
         nan_to_null=True,
     ).filter(pl.col("ret").is_not_null())
 
 
-def abnormal_returns(
+def event_abnormal_returns(panel: pl.DataFrame, day0s: np.ndarray, horizon: int) -> pl.DataFrame:
+    """A security's abnormal returns on Day 0 and the `horizon` sessions after, for each Day 0
+    in `day0s` (session ordinals), all with Day 0's estimates.
+
+    A row without a trade has no return; Day 0's estimates need 120 returns before it, else the
+    rows' abnormal returns are null.
+    """
+    ordinals = panel.get_column("ordinal").to_numpy()
+    first = int(ordinals[0])
+    estimates = _Estimates(panel)
+    rows = len(ordinals)
+    offsets = np.arange(horizon + 1)
+    starts = day0s.astype(np.int64) - first
+    inside = (starts >= 0) & (starts < rows)
+    starts = starts[inside]
+    at = starts[:, None] + offsets[None, :]
+    valid = at < rows
+    at = np.where(valid, at, rows - 1)
+    estimated = np.broadcast_to(starts[:, None], at.shape)
+    market = np.where(valid, estimates.ar_market(at, estimated), np.nan)
+    factors = np.where(valid, estimates.ar_factors(at, estimated), np.nan)
+    return pl.DataFrame(
+        {
+            "day0_ordinal": np.repeat(starts + first, horizon + 1),
+            "offset": np.tile(offsets, len(starts)),
+            "ar_market": market.ravel(),
+            "ar_factors": factors.ravel(),
+        },
+        nan_to_null=True,
+    )
+
+
+def security_panels(
     returns: pl.DataFrame, market: pl.DataFrame, factors: pl.DataFrame, sessions: pl.DataFrame
-) -> pl.DataFrame:
-    """Abnormal returns of every security in `returns` (security, session, ret, gap).
+) -> Iterator[tuple[str, pl.DataFrame]]:
+    """Each security in `returns` (security, session, ret, gap) on a dense grid of its sessions,
+    with the session's ordinal and the benchmarks.
 
     `market` holds the market's one-session return per session, `factors` the daily factor
     returns and risk-free rate by date.
@@ -149,7 +210,6 @@ def abnormal_returns(
     benchmark = grid.join(market, on="session", how="left").join(
         factors.rename({"date": "session"}), on="session", how="left"
     )
-    frames = []
     by_security = returns.join(grid, on="session").partition_by("security", as_dict=True)
     for (security,), own in by_security.items():
         first, last = own.get_column("ordinal").min(), own.get_column("ordinal").max()
@@ -159,13 +219,24 @@ def abnormal_returns(
             .with_columns(pl.lit(security, pl.String).alias("security"))
             .sort("ordinal")
         )
-        frames.append(security_abnormal_returns(panel))
+        yield str(security), panel
+
+
+def abnormal_returns(
+    returns: pl.DataFrame, market: pl.DataFrame, factors: pl.DataFrame, sessions: pl.DataFrame
+) -> pl.DataFrame:
+    """Abnormal returns of every security in `returns`, as `security_panels` reads them."""
+    frames = [
+        security_abnormal_returns(panel)
+        for _, panel in security_panels(returns, market, factors, sessions)
+    ]
     if not frames:
         return pl.DataFrame(schema=ABNORMAL_RETURNS_SCHEMA)
     return pl.concat(frames).cast(pl.Schema(ABNORMAL_RETURNS_SCHEMA)).sort("security", "session")
 
 
-def _abnormal_returns(context: Context, _: str) -> pl.DataFrame:
+def benchmark_inputs(context: Context) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
+    """Every security's returns without suspect sessions, the market's, and the factors."""
     securities = context.tables.read("securities")
     market_security = securities.filter(pl.col("is_market")).get_column("security").unique()
     returns = (
@@ -177,6 +248,11 @@ def _abnormal_returns(context: Context, _: str) -> pl.DataFrame:
         pl.col("security").is_in(market_security.implode()), pl.col("gap") == 0
     ).select("session", pl.col("ret").alias("market"))
     factors = context.tables.read("french_factors").select("date", "rf", *FACTORS)
+    return returns, market, factors
+
+
+def _abnormal_returns(context: Context, _: str) -> pl.DataFrame:
+    returns, market, factors = benchmark_inputs(context)
     return abnormal_returns(returns, market, factors, context.tables.read("sessions"))
 
 
