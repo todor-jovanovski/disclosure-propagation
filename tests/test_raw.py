@@ -1,4 +1,5 @@
 import hashlib
+import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -47,3 +48,32 @@ def test_writers_of_the_same_content_at_once_all_store_it(tmp_path: Path) -> Non
 
     assert stored == {hashlib.sha256(content).hexdigest()}
     assert store.read_bytes(stored.pop()) == content
+
+
+def test_documents_are_kept_compressed_under_the_address_of_their_content(tmp_path: Path) -> None:
+    store = RawStore(tmp_path)
+    page = b"<html><body>" + b"<p>Revenue increased 12 percent.</p>" * 2_000 + b"</body></html>"
+    noise = os.urandom(4_096)
+
+    document = store.put_bytes(source="sec", key="page", url="u", content=page)
+    archive = store.put_bytes(source="sec", key="zip", url="u", content=noise)
+
+    assert document.sha256 == hashlib.sha256(page).hexdigest() and document.size == len(page)
+    assert store.read_bytes(document.sha256) == page
+    stored = {path.name: path.stat().st_size for path in (tmp_path / "objects").rglob("*")}
+    assert stored[f"{document.sha256}.z"] < len(page) / 10
+    # What does not compress, as a zip, stays as it came, where `path` finds it.
+    assert store.path(archive.sha256).read_bytes() == noise
+    assert store.read_bytes(archive.sha256) == noise
+
+
+def test_objects_stored_as_they_came_by_earlier_versions_still_read(tmp_path: Path) -> None:
+    store = RawStore(tmp_path)
+    content = b"<html>" * 1_000
+    sha256 = hashlib.sha256(content).hexdigest()
+    store.path(sha256).parent.mkdir(parents=True)
+    store.path(sha256).write_bytes(content)
+
+    assert store.read_bytes(sha256) == content
+    store.put_bytes(source="sec", key="again", url="u", content=content)
+    assert not any(path.suffix == ".z" for path in (tmp_path / "objects").rglob("*"))

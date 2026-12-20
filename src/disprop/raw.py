@@ -4,6 +4,7 @@ import hashlib
 import shutil
 import sqlite3
 import uuid
+import zlib
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -21,8 +22,19 @@ class RawObject:
     fetched_at: datetime
 
 
+# zlib's default level: filed HTML shrinks about twelvefold at about 160 MB/s on a laptop.
+COMPRESSION_LEVEL = 6
+# Content that compresses to more than this share of its size, such as a zip, is kept as it came.
+COMPRESSED_AT_MOST = 0.9
+
+
 class RawStore:
-    """Files are stored once by their SHA-256; the index records which fetch produced which file."""
+    """Files are stored once by their SHA-256; the index records which fetch produced which file.
+
+    Content put whole is kept compressed when that saves space, as filed documents always do,
+    under the SHA-256 of what was fetched, so compression changes no address; a download moved in
+    from a file stays as it came, so that `path` can open it in place.
+    """
 
     def __init__(self, root: Path) -> None:
         self._root = root
@@ -45,7 +57,11 @@ class RawStore:
             )
 
     def path(self, sha256: str) -> Path:
+        """Where an object stored as it came lies, as a download moved in with `put_file` does."""
         return self._objects / sha256[:2] / sha256
+
+    def _compressed_path(self, sha256: str) -> Path:
+        return self._objects / sha256[:2] / f"{sha256}.z"
 
     def staging_path(self, name: str) -> Path:
         """A scratch path on the same file system, for downloads that are moved in afterwards."""
@@ -55,14 +71,20 @@ class RawStore:
 
     def put_bytes(self, *, source: str, key: str, url: str, content: bytes) -> RawObject:
         sha256 = hashlib.sha256(content).hexdigest()
-        target = self.path(sha256)
-        if not target.exists():
-            target.parent.mkdir(parents=True, exist_ok=True)
-            # Writers of the same content, in other threads or processes, each use their own.
-            temporary = target.with_name(f"{target.name}.{uuid.uuid4().hex}.tmp")
-            temporary.write_bytes(content)
-            temporary.replace(target)
+        if not (self.path(sha256).exists() or self._compressed_path(sha256).exists()):
+            compressed = zlib.compress(content, COMPRESSION_LEVEL)
+            if len(compressed) <= COMPRESSED_AT_MOST * len(content):
+                self._write(self._compressed_path(sha256), compressed)
+            else:
+                self._write(self.path(sha256), content)
         return self._record(source, key, url, sha256, len(content))
+
+    def _write(self, target: Path, data: bytes) -> None:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        # Writers of the same content, in other threads or processes, each use their own.
+        temporary = target.with_name(f"{target.name}.{uuid.uuid4().hex}.tmp")
+        temporary.write_bytes(data)
+        temporary.replace(target)
 
     def put_file(
         self, *, source: str, key: str, url: str, file: Path, sha256: str, size: int
@@ -88,7 +110,10 @@ class RawStore:
         return RawObject(row[0], row[1], row[2], row[3], row[4], datetime.fromisoformat(row[5]))
 
     def read_bytes(self, sha256: str) -> bytes:
-        return self.path(sha256).read_bytes()
+        try:
+            return zlib.decompress(self._compressed_path(sha256).read_bytes())
+        except FileNotFoundError:
+            return self.path(sha256).read_bytes()
 
     def record_missing(self, *, source: str, key: str, url: str, status: int) -> None:
         """Remember that a document does not exist, so no run asks for it again."""
