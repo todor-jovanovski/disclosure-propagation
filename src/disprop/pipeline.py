@@ -6,17 +6,24 @@ reads of each input: some partitions, some rows as known at the partition's Know
 whole dataset; while it computes, it can read nothing else, so a fingerprint always covers the
 data its output depends on. Volatile steps read the outside world instead of other datasets: they
 are recomputed only when their partition is missing, when their version changes, or when forced.
+
+A step that waits on a language model computes its stale partitions at once, each through its own
+guarded view of the context, and every view sends its calls through one pool as large as the
+model server's concurrency, so a GPU server's batch stays full whether a partition makes one call
+or dozens.
 """
 
 import hashlib
 import json
 import logging
+import threading
 import time
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
-from dataclasses import dataclass, field
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Protocol
 
 import polars as pl
 
@@ -29,35 +36,99 @@ from disprop.tables import Rows, Tables
 log = logging.getLogger(__name__)
 
 
+class CallMap(Protocol):
+    """Runs a call on each item and returns the results in order, as `Context.map_calls` does."""
+
+    def __call__[T, R](self, call: Callable[[T], R], items: Iterable[T]) -> list[R]: ...
+
+
+def in_turn[T, R](call: Callable[[T], R], items: Iterable[T]) -> list[R]:
+    """A `CallMap` that runs the calls one after another."""
+    return [call(item) for item in items]
+
+
+@dataclass
+class _Common:
+    """What every view of a run's context shares, whichever partition it computes."""
+
+    # Guards the fields below, never held while a value is built.
+    lock: threading.Lock = field(default_factory=threading.Lock)
+    # One client, so that each host's rate limit holds across partitions computed at once.
+    http: HttpClient | None = None
+    values: dict[tuple[str, str], object] = field(default_factory=dict)
+    # A lock per value being built, so that partitions wanting it wait for the one build while
+    # the build itself may use the context, from other threads too.
+    building: dict[tuple[str, str], threading.Lock] = field(default_factory=dict)
+    calls: ThreadPoolExecutor | None = None
+
+
 @dataclass
 class Context:
     settings: Settings
     tables: Tables
     raw: RawStore
     rate_limits: Mapping[str, RateLimit] = field(default_factory=dict)
-    _http: HttpClient | None = None
-    _shared: dict[tuple[str, str], object] = field(default_factory=dict)
+    _common: _Common = field(default_factory=_Common)
+
+    def view(self, tables: Tables) -> "Context":
+        """The same context reading through other tables, sharing everything else."""
+        return replace(self, tables=tables)
 
     def shared[T](self, name: str, inputs: Sequence[str], build: Callable[[], T]) -> T:
         """A value that many partitions use, such as a lookup built from whole tables.
 
         It is built once per content of the named datasets, so partitions computed after an input
-        changes get a fresh value.
+        changes get a fresh value; partitions computed at once wait for the one build.
         """
         key = (name, "|".join(self.tables.digest(dataset) for dataset in inputs))
-        if key not in self._shared:
-            self._shared[key] = build()
-        return self._shared[key]  # type: ignore[return-value]
+        common = self._common
+        with common.lock:
+            if key in common.values:
+                return common.values[key]  # type: ignore[return-value]
+            building = common.building.setdefault(key, threading.Lock())
+        with building:
+            with common.lock:
+                if key in common.values:
+                    return common.values[key]  # type: ignore[return-value]
+            value = build()
+            with common.lock:
+                common.values[key] = value
+                del common.building[key]
+            return value
 
     @property
     def http(self) -> HttpClient:
-        if self._http is None:
-            if not self.settings.sec_user_agent:
-                raise RuntimeError("set DISPROP_SEC_USER_AGENT to 'Name email' in .env")
-            self._http = HttpClient(
-                user_agent=self.settings.sec_user_agent, limits=self.rate_limits
-            )
-        return self._http
+        common = self._common
+        with common.lock:
+            if common.http is None:
+                if not self.settings.sec_user_agent:
+                    raise RuntimeError("set DISPROP_SEC_USER_AGENT to 'Name email' in .env")
+                common.http = HttpClient(
+                    user_agent=self.settings.sec_user_agent, limits=self.rate_limits
+                )
+            return common.http
+
+    @http.setter
+    def http(self, client: HttpClient) -> None:
+        self._common.http = client
+
+    def map_calls[T, R](self, call: Callable[[T], R], items: Iterable[T]) -> list[R]:
+        """Each item's language-model call, in order, through the pool every partition shares.
+
+        The pool runs `llm_concurrency` calls at once across all partitions. A failed call
+        re-raises only once the others are done, so their answers are cached for the next run.
+        A call must not map calls itself, since it would wait on the pool it occupies.
+        """
+        common = self._common
+        with common.lock:
+            if common.calls is None:
+                common.calls = ThreadPoolExecutor(
+                    max_workers=self.settings.llm_concurrency, thread_name_prefix="llm-call"
+                )
+            pool = common.calls
+        futures = [pool.submit(call, item) for item in items]
+        wait(futures)
+        return [future.result() for future in futures]
 
     def fetch(self, *, source: str, key: str, url: str, retries: int | None = None) -> bytes | None:
         """Fetch an immutable document once, keeping it in the raw store; None if it does not exist.
@@ -143,6 +214,9 @@ class Step:
     # Configuration that changes the output without changing the inputs, such as the language
     # model and prompt version, so that changing it makes the partitions stale.
     parameters: Callable[[Context], Mapping[str, object]] | None = None
+    # Stale partitions are computed at once, `llm_concurrency` of them: for steps that wait on a
+    # language model rather than compute.
+    concurrent: bool = False
 
 
 class Registry:
@@ -309,18 +383,11 @@ class GuardedTables(Tables):
         )
 
 
-@contextmanager
-def guarded(context: Context, step: Step, declared: Mapping[str, Read]) -> Iterator[None]:
-    """Let a derived step read only what it declares while it computes."""
+def guarded(context: Context, step: Step, declared: Mapping[str, Read]) -> Context:
+    """The context a step computes a partition with: a derived step reads only what it declares."""
     if step.volatile:
-        yield
-        return
-    tables = context.tables
-    context.tables = GuardedTables(tables, step, declared)
-    try:
-        yield
-    finally:
-        context.tables = tables
+        return context
+    return context.view(GuardedTables(context.tables, step, declared))
 
 
 class RunFailedError(RuntimeError):
@@ -337,6 +404,15 @@ class RunReport:
     step: str
     computed: list[str]
     skipped: list[str]
+
+
+@dataclass(frozen=True)
+class _Stale:
+    """A partition to compute, with the fingerprint it gets and what it declares it reads."""
+
+    partition: str
+    fingerprint: str
+    declared: Mapping[str, Read]
 
 
 class Runner:
@@ -390,11 +466,10 @@ class Runner:
         step = self.registry[name]
         if partitions is None:
             partitions = step.partitions(self.context)
-        selected = list(partitions)
-        computed: list[str] = []
         skipped: list[str] = []
         errors: dict[str, Exception] = {}
-        for partition in selected:
+        stale: list[_Stale] = []
+        for partition in partitions:
             try:
                 declared = self.declared(step, partition)
                 fingerprint = self.fingerprint(step, partition, declared)
@@ -404,37 +479,76 @@ class Runner:
                 continue
             if not force and self.context.tables.fingerprint(name, partition) == fingerprint:
                 skipped.append(partition)
-                continue
-            try:
-                self._compute(step, partition, fingerprint, declared)
-            except Exception as error:
-                log.exception("%s/%s failed", name, partition)
-                errors[partition] = error
-                continue
-            computed.append(partition)
+            else:
+                stale.append(_Stale(partition, fingerprint, declared))
+        workers = self.context.settings.llm_concurrency if step.concurrent else 1
+        failed = self._compute_all(step, stale, workers)
+        errors.update(failed)
+        computed = [item.partition for item in stale if item.partition not in failed]
         if errors:
             raise RunFailedError(name, errors)
         return RunReport(name, computed, skipped)
 
-    def _compute(
-        self, step: Step, partition: str, fingerprint: str, declared: Mapping[str, Read]
-    ) -> None:
+    def _compute_all(
+        self, step: Step, stale: Sequence[_Stale], workers: int
+    ) -> dict[str, Exception]:
+        """Compute the stale partitions, `workers` at once; the errors of those that failed."""
+        errors: dict[str, Exception] = {}
+        if workers <= 1:
+            for item in stale:
+                try:
+                    self._compute(step, item)
+                except Exception as error:
+                    log.exception("%s/%s failed", step.name, item.partition)
+                    errors[item.partition] = error
+            return errors
+        queue = iter(stale)
+        pending: dict[Future[None], str] = {}
+        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix=step.name) as pool:
+
+            def submit_next() -> None:
+                item = next(queue, None)
+                if item is not None:
+                    pending[pool.submit(self._compute, step, item)] = item.partition
+
+            # A window of twice the workers keeps them busy without a future for every partition.
+            for _ in range(2 * workers):
+                submit_next()
+            try:
+                while pending:
+                    done, _ = wait(pending, return_when=FIRST_COMPLETED)
+                    for future in done:
+                        partition = pending.pop(future)
+                        error = future.exception()
+                        if isinstance(error, Exception):
+                            log.error("%s/%s failed", step.name, partition, exc_info=error)
+                            errors[partition] = error
+                        elif error is not None:
+                            raise error
+                        submit_next()
+            except BaseException:
+                for future in pending:
+                    future.cancel()
+                raise
+        order = {item.partition: number for number, item in enumerate(stale)}
+        return dict(sorted(errors.items(), key=lambda entry: order[entry[0]]))
+
+    def _compute(self, step: Step, item: _Stale) -> None:
         started = time.monotonic()
+        partition = item.partition
         log.info("computing %s/%s", step.name, partition)
-        with guarded(self.context, step, declared):
-            frame = step.compute(self.context, partition)
+        frame = step.compute(guarded(self.context, step, item.declared), partition)
         failures = [failure for check in step.checks for failure in check(frame)]
         if failures:
             raise CheckFailedError(step.name, partition, failures)
-        self.context.tables.write(step.name, partition, frame, fingerprint)
+        self.context.tables.write(step.name, partition, frame, item.fingerprint)
         elapsed = time.monotonic() - started
         log.info("wrote %s/%s: %d rows in %.1fs", step.name, partition, frame.height, elapsed)
 
     def compute(self, name: str, partition: str) -> pl.DataFrame:
         """A partition as its step would write it now, without writing it."""
         step = self.registry[name]
-        with guarded(self.context, step, self.declared(step, partition)):
-            return step.compute(self.context, partition)
+        return step.compute(guarded(self.context, step, self.declared(step, partition)), partition)
 
     def run_upstream(self, name: str, *, force: bool = False) -> list[RunReport]:
         """Bring a step and its inputs up to date; `force` applies to the step itself only."""

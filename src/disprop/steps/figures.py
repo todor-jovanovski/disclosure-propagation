@@ -277,6 +277,7 @@ def _figures_step(
         ),
         reads=masked_disclosure_reads,
         parameters=research_model.step_parameters(FIGURES_TASK),
+        concurrent=True,
         checks=(checks.schema(schema), checks.not_null("accession", *required)),
     )
 

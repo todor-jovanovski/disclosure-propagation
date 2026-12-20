@@ -380,8 +380,7 @@ def test_the_step_reads_only_what_was_known_before_the_disclosure(tmp_path: Path
         "x",
     )
     declared = _surprise_reads(context, "q3")
-    with guarded(context, SURPRISE_MEASURES, declared):
-        result = _surprise_measures(context, "q3")
+    result = _surprise_measures(guarded(context, SURPRISE_MEASURES, declared), "q3")
 
     assert declared["reported_figures"] == ["q2", "q3"]
     facts_read = selections(declared["xbrl_facts"])

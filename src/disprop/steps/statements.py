@@ -10,7 +10,6 @@ keep reading the masked quotes.
 """
 
 from collections.abc import Sequence
-from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import polars as pl
@@ -85,9 +84,7 @@ def _shock_statements(context: Context, accession: str) -> pl.DataFrame:
         return client.run(STATEMENT_TASK, message)
 
     grouped = windows(narrative(disclosure_blocks(context, accession)))
-    # A failed window re-raises here only after the other windows' calls are done and cached.
-    with ThreadPoolExecutor(max_workers=context.settings.llm_concurrency) as pool:
-        per_window = list(pool.map(lambda window: split_statements(run, window), grouped))
+    per_window = context.map_calls(lambda window: split_statements(run, window), grouped)
     rows: list[dict[str, Any]] = []
     for number, results in enumerate(per_window):
         for window, output in results:
@@ -126,6 +123,7 @@ SHOCK_STATEMENTS = Step(
     ),
     reads=masked_disclosure_reads,
     parameters=research_model.step_parameters(STATEMENT_TASK),
+    concurrent=True,
     checks=(
         checks.schema(SHOCK_STATEMENTS_SCHEMA),
         checks.not_null("accession", "statement", "quote", "channel"),

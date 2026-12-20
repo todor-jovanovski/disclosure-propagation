@@ -124,7 +124,7 @@ def context(tmp_path: Path, fake: FakeEdgar) -> Context:
         tables=Tables(tmp_path / "tables"),
         raw=RawStore(tmp_path / "raw"),
     )
-    made._http = HttpClient(
+    made.http = HttpClient(
         user_agent="t", limits={}, transport=httpx.MockTransport(fake.handler), sleep=lambda _: None
     )
     if not made.tables.partitions("sec_submissions"):

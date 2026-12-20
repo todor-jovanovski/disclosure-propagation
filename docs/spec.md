@@ -513,6 +513,7 @@ Quantiles at 5, 10, 25, 50, 75, 90 and 95% of the outcome predicted at each Pred
 - Leakage tests assert that no feature row has a Knowledge time later than its Prediction moment.
 - Every result carries a Run manifest.
 - Language-model calls go through one client to any OpenAI-compatible server and are cached by model hash, runtime, prompt version and input hash.
+- A model step computes its stale partitions at once and sends every partition's calls through one pool as large as the server's limit on concurrent sequences, so the server's batch stays full whether a partition makes one call or dozens.
 - HTTP clients respect each provider's rate limits, including SEC fair access with a declared User-Agent.
 - Development uses a sampled dataset with the same code and configuration: 48 firms in six supply chains with Events of 2021-2023, listed in `src/disprop/development_sample.py`.
 - Document steps are partitioned per filing, and the setting `DISPROP_CORPUS` (`development`, `gold` or `full`) decides which filings they cover, so the full corpus reuses the other two corpora's partitions; the gold corpus holds the Gold set's drawn filings (9.1).

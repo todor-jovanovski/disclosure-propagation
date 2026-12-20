@@ -9,7 +9,6 @@ self-link and is dropped.
 
 from collections import defaultdict
 from collections.abc import Callable, Mapping
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -18,7 +17,7 @@ import polars as pl
 
 from disprop import checks, research_model
 from disprop.entities import Alias, Candidate, Resolver, normalize_name
-from disprop.pipeline import Context, Read, Step
+from disprop.pipeline import CallMap, Context, Read, Step, in_turn
 from disprop.resolution import (
     RESOLUTION_TASK,
     CandidateCompany,
@@ -194,11 +193,12 @@ def resolve_records(
     records: pl.DataFrame,
     offers: Mapping[str, list[CandidateCompany]],
     choose: Choose,
-    concurrency: int = 1,
+    map_calls: CallMap = in_turn,
 ) -> pl.DataFrame:
     """A report's verified records with their counterparties resolved, self-links dropped.
 
-    `offers` holds each mention's described candidates by key, and `choose` asks the model.
+    `offers` holds each mention's described candidates by key, `choose` asks the model, and
+    `map_calls` runs the questions.
     """
     found = mentions(records)
 
@@ -216,8 +216,7 @@ def resolve_records(
             "match": choice.match,
         }
 
-    with ThreadPoolExecutor(max_workers=concurrency) as pool:
-        resolved = dict(pool.map(resolve, found))
+    resolved = dict(map_calls(resolve, found))
     rows = []
     for row in records.iter_rows(named=True):
         resolution = resolved.get(normalize_name(row["counterparty"]))
@@ -268,7 +267,7 @@ def _resolved_link_records(context: Context, accession: str) -> pl.DataFrame:
         message = render(filer, label, mention.name, passages, companies)
         return chosen(client.run(RESOLUTION_TASK, message), companies)
 
-    return resolve_records(records, offers, choose, context.settings.llm_concurrency)
+    return resolve_records(records, offers, choose, context.map_calls)
 
 
 def _reads(context: Context, accession: str) -> dict[str, Read]:
@@ -299,6 +298,7 @@ RESOLVED_LINK_RECORDS = Step(
     ),
     reads=_reads,
     parameters=research_model.step_parameters(RESOLUTION_TASK),
+    concurrent=True,
     checks=(
         checks.schema(RESOLVED_SCHEMA),
         checks.not_null("accession", "passage", "counterparty_key", "role", "resolution"),

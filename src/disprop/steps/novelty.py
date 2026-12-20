@@ -10,7 +10,6 @@ per Channel compares them with the Event's own.
 
 from collections import defaultdict
 from collections.abc import Sequence
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -194,8 +193,7 @@ def _novelty(context: Context, event_id: str) -> pl.DataFrame:
         return judged(before, now, output.judgments), len(before)
 
     channels = sorted({statement.channel for statement in current})
-    with ThreadPoolExecutor(max_workers=context.settings.llm_concurrency) as pool:
-        results = list(pool.map(judge, channels))
+    results = context.map_calls(judge, channels)
     rows = [
         {
             "cik": event["cik"],
@@ -227,6 +225,7 @@ NOVELTY = Step(
     inputs=("events", "release_kinds", "shock_statements"),
     reads=_event_reads,
     parameters=research_model.step_parameters(NOVELTY_TASK),
+    concurrent=True,
     checks=(
         checks.schema(NOVELTY_SCHEMA),
         checks.not_null("event_id", "accession", "statement", "novelty"),
