@@ -1,10 +1,12 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
+from pathlib import Path
 
 import polars as pl
 
 from disprop.sources import edgar
 from disprop.steps.aliases import ALIASES_SCHEMA
-from disprop.steps.annual_reports import corpus_reports, document_role, known_names
+from disprop.steps.annual_reports import corpus_reports, document_role, known_names, listed_filers
+from disprop.tables import Tables
 
 INDEX = """
 <div class="companyInfo">
@@ -68,8 +70,9 @@ def test_the_development_corpus_holds_the_sample_firms_annual_reports_of_its_yea
         ]
     )
 
-    assert corpus_reports(filings, "development", None)["accession"].to_list() == ["a", "e"]
-    assert corpus_reports(filings, "full", {999})["accession"].to_list() == ["d"]
+    assert corpus_reports(filings, "development")["accession"].to_list() == ["a", "e"]
+    filers = pl.DataFrame({"cik": [999], "accession": ["d"]})
+    assert corpus_reports(filings, "full", filers)["accession"].to_list() == ["d"]
 
 
 def test_the_lexicon_holds_names_known_then_and_acronyms_of_firms_listed_then() -> None:
@@ -96,3 +99,37 @@ def test_the_lexicon_holds_names_known_then_and_acronyms_of_firms_listed_then() 
     assert known.full == {"micron technology"}
     # "amd" has fewer than four letters; the firm listed until 2019 is no longer listed then.
     assert known.other == {"micron", "bott"}
+
+
+def test_a_joint_filing_counts_for_the_largest_filer_in_the_universe_when_it_was_accepted(
+    tmp_path: Path,
+) -> None:
+    tables = Tables(tmp_path)
+    day = date(2021, 10, 20)
+    tables.write(
+        "universe",
+        "all",
+        pl.DataFrame(
+            {
+                "cik": [1, 2, 3, 4, 4],
+                "session": [day, day, day, date(2019, 1, 2), day],
+                "market_cap": [5e9, 9e9, 1e9, 2e9, None],
+                "in_universe": [True, True, False, True, True],
+            }
+        ),
+        "x",
+    )
+    accepted = datetime(2021, 10, 20, 15, tzinfo=UTC)
+    filings = pl.DataFrame(
+        {
+            # A parent (2) with its subsidiary (1); a parent (4) with a subsidiary that is no
+            # longer listed (3, out of the Universe); a company's own filing; a firm never listed.
+            "cik": [1, 2, 3, 4, 1, 9],
+            "accession": ["joint", "joint", "pair", "pair", "own", "never"],
+            "accepted_at": [accepted] * 6,
+        }
+    )
+
+    filers = listed_filers(tables, filings).sort("accession")
+
+    assert filers.rows() == [(2, "joint"), (1, "own"), (4, "pair")]

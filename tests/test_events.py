@@ -1,10 +1,21 @@
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 
 import polars as pl
 import pytest
 
-from disprop.steps.events import event_disclosures, find_event_filings, merge_events
+from disprop.config import Settings
+from disprop.pipeline import Context
+from disprop.raw import RawStore
+from disprop.steps.disclosures import DISCLOSURES_SCHEMA
+from disprop.steps.events import (
+    corpus_event_disclosures,
+    event_disclosures,
+    find_event_filings,
+    merge_events,
+)
 from disprop.steps.sec import FILINGS_SCHEMA
+from disprop.tables import Tables
 
 
 def november_2026_sessions() -> pl.DataFrame:
@@ -335,3 +346,43 @@ def test_6ks_filed_before_the_close_join_the_mornings_release() -> None:
         ("release", ["release", "statements"], date(2026, 11, 6), date(2026, 11, 6)),
         ("analysis", ["analysis"], date(2026, 11, 9), date(2026, 11, 9)),
     ]
+
+
+def test_a_joint_filing_is_an_event_only_of_the_filer_the_corpus_counts_it_for(
+    tmp_path: Path,
+) -> None:
+    sessions = november_2026_sessions()
+    # A parent (2) and its subsidiary (1) file one restatement 8-K together.
+    joint = [filing("joint", ["4.02"], utc(24, 15), date(2026, 11, 24), cik=cik) for cik in (1, 2)]
+    tables = Tables(tmp_path / "tables")
+    tables.write(
+        "event_filings",
+        "all",
+        find_event_filings(pl.DataFrame(joint, schema=FILINGS_SCHEMA), sessions),
+        "x",
+    )
+    tables.write(
+        "disclosures",
+        "gold",
+        pl.DataFrame(
+            [
+                {
+                    "cik": 2,
+                    "accession": "joint",
+                    "form": "8-K",
+                    "accepted_at": utc(24, 15),
+                    "event_class": "material",
+                    "needs_classification": False,
+                    "items": ["4.02"],
+                }
+            ],
+            schema=DISCLOSURES_SCHEMA,
+        ),
+        "x",
+    )
+    tables.write("sessions", "all", sessions, "x")
+    context = Context(Settings(data_dir=tmp_path), tables, RawStore(tmp_path / "raw"))
+
+    found = corpus_event_disclosures(context, "gold")
+
+    assert found.select("cik", "accession").rows() == [(2, "joint")]

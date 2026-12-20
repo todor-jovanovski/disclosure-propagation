@@ -4,7 +4,7 @@ import polars as pl
 import pytest
 
 from disprop.gold import draw
-from disprop.gold.corpus import disclosure_accessions, report_accessions, sample_rows
+from disprop.gold.corpus import disclosure_filers, report_filers, sample_rows
 from disprop.gold.frames import universe_sizes
 from disprop.gold.keys import with_passage_keys
 from disprop.gold.labels import LabelRecord
@@ -172,12 +172,12 @@ def test_the_gold_corpus_holds_units_until_items_are_drawn() -> None:
     units = draw.draw_units(_frames(), SEED)
     before = sample_rows(units, pl.DataFrame(schema=draw.ITEM_COLUMNS))
     pools = units.filter(pl.col("component").is_in(["six_k", "officer_change", "shock_cards"]))
-    assert disclosure_accessions(before) == set(pools["accession"])
+    assert set(disclosure_filers(before).rows()) == set(pools.select("cik", "accession").rows())
 
     items = draw.draw_items(units, _passages(units), _screens(units), SEED)
     after = sample_rows(units, items)
     expected = items.filter(pl.col("component").is_in(["six_k", "officer_change", "shock_cards"]))
-    assert disclosure_accessions(after) == set(expected["accession"])
+    assert set(disclosure_filers(after)["accession"]) == set(expected["accession"])
 
 
 def test_shock_card_items_bring_their_sources_latest_annual_report() -> None:
@@ -207,7 +207,7 @@ def test_shock_card_items_bring_their_sources_latest_annual_report() -> None:
             ],
         }
     )
-    assert report_accessions(sample, filings) == {"r1", "recent"}
+    assert set(report_filers(sample, filings).rows()) == {(1, "r1"), (2, "recent")}
 
 
 def test_the_sample_is_written_once_and_labels_are_appended(tmp_path) -> None:

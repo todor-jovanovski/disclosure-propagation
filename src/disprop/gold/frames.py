@@ -37,14 +37,15 @@ def _outside_development_sample(frame: pl.DataFrame) -> pl.DataFrame:
     return frame.filter(~pl.col("cik").is_in(list(development_sample.FIRMS)))
 
 
-def annual_report_units(filings: pl.DataFrame, listed: set[int]) -> pl.DataFrame:
-    return _outside_development_sample(corpus_reports(filings, "full", listed))
+def annual_report_units(filings: pl.DataFrame, filers: pl.DataFrame) -> pl.DataFrame:
+    """`filers` holds each filing of a Listed firm with the filer it counts for."""
+    return _outside_development_sample(corpus_reports(filings, "full", filers))
 
 
 def disclosure_units(
-    event_filings: pl.DataFrame, filings: pl.DataFrame, listed: set[int]
+    event_filings: pl.DataFrame, filings: pl.DataFrame, filers: pl.DataFrame
 ) -> pl.DataFrame:
-    return _outside_development_sample(corpus_disclosures(event_filings, filings, "full", listed))
+    return _outside_development_sample(corpus_disclosures(event_filings, filings, "full", filers))
 
 
 def six_k_units(disclosures: pl.DataFrame) -> pl.DataFrame:

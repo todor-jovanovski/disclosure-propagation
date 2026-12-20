@@ -29,7 +29,7 @@ from disprop.gold.sampling import (
     uniform,
 )
 from disprop.gold.store import ITEM_COLUMNS, UNIT_COLUMNS
-from disprop.steps.annual_reports import listed_ciks
+from disprop.steps.annual_reports import listed_filers
 from disprop.tables import Tables
 
 ANNUAL_REPORTS = "annual_reports"
@@ -302,16 +302,16 @@ def draw_items(
 def frames_from(tables: Tables, seed: int) -> Frames:
     """Every component's frame, as the store holds the full corpus now."""
     filings = tables.read("filings")
-    listed = listed_ciks(tables)
+    filers = listed_filers(tables, filings)
     sizes = frames.universe_sizes(tables)
     sessions = tables.read("sessions")
-    disclosures = frames.disclosure_units(tables.read("event_filings"), filings, listed)
+    disclosures = frames.disclosure_units(tables.read("event_filings"), filings, filers)
 
     def strata(units: pl.DataFrame) -> pl.DataFrame:
         return frames.with_strata(units, sizes, sessions, seed)
 
     return Frames(
-        annual_reports=strata(frames.annual_report_units(filings, listed)),
+        annual_reports=strata(frames.annual_report_units(filings, filers)),
         six_k=strata(frames.six_k_units(disclosures)),
         officer_change=strata(frames.officer_change_units(disclosures)),
         shock_cards=strata(frames.shock_card_units(disclosures)),
