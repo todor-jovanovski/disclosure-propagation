@@ -46,6 +46,13 @@ Computed by `disprop.outcomes` on each firm's primary security of Day 0, with Da
 - A window without any abnormal return has no outcome; sessions without a trade enter through the next trade's return, compared with the benchmark over the same span.
 - A firm whose trading ends inside a Drift horizon keeps its abnormal returns through its last session, which carries the final return its merger terms or worthless removal give.
 
+## Fundamental co-movement (H1)
+
+- Unit: a calendar quarter and a Supply link open at its end, the Supplier against its Customer, and up to three Control pairs of the Supplier's SIC three-digit peers nearest in log market capitalization within 0.5 against the same Customer.
+- Outcome: the supplier-side firm's year-over-year log growth in quarterly revenue; regressor: the Customer's growth in the same calendar quarter, alone and interacted with the linked indicator and with the Supplier's Dependency on the Customer.
+- Revenue: XBRL quarterly facts, a fourth quarter derived from its year less the first nine months where untagged, the concept chosen as for the surprise measures, each fiscal quarter assigned to the calendar quarter its period ends in.
+- Fixed effects: the supplier-side firm's industry by calendar quarter; standard errors clustered by quarter and by supplier-side firm, as in the Explanatory track; one-sided tests of a positive linked and Dependency interaction.
+
 ## Explanatory track
 
 - Unit: an Event and a qualifying Target or control firm (Control pairs carry the role `control`).
@@ -121,6 +128,7 @@ Spec section 21 holds every parameter fixed before the freeze; these are the one
 ## To settle before the freeze
 
 - The ordinal Dependency mapping (spec 21: a numeric scale per level, set on the development split).
+- H1's panel code (quarterly revenue growth and its pairs), which needs only Links and the XBRL facts.
 - The hyperparameter candidates and their number for LightGBM and the tuning of the twin.
 - The replacement return for a performance-related delisting without a final return (spec 3.2 follows Shumway 1997, but the free prices carry no trades after a delisting from which to estimate it).
 - The full corpus's scope (every Event, or Events of linked Sources with a random sample of the rest) and the main Research model, which the Gold set's development split decides (spec 21).
