@@ -144,3 +144,48 @@ def test_walk_forward_ranges_cover_out_of_sample() -> None:
             forecasts["outcome"] <= forecasts[f"upper_{coverage}"]
         )
         assert covered.mean() == pytest.approx(coverage / 100, abs=0.02)
+
+
+def test_portfolio_draws_keep_each_events_common_component() -> None:
+    from disprop.forecast.portfolio import impact_draws, synthetic_portfolios
+
+    rng = np.random.default_rng(6)
+    rows = []
+    for event in range(300):
+        common = rng.normal(0, 0.02)
+        for _ in range(10):
+            role = "supplier" if rng.random() < 0.5 else "customer"
+            rows.append(
+                {"event_id": str(event), "role": role, "residual": common + rng.normal(0, 0.01)}
+            )
+    residuals = pl.DataFrame(rows)
+    holdings = pl.DataFrame(
+        {
+            "weight": [0.25] * 4,
+            "median": [0.01, 0.0, 0.0, -0.01],
+            "role": ["supplier", "customer"] * 2,
+        }
+    )
+
+    draws = impact_draws(holdings, residuals, draws=4000, seed=1)
+
+    # Independent residuals would give a standard deviation of about 0.0112; the Event's common
+    # component keeps it near 0.02.
+    assert draws.std() == pytest.approx(np.sqrt(0.02**2 + 0.01**2 / 4), rel=0.1)
+    # The medians cancel, so the draws centre on the historical residuals' mean.
+    assert draws.mean() == pytest.approx(residuals["residual"].mean(), abs=0.002)
+
+    day = pl.DataFrame(
+        {
+            "cik": list(range(300)),
+            "market_cap": rng.lognormal(22, 1, 300),
+            "sector": [f"s{cik % 6}" for cik in range(300)],
+        }
+    )
+    portfolios = synthetic_portfolios(day, seed=2, count=5)
+    families = [portfolio.family for portfolio in portfolios]
+    assert families.count("random") == 5 and families.count("sector") == 5
+    index = next(portfolio for portfolio in portfolios if portfolio.family == "index")
+    assert len(index.ciks) == 100 and index.weights.sum() == pytest.approx(1.0)
+    sector = next(portfolio for portfolio in portfolios if portfolio.family == "sector")
+    assert len({cik % 6 for cik in sector.ciks}) == 1
