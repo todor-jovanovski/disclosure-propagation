@@ -104,6 +104,7 @@ DISCLOSURE_CLASSES = Step(
         "disclosure_screens": [accession],
     },
     parameters=research_model.step_parameters(EARNINGS_EVENT_TASK, OFFICER_CHANGE_TASK),
+    concurrent=True,
     checks=(
         checks.schema(CLASSES_SCHEMA),
         checks.not_null("accession", "task", "passed_screen", "is_event"),

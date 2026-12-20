@@ -68,16 +68,18 @@ def _members(sample: pl.DataFrame, components: tuple[str, ...]) -> pl.DataFrame:
     )
 
 
-def disclosure_accessions(sample: pl.DataFrame) -> set[str]:
-    return set(_members(sample, DISCLOSURE_COMPONENTS).get_column("accession").to_list())
+def disclosure_filers(sample: pl.DataFrame) -> pl.DataFrame:
+    """The sampled disclosures, each with the filer it was drawn for (`cik`, `accession`)."""
+    return _members(sample, DISCLOSURE_COMPONENTS).select("cik", "accession").unique()
 
 
-def report_accessions(sample: pl.DataFrame, filings: pl.DataFrame) -> set[str]:
-    """The sampled reports, and each Shock card item's Source's latest report before it."""
-    reports = set(_members(sample, REPORT_COMPONENTS).get_column("accession").to_list())
+def report_filers(sample: pl.DataFrame, filings: pl.DataFrame) -> pl.DataFrame:
+    """The sampled reports, and each Shock card item's Source's latest report before it, each
+    with its filer (`cik`, `accession`)."""
+    reports = _members(sample, REPORT_COMPONENTS).select("cik", "accession")
     cards = sample.filter(pl.col("component") == "shock_cards", pl.col("phase") == ITEM)
     if cards.is_empty():
-        return reports
+        return reports.unique()
     annual = filings.filter(pl.col("form").is_in(edgar.ANNUAL_REPORT_FORMS)).select(
         "cik", "accession", pl.col("accepted_at").alias("report_accepted_at")
     )
@@ -89,4 +91,4 @@ def report_accessions(sample: pl.DataFrame, filings: pl.DataFrame) -> set[str]:
         .group_by("item")
         .last()
     )
-    return reports | set(latest.get_column("accession").to_list())
+    return pl.concat([reports, latest.select("cik", "accession")]).unique()

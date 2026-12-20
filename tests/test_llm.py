@@ -118,3 +118,39 @@ def test_output_cut_off_at_the_budget_raises_and_is_not_cached(tmp_path: Path) -
         client.run(TASK, "text")
     assert client.run(TASK, "text").supplier == "A"
     assert len(requests) == 2
+
+
+def test_a_completion_for_a_check_neither_reads_nor_fills_the_cache(tmp_path: Path) -> None:
+    requests: list[dict] = []
+    reply = '{"supplier": "TSMC", "quote": "TSMC manufactures"}'
+    cache = LlmCache(tmp_path / "cache.sqlite")
+    client = LlmClient(server([reply, reply, reply], requests), CONFIG, cache)
+
+    client.run(TASK, "passage")
+    completion = client.complete(TASK, "passage")
+
+    assert completion.content == reply and completion.usage == {"total": 5}
+    assert len(requests) == 2
+    client.run(TASK, "passage")
+    assert len(requests) == 2
+
+
+def test_usage_reports_each_tasks_calls_and_tokens_from_the_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from typer.testing import CliRunner
+
+    from disprop.cli import app
+
+    monkeypatch.setenv("DISPROP_DATA_DIR", str(tmp_path))
+    cache = LlmCache(tmp_path / "llm" / "cache.sqlite")
+    usage = {"prompt_tokens": 1_000, "completion_tokens": 200}
+    usage_cached = {**usage, "prompt_tokens_details": {"cached_tokens": 500}}
+    cache.put("a", TASK, CONFIG, "{}", usage)
+    cache.put("b", TASK, CONFIG, "{}", usage_cached)
+
+    result = CliRunner().invoke(app, ["model", "usage"])
+
+    assert result.exit_code == 0, result.output
+    row = next(line for line in result.output.splitlines() if line.startswith("extract"))
+    assert row.split()[1:6] == ["openai/gpt-oss-20b", "2", "1,000", "200", "25%"]

@@ -25,7 +25,7 @@ Phase 5 (the Gold set) has begun: its sample is drawn into `gold/` ([ADR-0012](d
 - Python 3.12 or later and [uv](https://docs.astral.sh/uv/).
 - A contact for SEC's EDGAR, which needs no key: SEC's fair-access policy asks every client to declare a User-Agent with a name and an email, set as `DISPROP_SEC_USER_AGENT`, and the client keeps to its request rate.
 - An [Alpaca](https://alpaca.markets) account, where a free paper-trading account's API keys give the daily prices, corporate actions and the asset list (`DISPROP_ALPACA_KEY_ID`, `DISPROP_ALPACA_SECRET_KEY`).
-- For the language-model steps only: an OpenAI-compatible server, such as vLLM on a GPU, serving the Research model `openai/gpt-oss-20b` with a context of at least 16,384 tokens (`DISPROP_LLM_*`); every other step runs on a laptop.
+- For the language-model steps only: an OpenAI-compatible server, such as vLLM on a GPU, serving the Research model `openai/gpt-oss-20b` with a context of at least 16,384 tokens (`DISPROP_LLM_*`); every other step runs on a laptop, and [docs/gpu-run.md](docs/gpu-run.md) says how to serve, check and run the models and how long each run takes.
 - For the app: Node.js 24.3 or later, pnpm in the version `package.json` names, and Xcode or the Android SDK for a local build, the latter with `ANDROID_HOME` set to it.
 - For the app on an iPhone: the paid Apple Developer Program's team in Xcode, or a free Personal Team, whose development build leaves out remote push and Time Sensitive notifications.
   For the latter, set `DISPROP_IOS_FREE_TEAM` to the team's ID for `expo prebuild --platform ios --clean` and the builds after it.
@@ -95,6 +95,7 @@ pnpm check                   # types, lint, formatting, tests, generated files c
 - [Glossary](CONTEXT.md): canonical domain terms.
 - [Pre-registration](docs/preregistration.md): hypotheses and tests, frozen before outcomes are joined to Events.
 - [Future work](docs/future-work.md): deferred parts of the design, each with its extension point.
+- [Running the language-model steps](docs/gpu-run.md): serving, the server check, the order of the runs and their cost.
 - [Thesis notes](docs/thesis/notes.md): running notes for writing the thesis.
 - [Annotation guide](docs/annotation-guide.md): the rules for every Gold set label.
 - [Course components](docs/courses): Smart Mobile Applications, Ambient Intelligence, Applied Machine Learning.

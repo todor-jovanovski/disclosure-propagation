@@ -7,7 +7,6 @@ rerun repeats only the calls that failed.
 """
 
 from collections.abc import Sequence
-from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import polars as pl
@@ -79,9 +78,7 @@ def extractions(
     def run(window: Sequence[WindowPassage]) -> LinkExtraction:
         return client.run(LINK_TASK, render(filer, label, window))
 
-    # A failed window re-raises here only after the other windows' calls are done and cached.
-    with ThreadPoolExecutor(max_workers=context.settings.llm_concurrency) as pool:
-        per_window = list(pool.map(lambda window: extract(run, window), windows(candidates)))
+    per_window = context.map_calls(lambda window: extract(run, window), windows(candidates))
     outputs = [output for window_outputs in per_window for output in window_outputs]
     return report, {passage.number: passage.text for passage in candidates}, outputs
 
@@ -131,6 +128,7 @@ LINK_RECORDS = Step(
     inputs=("annual_report_passages", "annual_report_documents"),
     reads=_reads,
     parameters=research_model.step_parameters(LINK_TASK),
+    concurrent=True,
     checks=(
         checks.schema(LINK_RECORDS_SCHEMA),
         checks.not_null("accession", "passage", "counterparty", "role", "quote"),
@@ -145,6 +143,7 @@ UNNAMED_DEPENDENCIES = Step(
     inputs=("annual_report_passages", "annual_report_documents"),
     reads=_reads,
     parameters=research_model.step_parameters(LINK_TASK),
+    concurrent=True,
     checks=(
         checks.schema(UNNAMED_SCHEMA),
         checks.not_null("accession", "passage", "role", "quote"),

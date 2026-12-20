@@ -9,6 +9,7 @@ from disprop.api.cli import app as api_app
 from disprop.config import Settings
 from disprop.gold import cli as gold_cli
 from disprop.live.cli import app as live_app
+from disprop.model_cli import app as model_app
 from disprop.pipeline import Context, Runner
 from disprop.raw import RawStore
 from disprop.sources import RATE_LIMITS
@@ -19,6 +20,7 @@ app = typer.Typer(no_args_is_help=True, add_completion=False)
 app.add_typer(api_app, name="api")
 app.add_typer(gold_cli.app, name="gold")
 app.add_typer(live_app, name="live")
+app.add_typer(model_app, name="model")
 
 
 def _runner() -> Runner:
@@ -33,16 +35,36 @@ def _runner() -> Runner:
 
 
 @app.command()
-def steps() -> None:
+def steps(
+    stale: Annotated[
+        bool, typer.Option(help="Also count each step's stale and missing partitions.")
+    ] = False,
+) -> None:
     """List the pipeline steps in dependency order."""
     runner = _runner()
+    tables = runner.context.tables
     for step in runner.registry:
-        stored = len(runner.context.tables.partitions(step.name))
+        stored = len(tables.partitions(step.name))
         kind = "volatile" if step.volatile else "derived"
         inputs = ", ".join(step.inputs) or "-"
-        typer.echo(
-            f"{step.name:<20} v{step.version:<3} {kind:<9} {stored:>6} partitions <- {inputs}"
-        )
+        line = f"{step.name:<20} v{step.version:<3} {kind:<9} {stored:>6} partitions <- {inputs}"
+        if stale:
+            line += f"  [{_staleness(runner, step.name)}]"
+        typer.echo(line)
+
+
+def _staleness(runner: Runner, name: str) -> str:
+    """How many of a step's partitions are missing or stale, or why that cannot be told yet."""
+    step = runner.registry[name]
+    try:
+        partitions = list(step.partitions(runner.context))
+        missing = [p for p in partitions if not runner.context.tables.exists(name, p)]
+        if step.volatile:
+            return f"{len(missing)} missing"
+        stale = sum(runner.is_stale(step, p) for p in partitions if p not in missing)
+    except Exception as error:  # an input not built yet, or a model server not configured
+        return f"unknown: {str(error)[:60]}"
+    return f"{len(missing)} missing, {stale} stale"
 
 
 @app.command()

@@ -29,7 +29,8 @@ class Settings(BaseSettings):
     llm_revision: str = ""
     llm_runtime: str = ""
     llm_extra: dict[str, Any] = {}
-    # Calls sent at once: a GPU server batches concurrent requests, a laptop wants one at a time.
+    # Calls sent at once, across the partitions a model step computes at the same time: a GPU
+    # server batches concurrent requests, a laptop wants one at a time.
     llm_concurrency: int = 1
     # The Gold set's pre-fill model (spec 8, ADR-0012), Qwen3, on a server of the same kind.
     prefill_base_url: str = ""

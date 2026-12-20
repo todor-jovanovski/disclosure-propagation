@@ -14,7 +14,6 @@ import hashlib
 import logging
 import re
 from collections import defaultdict
-from collections.abc import Collection
 from datetime import datetime
 from typing import Any
 
@@ -137,13 +136,10 @@ def document_role(form: str, document_type: str | None, name: str) -> str | None
 
 
 def corpus_reports(
-    filings: pl.DataFrame,
-    corpus: str,
-    listed: set[int] | None,
-    gold: Collection[str] = (),
+    filings: pl.DataFrame, corpus: str, filers: pl.DataFrame | None = None
 ) -> pl.DataFrame:
-    """The annual reports of the corpus: the development sample's, the Gold set's (`gold`, their
-    accessions), or every Listed firm's (`listed`, their CIKs)."""
+    """The annual reports of the corpus: the development sample's, or those `filers` names
+    (`cik`, `accession`): the Gold set's sampled reports or every Listed firm's."""
     reports = filings.filter(pl.col("form").is_in(edgar.ANNUAL_REPORT_FORMS))
     if corpus == "development":
         reports = reports.filter(
@@ -154,37 +150,80 @@ def corpus_reports(
                 development_sample.FIRST_ANNUAL_REPORT_YEAR, development_sample.LAST_EVENT_YEAR
             ),
         )
-    elif corpus == "gold":
-        reports = reports.filter(pl.col("accession").is_in(sorted(gold)))
-    else:
-        reports = reports.filter(pl.col("cik").is_in(sorted(listed or ())))
+    elif filers is not None:
+        reports = reports.join(
+            filers.select("cik", "accession"), on=["cik", "accession"], how="semi"
+        )
     return (
         reports.select(ANNUAL_REPORTS_SCHEMA.keys())
-        .unique("accession", keep="first")
+        .sort("accession", "cik")
+        .unique("accession", keep="first", maintain_order=True)
         .sort("accepted_at", "accession")
     )
 
 
-def listed_ciks(tables: Tables) -> set[int]:
-    """Every company ever in the Universe, whose filings the full corpus covers."""
-    return set(
+def listed_filers(tables: Tables, filings: pl.DataFrame) -> pl.DataFrame:
+    """Each filing of a company ever in the Universe, with the one filer it counts for (`cik`,
+    `accession`).
+
+    Registrants that file together, a parent with its subsidiaries or the two companies of a
+    dual-listed structure, are one economic entity, so their joint filing counts once: for the
+    one in the Universe when it was accepted, the largest by market capitalization if several
+    were, else the lowest CIK.
+    """
+    universe = (
         pl.scan_parquet(tables.glob("universe"))
         .filter(pl.col("in_universe"))
-        .select("cik")
-        .unique()
-        .collect()
-        .get_column("cik")
-        .to_list()
+        .select("cik", "session", "market_cap")
     )
+    ever = universe.select("cik").unique().collect().get_column("cik")
+    candidates = filings.filter(pl.col("cik").is_in(ever.implode())).select(
+        "cik", "accession", "accepted_at"
+    )
+    joint = candidates.filter(pl.col("accession").is_duplicated())
+    if joint.is_empty():
+        return candidates.select("cik", "accession")
+    listed = (
+        universe.filter(pl.col("cik").is_in(joint.get_column("cik").unique().implode()))
+        .with_columns(pl.lit(True).alias("listed_then"))
+        .collect()
+        .sort("session")
+    )
+    chosen = (
+        joint.with_columns(
+            pl.col("accepted_at").dt.convert_time_zone(edgar.EASTERN.key).dt.date().alias("session")
+        )
+        .sort("session")
+        # Both sides are sorted by session, so each filer's rows are too.
+        .join_asof(
+            listed,
+            on="session",
+            by="cik",
+            strategy="backward",
+            tolerance="5d",
+            check_sortedness=False,
+        )
+        .sort(
+            ["accession", "listed_then", "market_cap", "cik"],
+            descending=[False, True, True, False],
+            nulls_last=True,
+        )
+        .unique("accession", keep="first", maintain_order=True)
+    )
+    return pl.concat(
+        [candidates.filter(~pl.col("accession").is_duplicated()), chosen.select(candidates.columns)]
+    ).select("cik", "accession")
 
 
 def _annual_reports(context: Context, corpus: str) -> pl.DataFrame:
     filings = context.tables.read("filings")
     if corpus == "gold":
         sample = context.tables.read("gold_sample")
-        return corpus_reports(filings, corpus, None, gold_corpus.report_accessions(sample, filings))
-    listed = listed_ciks(context.tables) if corpus == "full" else None
-    return corpus_reports(filings, corpus, listed)
+        return corpus_reports(filings, corpus, gold_corpus.report_filers(sample, filings))
+    if corpus == "full":
+        reports = filings.filter(pl.col("form").is_in(edgar.ANNUAL_REPORT_FORMS))
+        return corpus_reports(filings, corpus, listed_filers(context.tables, reports))
+    return corpus_reports(filings, corpus)
 
 
 def corpus_reads(_: Context, corpus: str) -> dict[str, Read]:
@@ -490,9 +529,8 @@ def _subsidiaries(context: Context, accession: str) -> pl.DataFrame:
 
 ANNUAL_REPORTS = Step(
     name="annual_reports",
-    # Version 2: a Shock card item brings only its Source's latest annual report into the gold
-    # corpus.
-    version="2",
+    # Version 3: a report filed by several registrants counts once, for its listed filer.
+    version="3",
     compute=_annual_reports,
     # One partition per corpus, so switching corpus never invalidates the other's partitions.
     partitions=lambda context: [context.settings.corpus],

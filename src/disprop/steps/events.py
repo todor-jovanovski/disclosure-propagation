@@ -359,8 +359,9 @@ def event_disclosure_reads(_: Context, corpus: str) -> dict[str, Read]:
 def corpus_event_disclosures(context: Context, corpus: str) -> pl.DataFrame:
     """The corpus's disclosures that are Events on their own, each timed as it states."""
     disclosures = context.tables.read("disclosures", [corpus])
-    event_filings = context.tables.read("event_filings").filter(
-        pl.col("accession").is_in(disclosures.get_column("accession").to_list())
+    # A joint filing is in event_filings under each of its filers; the corpus counts it for one.
+    event_filings = context.tables.read("event_filings").join(
+        disclosures.select("cik", "accession"), on=["cik", "accession"], how="semi"
     )
     six_k_accessions = (
         disclosures.filter(pl.col("form").is_in(SIX_K_FORMS)).get_column("accession").to_list()
@@ -423,7 +424,7 @@ EVENT_FILINGS = Step(
 
 EVENTS = Step(
     name="events",
-    version="2",
+    version="3",
     compute=_events,
     partitions=lambda context: [context.settings.corpus],
     inputs=EVENT_DISCLOSURE_INPUTS,

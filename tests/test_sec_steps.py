@@ -209,7 +209,7 @@ def serving(tmp_path: Path, handler) -> Context:
         tables=Tables(tmp_path / "tables"),
         raw=RawStore(tmp_path / "raw"),
     )
-    context._http = HttpClient(
+    context.http = HttpClient(
         user_agent="t", limits={}, transport=httpx.MockTransport(handler), sleep=lambda _: None
     )
     return context

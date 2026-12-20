@@ -13,6 +13,7 @@ open, so facts learnt later leave the partition current; `select` returns the sa
 import hashlib
 import itertools
 import re
+import threading
 import uuid
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -159,6 +160,8 @@ class Tables:
         self._root = root
         self._metadata_cache: dict[Path, tuple[tuple[int, int], dict[str, str]]] = {}
         self._indexes: dict[tuple[Any, ...], _Index] = {}
+        # Partitions computed at once build each index once between them.
+        self._building = threading.Lock()
 
     @property
     def root(self) -> Path:
@@ -286,6 +289,15 @@ class Tables:
         index = self._indexes.get(shape)
         if index is not None and index.content == content:
             return index
+        with self._building:
+            index = self._indexes.get(shape)
+            if index is not None and index.content == content:
+                return index
+            index = self._build_index(dataset, rows, by, content)
+            self._indexes[shape] = index
+            return index
+
+    def _build_index(self, dataset: str, rows: Rows, by: list[str], content: str) -> _Index:
         frame = self.read(
             dataset, rows.partitions, None if rows.columns is None else rows.output(())
         )
@@ -308,9 +320,7 @@ class Tables:
             }
         else:
             groups = {(): (0, frame.height, frame.select(nulls).item() if frame.height else 0)}
-        index = _Index(content, frame, groups)
-        self._indexes[shape] = index
-        return index
+        return _Index(content, frame, groups)
 
     def _spans(
         self, index: _Index, rows: Rows

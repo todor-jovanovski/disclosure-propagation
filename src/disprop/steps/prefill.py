@@ -10,7 +10,6 @@ whole, which the labeling tool turns into a proposed label.
 
 import json
 from collections.abc import Sequence
-from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import polars as pl
@@ -123,8 +122,7 @@ def _passages(context: Context, accession: str) -> pl.DataFrame:
         WindowPassage(row["passage"], row["section"], row["heading"], row["text"])
         for row in ordered.iter_rows(named=True)
     ]
-    with ThreadPoolExecutor(max_workers=context.settings.llm_concurrency) as pool:
-        per_window = list(pool.map(lambda window: extract(run, window), windows(candidates)))
+    per_window = context.map_calls(lambda window: extract(run, window), windows(candidates))
     outputs = [output for window_outputs in per_window for output in window_outputs]
     links = [record for output in outputs for record in output.links]
     unnamed = [record for output in outputs for record in output.unnamed_dependencies]
@@ -194,8 +192,7 @@ def _cards(context: Context, accession: str) -> pl.DataFrame:
         return client.run(STATEMENT_TASK, message)
 
     grouped = statement_windows(narrative(documents))
-    with ThreadPoolExecutor(max_workers=context.settings.llm_concurrency) as pool:
-        per_window = list(pool.map(lambda window: split_statements(run, window), grouped))
+    per_window = context.map_calls(lambda window: split_statements(run, window), grouped)
     statements: list[dict[str, Any]] = [
         statement.model_dump()
         for results in per_window
@@ -238,6 +235,7 @@ PREFILL_PASSAGES = Step(
         "annual_report_documents": [accession],
     },
     parameters=research_model.step_parameters(LINK_TASK, role=ROLE),
+    concurrent=True,
     checks=(
         checks.schema(PREFILL_PASSAGES_SCHEMA),
         checks.not_null("accession", "passage", "passage_key", "output"),
@@ -253,6 +251,7 @@ PREFILL_CLASSES = Step(
     inputs=("gold_sample", "disclosures", "disclosure_documents"),
     reads=_disclosure_reads,
     parameters=research_model.step_parameters(EARNINGS_EVENT_TASK, OFFICER_CHANGE_TASK, role=ROLE),
+    concurrent=True,
     checks=(checks.schema(PREFILL_CLASSES_SCHEMA), checks.not_null("accession", "task")),
 )
 
@@ -264,6 +263,7 @@ PREFILL_CARDS = Step(
     inputs=("gold_sample", "disclosures", "disclosure_documents"),
     reads=_disclosure_reads,
     parameters=research_model.step_parameters(STATEMENT_TASK, FIGURES_TASK, role=ROLE),
+    concurrent=True,
     checks=(checks.schema(PREFILL_CARDS_SCHEMA), checks.not_null("accession", "statements")),
 )
 

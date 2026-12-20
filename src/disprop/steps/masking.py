@@ -133,6 +133,7 @@ BRAND_NAMES = Step(
         "annual_report_documents": [accession],
     },
     parameters=research_model.step_parameters(BRAND_TASK),
+    concurrent=True,
     checks=(
         checks.schema(BRAND_NAMES_SCHEMA),
         checks.not_null("accession", "position", "name", "quote"),

@@ -202,8 +202,7 @@ def test_the_step_judges_each_channel_against_the_span_and_skips_channels_withou
 
     monkeypatch.setattr(research_model, "client", lambda _: Model())
     declared = _event_reads(context, "q3")
-    with guarded(context, NOVELTY, declared):
-        result = _novelty(context, "q3")
+    result = _novelty(guarded(context, NOVELTY, declared), "q3")
 
     assert len(messages) == 1 and messages[0].startswith("Channel: demand")
     assert result.select(

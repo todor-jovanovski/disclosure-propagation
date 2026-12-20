@@ -9,7 +9,6 @@ and resolved counterparties, and the Event's Release kind.
 
 from collections import defaultdict
 from collections.abc import Sequence
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -142,8 +141,7 @@ def _statement_counterparties(context: Context, accession: str) -> pl.DataFrame:
             "match": choice.match,
         }
 
-    with ThreadPoolExecutor(max_workers=context.settings.llm_concurrency) as pool:
-        resolved = dict(pool.map(resolve, named))
+    resolved = dict(context.map_calls(resolve, named))
     rows = [
         {
             "cik": filing["cik"],
@@ -276,6 +274,7 @@ STATEMENT_COUNTERPARTIES = Step(
         **candidate_reads(disclosure_lookup(context)[accession]["accepted_at"]),
     },
     parameters=research_model.step_parameters(RESOLUTION_TASK),
+    concurrent=True,
     checks=(
         checks.schema(STATEMENT_COUNTERPARTIES_SCHEMA),
         checks.not_null("accession", "statement", "name", "counterparty_key", "resolution"),

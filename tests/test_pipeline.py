@@ -1,3 +1,5 @@
+import threading
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -144,7 +146,7 @@ def test_fetch_keeps_documents_and_remembers_missing_ones(tmp_path: Path) -> Non
         return httpx.Response(404 if request.url.path == "/gone" else 200, content=b"doc")
 
     context = make_context(tmp_path)
-    context._http = HttpClient(user_agent="t", limits={}, transport=httpx.MockTransport(handler))
+    context.http = HttpClient(user_agent="t", limits={}, transport=httpx.MockTransport(handler))
     assert context.fetch(source="sec", key="a", url="https://x/a") == b"doc"
     assert context.fetch(source="sec", key="a", url="https://x/a") == b"doc"
     assert context.fetch(source="sec", key="g", url="https://x/gone") is None
@@ -262,3 +264,111 @@ def test_a_step_reads_only_what_its_partitions_declare(tmp_path: Path) -> None:
     assert outcome([keyed, every_key], lambda c: c.tables.select("facts", every_key)) == "ok"
     assert outcome(None, lambda c: c.tables.read("facts")) == "ok"
     assert context.tables.partitions("s") == []
+
+
+def concurrent_context(tmp_path: Path, calls: int) -> Context:
+    return Context(
+        settings=Settings(data_dir=tmp_path, sec_user_agent="", llm_concurrency=calls),
+        tables=Tables(tmp_path / "tables"),
+        raw=RawStore(tmp_path / "raw"),
+    )
+
+
+def test_a_concurrent_step_computes_its_partitions_at_once_each_through_its_own_guard(
+    tmp_path: Path,
+) -> None:
+    context = concurrent_context(tmp_path, 4)
+    names = ["a", "b", "c", "d"]
+    source = Step("source", "1", lambda _, p: pl.DataFrame({"p": [p]}), lambda _: names)
+    # Passes only when all four partitions are computing at the same time.
+    together = threading.Barrier(4, timeout=10)
+
+    def compute(view: Context, partition: str) -> pl.DataFrame:
+        together.wait()
+        return view.tables.read("source", ["a" if partition == "d" else partition])
+
+    derived = Step(
+        "derived",
+        "1",
+        compute,
+        lambda _: names,
+        inputs=("source",),
+        reads=lambda _, partition: {"source": [partition]},
+        concurrent=True,
+    )
+    runner = Runner(Registry([source, derived]), context)
+    runner.run("source")
+
+    with pytest.raises(RunFailedError) as failed:
+        runner.run("derived")
+
+    # The partition that read another's input failed its own guard; the others were written.
+    assert list(failed.value.errors) == ["d"]
+    assert isinstance(failed.value.errors["d"], UndeclaredReadError)
+    assert context.tables.partitions("derived") == ["a", "b", "c"]
+    assert context.tables.read("derived", ["b"]).item() == "b"
+
+
+def test_every_partitions_model_calls_share_one_pool_of_the_servers_size(tmp_path: Path) -> None:
+    context = concurrent_context(tmp_path, 3)
+    lock = threading.Lock()
+    flight = {"now": 0, "most": 0}
+
+    def call(number: int) -> int:
+        with lock:
+            flight["now"] += 1
+            flight["most"] = max(flight["most"], flight["now"])
+        time.sleep(0.02)
+        with lock:
+            flight["now"] -= 1
+        return 2 * number
+
+    step = Step(
+        "s",
+        "1",
+        lambda view, p: pl.DataFrame({"p": p, "result": view.map_calls(call, range(4))}),
+        lambda _: ["p1", "p2", "p3", "p4"],
+        concurrent=True,
+    )
+    Runner(Registry([step]), context).run("s")
+
+    assert flight["most"] == 3
+    assert context.tables.read("s", ["p2"]).get_column("result").to_list() == [0, 2, 4, 6]
+
+
+def test_a_failed_model_call_re_raises_once_the_others_are_done(tmp_path: Path) -> None:
+    context = concurrent_context(tmp_path, 4)
+    finished: list[int] = []
+
+    def call(number: int) -> int:
+        if number == 0:
+            raise RuntimeError("server error")
+        time.sleep(0.02)
+        finished.append(number)
+        return number
+
+    with pytest.raises(RuntimeError, match="server error"):
+        context.map_calls(call, range(4))
+    assert sorted(finished) == [1, 2, 3]
+
+
+def test_partitions_computed_at_once_build_a_shared_value_once(tmp_path: Path) -> None:
+    context = concurrent_context(tmp_path, 4)
+    builds: list[int] = []
+
+    def build() -> int:
+        time.sleep(0.05)
+        builds.append(1)
+        return 42
+
+    step = Step(
+        "s",
+        "1",
+        lambda view, p: pl.DataFrame({"p": [p], "v": [view.shared("lookup", [], build)]}),
+        lambda _: ["p1", "p2", "p3", "p4"],
+        concurrent=True,
+    )
+    Runner(Registry([step]), context).run("s")
+
+    assert builds == [1]
+    assert context.tables.read("s").get_column("v").to_list() == [42] * 4

@@ -50,6 +50,14 @@ class TruncatedOutputError(RuntimeError):
     """The model reached the task's token budget before finishing its output."""
 
 
+@dataclass(frozen=True)
+class Completion:
+    """A call's output as the server sent it, with the tokens it read and generated."""
+
+    content: str
+    usage: Mapping[str, Any]
+
+
 class ServerUnavailableError(RuntimeError):
     """An earlier call could not reach the server, so this client sends no more calls."""
 
@@ -121,6 +129,17 @@ class LlmClient:
         cached = self._cache.get(key)
         if cached is not None:
             return task.output.model_validate_json(cached)
+        completion = self._send(task, request)
+        parsed = task.output.model_validate_json(completion.content)
+        self._cache.put(key, task, self._config, completion.content, dict(completion.usage))
+        return parsed
+
+    def complete(self, task: Task[Any], user_message: str) -> Completion:
+        """A call's output straight from the server, neither read from the cache nor kept in it,
+        as a check of the server needs."""
+        return self._send(task, self._request(task, user_message))
+
+    def _send(self, task: Task[Any], request: Mapping[str, Any]) -> Completion:
         if self._unreachable is not None:
             raise ServerUnavailableError(str(self._unreachable)) from self._unreachable
         url = f"{self._config.base_url.rstrip('/')}/chat/completions"
@@ -134,10 +153,7 @@ class LlmClient:
         choice = body["choices"][0]
         if choice.get("finish_reason") == "length":
             raise TruncatedOutputError(f"{task.name} reached {task.max_tokens} tokens")
-        content = choice["message"]["content"]
-        parsed = task.output.model_validate_json(content)
-        self._cache.put(key, task, self._config, content, body.get("usage"))
-        return parsed
+        return Completion(choice["message"]["content"], body.get("usage") or {})
 
     def _request(self, task: Task[Any], user_message: str) -> dict[str, Any]:
         return {

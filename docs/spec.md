@@ -505,7 +505,7 @@ Quantiles at 5, 10, 25, 50, 75, 90 and 95% of the outcome predicted at each Pred
 
 ## 14. Data engineering
 
-- Raw files are immutable and content-addressed; derived tables are Parquet datasets computed with DuckDB and Polars; the API reads a DuckDB file published from the results ([ADR-0016](adr/0016-data-storage.md)).
+- Raw files are immutable and content-addressed, documents kept compressed under the address of their content; derived tables are Parquet datasets computed with DuckDB and Polars; the API reads a DuckDB file published from the results ([ADR-0016](adr/0016-data-storage.md)).
 - Pipeline steps are plain Python functions in one registry, partitioned per filing for extraction, per corpus for Events and their features, and per year for company features and walk-forward; a small runner recomputes only stale partitions, and the live pipeline calls the same steps ([ADR-0017](adr/0017-pipeline-and-reproducibility.md)).
 - A partition's fingerprint covers what it reads as known at its Knowledge time: its own filing's row, its Source's rows known by then, or a whole table as known then, with ends learnt later read as open, so a new snapshot leaves earlier partitions current unless something known before them changed.
 - While a step computes, it can read nothing that its partition's fingerprint does not cover, so an incremental build equals a fresh one; a whole table declared as known at a moment is the one exception, which a lookup built once, such as the Resolver, reads whole and filters to that moment itself.
@@ -513,6 +513,7 @@ Quantiles at 5, 10, 25, 50, 75, 90 and 95% of the outcome predicted at each Pred
 - Leakage tests assert that no feature row has a Knowledge time later than its Prediction moment.
 - Every result carries a Run manifest.
 - Language-model calls go through one client to any OpenAI-compatible server and are cached by model hash, runtime, prompt version and input hash.
+- A model step computes its stale partitions at once and sends every partition's calls through one pool as large as the server's limit on concurrent sequences, so the server's batch stays full whether a partition makes one call or dozens.
 - HTTP clients respect each provider's rate limits, including SEC fair access with a declared User-Agent.
 - Development uses a sampled dataset with the same code and configuration: 48 firms in six supply chains with Events of 2021-2023, listed in `src/disprop/development_sample.py`.
 - Document steps are partitioned per filing, and the setting `DISPROP_CORPUS` (`development`, `gold` or `full`) decides which filings they cover, so the full corpus reuses the other two corpora's partitions; the gold corpus holds the Gold set's drawn filings (9.1).
