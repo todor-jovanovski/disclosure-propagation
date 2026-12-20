@@ -22,7 +22,6 @@ import {
   formatFigure,
   formatGuidance,
   linkStrength,
-  linkWeight,
   type Guidance,
   type Link,
   type Range,
@@ -131,6 +130,7 @@ const link = (overrides: Partial<Link>): Link => ({
   customer_dependency: 'not_applicable',
   specificity: 'unknown',
   prominence: 'not_applicable',
+  weight: 0.3,
   evidence: [],
   ...overrides,
 });
@@ -150,15 +150,6 @@ test('a link says how much it matters to the firm it is seen from', () => {
   assert.equal(
     linkStrength(link({ role: 'competitor', flow: 'not_applicable', prominence: 'principal' })),
     'Principal competitor'
-  );
-});
-
-test('a stronger Dependency weighs more, up to 1', () => {
-  assert.ok(linkWeight(link({ revenue_share: 0.59 })) > linkWeight(link({})));
-  assert.equal(linkWeight(link({ revenue_share: 0.9 })), 1);
-  assert.ok(
-    linkWeight(link({ role: 'supplier', customer_dependency: 'sole_source' })) >
-      linkWeight(link({ role: 'supplier', customer_dependency: 'one_of_several' }))
   );
 });
 

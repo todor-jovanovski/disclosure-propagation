@@ -27,6 +27,7 @@ function Navigation() {
         <Stack.Screen name="event/[id]" options={{ title: 'Event' }} />
         <Stack.Screen name="holdings" options={{ title: 'Holdings', presentation: 'modal' }} />
         <Stack.Screen name="connect" options={{ title: 'Connect', presentation: 'modal' }} />
+        <Stack.Screen name="updates" options={{ title: 'Updates' }} />
       </Stack>
     </ThemeProvider>
   );

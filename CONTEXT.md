@@ -219,6 +219,10 @@ _Avoid_: Accuracy, hit rate
 How much an update matters to the user now: the change it makes to a holding's or the portfolio's Expected impact relative to the Impact range, weighted by exposure and by the time to the next trading session.
 _Avoid_: Priority, importance
 
+**Baseline Urgency**:
+The Urgency of an update until the Predictive track is frozen: the share of the portfolio's 1-day Baseline range that the update's company can move, discounted by the wait for the next trading session.
+_Avoid_: Priority score
+
 **Interruptibility**:
 How receptive the user is to a notification in their current context.
 _Avoid_: Availability, attention

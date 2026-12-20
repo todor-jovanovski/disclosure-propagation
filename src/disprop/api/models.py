@@ -43,6 +43,8 @@ Membership = Literal["holding", "watchlist"]
 # How a company on the calendar relates to the user's: held, watched, linked to one of those by a
 # Link, or moving with one of those.
 Relation = Literal["holding", "watchlist", "linked", "moves_with"]
+# How an update's company relates to the user's: held, watched, or linked to a holding.
+UpdateRelation = Literal["holding", "watchlist", "linked"]
 
 
 class ApiModel(BaseModel):
@@ -153,6 +155,8 @@ class Link(ApiModel):
     customer_dependency: CustomerDependency
     specificity: Specificity
     prominence: Prominence
+    # How strongly it ties its firms, from 0 to 1, by the Dependency its filings state.
+    weight: float
     # The reports of its current Validity period known at the moment, latest first.
     evidence: list[LinkEvidence]
 
@@ -347,13 +351,34 @@ class EventDetail(ApiModel):
     moves_with: list[Partner]
 
 
+class Urgency(ApiModel):
+    """How much an update matters to the user now (spec 16.2). Until the Predictive track is
+    frozen it is a Baseline Urgency: the share of the portfolio's 1-day Baseline range that the
+    update's company can move, halved for every 12 hours until the next session opens."""
+
+    kind: Literal["baseline"]
+    value: float
+    # The share of the portfolio's 1-day 80% Baseline range the company can move: a holding's
+    # weight times its own range over the portfolio's; a watched company's as if it were held at
+    # an equal weight; a linked company's through each holding it is linked to, by the Link's
+    # weight.
+    exposure: float
+    # Hours until the next session opens, 0 during one; null when none is scheduled.
+    hours_to_session: float | None
+
+
 class Update(ApiModel):
-    """Something new for the user: for now a Release at a held or watched company."""
+    """Something new for the user: a disclosure that is an Event on its own, at a held or
+    watched company or at a company linked to a holding."""
 
     update_id: str
     kind: Literal["release"]
     at: datetime
-    relation: Membership
+    relation: UpdateRelation
+    # For "linked", the holding it is most strongly linked to, and its role toward that holding.
+    via: Company | None = None
+    role: LinkRole | None = None
+    urgency: Urgency
     event: Event
 
 

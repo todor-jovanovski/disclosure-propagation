@@ -545,16 +545,17 @@ This section and 16.3 are the Smart Mobile Applications course component.
 
 This section is the Ambient Intelligence course component.
 
-- The app senses the user's context on the device: motion activity, semantic place from visited locations, calendar availability, screen and charging state, and time of day.
-- Each update gets an Urgency from the thesis outputs.
-- A delivery policy weighs Urgency against Interruptibility and chooses a Delivery mode: notify now, add to the next Digest, or update only the home-screen widget, which shows the portfolio's state at a glance.
-- The policy starts from rules and adapts to the user's responses with a contextual bandit; raw context and learning stay on the device.
-- It is evaluated in a single-user field study during an earnings season, comparing policies offline on the logged decisions and responses.
+- The app senses the user's context on the device: motion activity, semantic place learned from its own location samples, calendar availability, charging, app use in place of screen state, which iOS does not expose, and time of day with quiet hours ([ADR-0024](adr/0024-delivery-on-the-device.md)).
+- Each update gets an Urgency from the thesis outputs, computed by the API; until the Predictive track is frozen it is a Baseline Urgency: the share of the portfolio's 1-day Baseline range that the update's company can move, halved for every 12 hours until the next session opens.
+- Interruptibility comes from rules on the sensed context, and a delivery policy weighs Urgency against it and chooses a Delivery mode: notify now, add to the next Digest, or update only the home-screen widget, which shows the portfolio's state at a glance.
+- The policy starts from rules and adapts to the user's responses with a contextual bandit (linear Thompson sampling); an update of Urgency 0.5 or more always notifies, and raw context and learning stay on the device.
+- Every decision is logged with its context, the probability of each mode, and the user's responses; a decision earns 1 when its update is opened within two hours of delivery and -0.5 for a notification dismissed or put off.
+- It is evaluated in a single-user field study during an earnings season, comparing policies offline on the logged decisions and responses by inverse propensity scoring, its self-normalized form and doubly robust estimates.
 
 ### 16.3 Behavior
 
 - Holdings are entered manually as tickers and share counts.
-- Updates arise from a Release at a held or watched stock, a Release at an unheld linked Source whose impact on the portfolio crosses a threshold, and the daily post-close Drift outlook, and all of them go through the delivery policy.
+- Updates arise from a Release at a held or watched stock, a Release at an unheld linked Source whose impact on the portfolio crosses a threshold, and the daily post-close Drift outlook, and all of them go through the delivery policy; until the Predictive track is frozen, every Release at a Source linked to a holding is an update, and its Baseline Urgency decides how it is delivered.
 - Product language uses Expected impact, Impact range, upside, downside and exposure, never buy, sell or price target, and Drift is always shown next to its Impact range ([ADR-0018](adr/0018-personal-deployment.md)).
 - Until the Predictive track is frozen, the app shows Baseline ranges in place of Impact ranges, so no Event outcome is analyzed before the Pre-registration freeze.
 - The stack is FastAPI with a generated TypeScript client and one Expo app for iOS and Android ([ADR-0020](adr/0020-application-stack.md)).

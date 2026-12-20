@@ -7,6 +7,7 @@ with the returns after it (spec 16.3).
 import math
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -17,6 +18,7 @@ from disprop.api import models
 from disprop.api.calendar import estimate_release
 from disprop.api.history import adjusted_closes, holdings_values
 from disprop.api.serving import View, filing_url
+from disprop.api.urgency import baseline_urgency, hours_to_session, link_weight
 from disprop.baseline_ranges import COVERAGES, HORIZONS
 from disprop.masking import fill_names
 from disprop.network import LEVELS, link_attributes
@@ -364,21 +366,22 @@ def links_of(view: View, ciks: Sequence[int]) -> dict[int, list[models.Link]]:
             key: str = period[f"{other}_external"] or ""
             company = None if other_cik is None else companies[other_cik]
             name = names.get(key, key) if company is None else company.name
-            result[period[f"{side}_cik"]].append(
-                models.Link(
-                    role=_role(period["link_type"], side),
-                    company=company,
-                    name=name or str(other_cik),
-                    since=period["valid_from"],
-                    flow=stated["flow"],
-                    revenue_share=stated["revenue_share"],
-                    supplier_dependency=stated["supplier_dependency"],
-                    customer_dependency=stated["customer_dependency"],
-                    specificity=stated["specificity"],
-                    prominence=stated["prominence"],
-                    evidence=reports[period["link_id"]],
-                )
+            role = _role(period["link_type"], side)
+            link = models.Link(
+                role=role,
+                company=company,
+                name=name or str(other_cik),
+                since=period["valid_from"],
+                flow=stated["flow"],
+                revenue_share=stated["revenue_share"],
+                supplier_dependency=stated["supplier_dependency"],
+                customer_dependency=stated["customer_dependency"],
+                specificity=stated["specificity"],
+                prominence=stated["prominence"],
+                weight=link_weight(role, stated),
+                evidence=reports[period["link_id"]],
             )
+            result[period[f"{side}_cik"]].append(link)
     for links in result.values():
         links.sort(key=_order)
     return result
@@ -510,28 +513,91 @@ def event_detail(view: View, event_id: str) -> models.EventDetail | None:
 
 
 def updates(view: View, holdings: models.Holdings, since: datetime, limit: int) -> models.Updates:
-    """Releases at held and watched companies accepted after `since`, latest first."""
-    relations: dict[int, models.Membership] = {
-        position.cik: "holding" for position in holdings.holdings
-    }
-    relations |= dict.fromkeys(holdings.watchlist, "watchlist")
-    new = view.disclosures(list(relations), since=since).sort("accepted_at", descending=True)
+    """Disclosures accepted after `since` that are Events on their own, at held and watched
+    companies and at the companies linked to the holdings, latest first, each with its
+    Urgency."""
+    exposures = _exposures(view, holdings)
+    new = view.disclosures(list(exposures), since=since).sort("accepted_at", descending=True)
     new = new.head(limit)
     events = {
         disclosure.accession: event
         for event in view.events(sorted(set(new.get_column("cik").to_list())))
         for disclosure in event.disclosures
     }
-    return models.Updates(
-        as_of=view.moment,
-        updates=[
+    hours = hours_to_session(view.sessions, view.moment)
+    result = []
+    for row in new.iter_rows(named=True):
+        exposure = exposures[row["cik"]]
+        result.append(
             models.Update(
                 update_id=row["accession"],
                 kind="release",
                 at=row["accepted_at"],
-                relation=relations[row["cik"]],
+                relation=exposure.relation,
+                via=exposure.via,
+                role=exposure.role,
+                urgency=baseline_urgency(exposure.share, hours),
                 event=events[row["accession"]],
             )
-            for row in new.iter_rows(named=True)
-        ],
+        )
+    return models.Updates(as_of=view.moment, updates=result)
+
+
+@dataclass(frozen=True)
+class _Exposure:
+    relation: models.UpdateRelation
+    share: float
+    via: models.Company | None = None
+    role: models.LinkRole | None = None
+
+
+def _exposures(view: View, holdings: models.Holdings) -> dict[int, _Exposure]:
+    """How the user's companies and the companies linked to the holdings relate to the portfolio,
+    and the share of its 1-day Baseline range each can move (models.Urgency)."""
+    shares = {position.cik: position.shares for position in holdings.holdings}
+    links = links_of(view, list(shares))
+    linked = {link.company.cik for held in links.values() for link in held if link.company}
+    prices = {
+        row["cik"]: row
+        for row in view.prices([*shares, *holdings.watchlist, *linked]).iter_rows(named=True)
+    }
+    values = {cik: count * prices[cik]["close"] for cik, count in shares.items() if cik in prices}
+    total = sum(values.values())
+    portfolio_day = _day_half_width(portfolio_ranges_at(view, values, horizons=(1,))[0])
+
+    def scale(cik: int) -> float:
+        """The company's 1-day range over the portfolio's, 1 when either is unknown."""
+        own_day = _day_half_width(company_ranges(prices.get(cik))[0])
+        if own_day is None or portfolio_day is None:
+            return 1.0
+        return own_day / portfolio_day
+
+    def weight(cik: int) -> float:
+        if cik in values and total > 0:
+            return values[cik] / total
+        return 1 / len(shares)
+
+    result = {cik: _Exposure("holding", weight(cik) * scale(cik)) for cik in shares}
+    for cik in holdings.watchlist:
+        result.setdefault(cik, _Exposure("watchlist", scale(cik) / (len(shares) + 1)))
+    through: dict[int, list[tuple[float, int, models.LinkRole]]] = defaultdict(list)
+    for held, held_links in links.items():
+        for link in held_links:
+            if link.company is not None and link.company.cik not in result:
+                through[link.company.cik].append(
+                    (link.weight * result[held].share, held, link.role)
+                )
+    companies = view.companies(list(shares))
+    for cik, paths in through.items():
+        _, held, role = max(paths)
+        result[cik] = _Exposure(
+            "linked", sum(path[0] for path in paths), via=companies[held], role=role
+        )
+    return result
+
+
+def _day_half_width(ranges: Sequence[models.Range]) -> float | None:
+    """The half-width of the 1-day 80% range among `ranges`."""
+    return next(
+        (item.upper for item in ranges if item.horizon_days == 1 and item.coverage == 0.8), None
     )
