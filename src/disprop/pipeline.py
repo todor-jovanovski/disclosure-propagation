@@ -249,10 +249,15 @@ class GuardedTables(Tables):
         self._check(dataset, listed)
         return self._tables.digest(dataset, listed)
 
-    def read(self, dataset: str, partitions: Iterable[str] | None = None) -> pl.DataFrame:
+    def read(
+        self,
+        dataset: str,
+        partitions: Iterable[str] | None = None,
+        columns: Sequence[str] | None = None,
+    ) -> pl.DataFrame:
         listed = self.partitions(dataset) if partitions is None else list(partitions)
         self._check(dataset, listed)
-        return self._tables.read(dataset, listed)
+        return self._tables.read(dataset, listed, columns)
 
     def select(self, dataset: str, rows: Rows) -> pl.DataFrame:
         self._check_rows(dataset, rows)

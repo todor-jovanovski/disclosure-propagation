@@ -108,6 +108,8 @@ Context feeds never feed a model; headlines only remove Targets with their own n
 - Blank-check companies (SIC 6770), funds, ETFs, closed-end funds and over-the-counter stocks are excluded.
 - A company is listed only while it files with the SEC: a security still trading more than 400 days after its company's last filing carries a reused ticker and leaves the Universe.
 - Listing periods come from a point-in-time ticker map built from XBRL cover-page symbols, archived SEC ticker files and SEC's current ticker list, with end dates from Form 25 notices, joined to Alpaca bars by symbol and date.
+- A security's symbol on each session is the one its trades were reported under, which Alpaca's bars of each symbol by itself, without its symbol mapping, date exactly, because Alpaca's rename records start in 2019 and SEC's ticker file kept former tickers for years.
+- A trade belongs to one company: where Alpaca's history of a ticker runs on into its next holder's trades, so that two companies' securities carry the same bars, the company with the latest evidence of holding its security keeps them.
 - A security that a company's symbols find but that is a fund or exchange-traded or listed notes belongs to no company: notes by the company's cover-page titles, a security still trading also by its name in Alpaca's asset list or its symbol in SEC's fund ticker file, and one that stopped trading by its symbol in an archived capture of the fund ticker file taken while it traded.
 - Subsidiaries are merged into their listed parent, and a registrant that files its reports together with another lists no symbol that SEC's ticker file maps only to the other, so a utility's subsidiary never carries the utility's shares.
 - Market capitalization multiplies the latest share count known before the session by the price per ordinary share; a depositary share's ratio comes from its cover-page title when stated, else from its program's Form F-6 registrations, and a foreign issuer without a program lists its ordinary shares.
@@ -115,16 +117,17 @@ Context feeds never feed a model; headlines only remove Targets with their own n
 - A Target with its own Event inside the window is excluded from Transfer estimation and kept with a flag.
 - A Target that delists inside a Drift horizon receives its final return; performance-related delistings without one receive an exchange-specific replacement return estimated from the sample's own performance delistings with known final prices, following Shumway (1997).
 - Results are reported by size tercile, with a robustness run that includes stocks below $5.
+- A size tercile is a third of the session's Universe companies by market capitalization, and a company outside the Universe is placed by the same breakpoints, so a tercile is one size range wherever it is used.
 - The share of delisted firms that the ticker map recovers is measured and reported, because coverage before mandatory cover-page tagging (2019-2021) is incomplete.
 
 ### 3.3 Point-in-time model
 
 - Every fact carries a Valid time and a Knowledge time, and corrections are appended, never overwritten ([ADR-0016](adr/0016-data-storage.md)).
 - Every as-of query filters on Knowledge time, which enforces Prediction moments in data.
-- SEC's bulk submissions file is rebuilt every night and has been wrong for a night, so it is checked against EDGAR's own record before use: a filing counts only if EDGAR's quarterly full index of disseminated filings lists it for the same filer.
+- SEC's bulk submissions file is rebuilt nightly and has been wrong for days at a time, so it is checked against EDGAR's own record before use: a filing counts only if EDGAR's quarterly full index of disseminated filings lists it for the same filer.
   Two references point at suspect filings: the monthly archive of EDGAR's XBRL feed, which states each XBRL filing's acceptance time to the second, and the last snapshot kept, since what EDGAR records of a filing when it accepts it (form, filing date, acceptance time, period of report and items) does not change.
   Each suspect's index page settles it, because either reference can be wrong itself: a file that a page contradicts is not kept as a snapshot, so every step goes on reading the last one kept, while pages that agree, as when SEC has corrected a filing, keep it.
-  Only filings the project uses are checked, and filings the full index lists but the file drops are reported rather than refused, so that a lasting fault SEC never repairs cannot hold back every later snapshot; a faulty file is refused, never repaired.
+  Only filings the project uses are checked, and filings the full index lists but the file drops are reported rather than refused, so that a lasting fault SEC never repairs cannot hold back every later snapshot; a faulty file is refused, never repaired, and not kept in the raw store either, since it builds no table.
   A filing without XBRL whose time is wrong when the file first lists it passes, so each corpus filing's index page, fetched with its documents, must also state the acceptance time the filings table holds, or the filing stops there.
   The live system (section 15) takes each new filing's acceptance time from its index page, never from the bulk file.
 
@@ -154,7 +157,10 @@ Context feeds never feed a model; headlines only remove Targets with their own n
 - The first session that could react to a disclosure is the session it lands in before the close (an early close counts), or else the next session.
 - An Earnings Event's Day 0, and its whole Announcement window, is the first session that could react after acceptance.
 - A Material Event's Day 0 is its Event date, or the next trading day if the Event date is not one, and its Announcement window runs through the first session that could react after acceptance.
-- An Earnings Event whose Event date is one to four trading days before acceptance was released before it was filed, so it is timed like a Material Event; this applies to about 11% of Earnings Events.
+- An Earnings Event whose Event date is one to four trading days before acceptance was released before it was filed, so it is timed like a Material Event.
+- An earnings 8-K's Event date is the release date it states: the first date within the ten days before acceptance in a paragraph of Item 2.02 that names a release ("On May 3, 2022, the Company issued a press release"), else its press release's dateline.
+  Its cover's date of the earliest event reported is used only where the text states neither and the 8-K reports no item besides 2.02, 7.01 and 9.01, because another item's date comes first: of earnings 8-Ks with other items filed one to four sessions after their cover date, about three in four were released on the day they were filed.
+  The table of all filers' Event filings, which has no documents, times each earnings 8-K by the cover rule alone, so that 6.3% of them start before acceptance.
 - An Event date more than four trading days before acceptance, beyond the Form 8-K deadline, is unreliable (filers sometimes enter the fiscal period's end), so Day 0 falls back to the first session that could react after acceptance.
 - The Filing lag counts trading days from the Event date to the acceptance date.
 - A foreign private issuer's 6-K is timed like an 8-K, with the date its release's dateline states ("HSINCHU, Taiwan, R.O.C. - March 10, 2022 -") as its Event date: a dateline one to four trading days before acceptance means the release reached the market before the filing, so Day 0 is that date; otherwise Day 0 is the first session that could react after acceptance.
@@ -165,6 +171,9 @@ Context feeds never feed a model; headlines only remove Targets with their own n
 
 - Daily total returns are computed from raw closes and each security's own splits, dividends and spin-offs, because Alpaca's adjusted bars apply dividends by ticker and so leak them between securities that used one ticker at different times.
 - A security's history ends where more than ten sessions pass without a trade, because a delisted ticker can carry placeholder bars and then another security's trades.
+- A split, stock dividend or exchange of shares changes the share count only on a session within a few of its recorded date whose price confirms it, because Alpaca's records include splits that never happened, misdated ones and spin-offs recorded as reverse splits; an unconfirmed spin-off of that kind leaves the session's return unknown.
+- Splits Alpaca never lists come from the company's XBRL facts, where a later filing reports an earlier period's share counts and EPS restated by the split's ratio; the ratio applies on the session between the two filings that it explains at the open, where several facts agree, a share count among them, and no recorded change falls between the filings.
+- A return that is likely wrong is left out: a bad print, which the next session undoes or reverses on thin volume, and a price that at least doubles while the shares traded shrink by about as much without a burst of volume, an exchange of shares that no record dates (new shares out of bankruptcy under the old ticker).
 - Announcement-window abnormal returns use a market model with SPY as the market.
 - Betas are estimated over trading days −250 to −21 relative to Day 0 with at least 120 valid days, using Dimson (1979) betas with one lead and one lag to correct for infrequent trading.
 - Drift abnormal returns use the Fama-French five factors plus momentum, estimated over the same window.
@@ -452,6 +461,15 @@ Quantiles at 5, 10, 25, 50, 75, 90 and 95% of the outcome predicted at each Pred
 | Link | Type, role, Dependency on both sides, Input specificity, disclosed by, evidence count, Link age, direct mention in the Event, baseline-connection indicators |
 | Regime and calendar | VIX, 20-day market realized volatility, Events per week, calendar effects |
 
+- Company and regime features are tables by session, each row with the Knowledge time of its last input: a company's when after-hours trading ends, four hours after the close, because a daily bar's volume counts those trades, and the regime's 15 minutes after the close, when VIX closes.
+- An Event's features describe it as its first disclosure showed it (4.2), with the Source's and the market's state from the latest rows known strictly before the earlier of that disclosure's acceptance and the open of its Day 0, so they serve every Prediction moment; the disclosure's class, kinds, Filing lag and time of day are known from the Release moment.
+- Size is the log market capitalization with the size tercile, and beta the Dimson beta of the abnormal returns (4.3); volatility, idiosyncratic volatility, Amihud (2002) illiquidity and dollar volume run over 60 sessions of one-session returns and need 40 of them.
+- Idiosyncratic volatility uses the market model's abnormal returns, not the Fama-French factors', because the factors are revised after the fact (3.1).
+- Sector is the Fama-French 12 industry of the SIC code known then, unknown where the code is learnt only from a later filing.
+- Events per week counts the Universe's Events with Day 0 in the five sessions through the row's, as known by its Knowledge time; it reads 8-K items alone, so 6-K releases and officer changes, which need classification, are left out.
+- Calendar effects are Day 0's weekday, month and whether a market holiday follows it.
+- Past reaction magnitudes, past Transfer and the Post-reaction prices are outcomes, so they join only after the Pre-registration tag; Shock card, Link and pair features wait for the Research model's outputs.
+
 ### 11.3 Models
 
 - Baselines are a volatility-scaled zero-mean distribution, the Source reaction times return correlation, and the average Transfer to industry peers.
@@ -488,7 +506,7 @@ Quantiles at 5, 10, 25, 50, 75, 90 and 95% of the outcome predicted at each Pred
 ## 14. Data engineering
 
 - Raw files are immutable and content-addressed; derived tables are Parquet datasets computed with DuckDB and Polars; the API reads a DuckDB file published from the results ([ADR-0016](adr/0016-data-storage.md)).
-- Pipeline steps are plain Python functions in one registry, partitioned per filing for extraction, per Event for features and per year for walk-forward; a small runner recomputes only stale partitions, and the live pipeline calls the same steps ([ADR-0017](adr/0017-pipeline-and-reproducibility.md)).
+- Pipeline steps are plain Python functions in one registry, partitioned per filing for extraction, per corpus for Events and their features, and per year for company features and walk-forward; a small runner recomputes only stale partitions, and the live pipeline calls the same steps ([ADR-0017](adr/0017-pipeline-and-reproducibility.md)).
 - A partition's fingerprint covers what it reads as known at its Knowledge time: its own filing's row, its Source's rows known by then, or a whole table as known then, with ends learnt later read as open, so a new snapshot leaves earlier partitions current unless something known before them changed.
 - While a step computes, it can read nothing that its partition's fingerprint does not cover, so an incremental build equals a fresh one; a whole table declared as known at a moment is the one exception, which a lookup built once, such as the Resolver, reads whole and filters to that moment itself.
 - Checks cover schema, value ranges, coverage (price sanity, ticker-map coverage, Link record fields) and leakage, and failures block downstream steps.
@@ -520,7 +538,7 @@ The architecture keeps every deferred item addable without restructuring:
 - After each publish that adds a filing, the live loop sends the user's devices a silent push if they have updates no push has announced, at least 20 minutes apart; the push wakes the app, which checks the updates feed and decides how to deliver them (16.2).
 - The same pipeline steps process them, with the Research models on the in-house GPU machine; filings accepted while it is unavailable wait until it returns.
 - Release-moment outputs target 15 minutes from acceptance at the 95th percentile.
-- End-of-day prices come from Alpaca nightly between 01:00 Eastern, when the last session's bars are final, and 06:00, when EDGAR opens, starting by 05:00 and fetching only the sessions after each security's latest bar; intraday prices shown in the app are delayed by 15 minutes.
+- End-of-day prices come from Alpaca nightly between 01:00 Eastern, when the last session's bars are final, and 06:00, when EDGAR opens, starting by 05:00 and fetching only the sessions after each security's latest bar, and the bars traded under each symbol itself since the last night, which date ticker changes; intraday prices shown in the app are delayed by 15 minutes.
 - Upcoming earnings dates come from the Alpha Vantage and Finnhub free tiers, with a history-based fallback labeled as estimated.
 - New annual reports update Links in a nightly batch, which also refreshes Baseline ranges and Context feeds.
 - Deployed models stay frozen with online recalibration; retraining creates a logged model version shown in the app.

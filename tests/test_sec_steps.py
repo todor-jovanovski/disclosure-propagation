@@ -335,6 +335,9 @@ def test_a_submissions_file_whose_index_pages_contradict_it_is_not_kept(tmp_path
         runner_for(context).run("sec_submissions")
 
     assert context.tables.partitions("sec_submissions") == []
+    # Neither the raw store nor its staging area keeps the refused file.
+    assert context.raw.latest("sec", "bulkdata/submissions.zip") is None
+    assert not any(context.raw.staging_path("").iterdir())
 
 
 def test_an_index_page_that_agrees_with_the_file_overrules_the_feed(tmp_path: Path) -> None:
@@ -345,6 +348,9 @@ def test_an_index_page_that_agrees_with_the_file_overrules_the_feed(tmp_path: Pa
     report = runner_for(context).run("sec_submissions")
 
     assert context.tables.partitions("sec_submissions") == report.computed
+    stored = context.raw.latest("sec", "bulkdata/submissions.zip")
+    assert stored is not None
+    assert context.raw.read_bytes(stored.sha256) == archive.read_bytes()
 
 
 @pytest.mark.parametrize(

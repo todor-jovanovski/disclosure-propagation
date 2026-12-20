@@ -17,7 +17,7 @@ from disprop.gold.keys import with_passage_keys
 from disprop.novelty import MAX_SPAN_DAYS
 from disprop.pipeline import Context
 from disprop.sources import edgar
-from disprop.steps.disclosures import INDEX_TYPE, SIX_K_FORMS, filing_documents
+from disprop.steps.disclosures import EARNINGS_ITEM, INDEX_TYPE, SIX_K_FORMS, filing_documents
 from disprop.steps.events import MATERIAL_ITEMS
 
 # Passages shown on each side of the one being labeled.
@@ -136,7 +136,7 @@ def earlier_disclosures(context: Context, filing: dict[str, Any]) -> list[dict[s
         pl.col("accepted_at") < filing["accepted_at"],
         pl.col("accepted_at") >= since,
     )
-    event_items = ["2.02", *MATERIAL_ITEMS]
+    event_items = [EARNINGS_ITEM, *MATERIAL_ITEMS]
     has_event_item = pl.col("items").list.set_intersection(event_items).list.len() > 0
     earlier = filings.filter(
         pl.col("form").is_in(SIX_K_FORMS) | ((pl.col("form") == "8-K") & has_event_item)

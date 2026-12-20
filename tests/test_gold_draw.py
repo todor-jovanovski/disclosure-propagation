@@ -5,10 +5,12 @@ import pytest
 
 from disprop.gold import draw
 from disprop.gold.corpus import disclosure_accessions, report_accessions, sample_rows
+from disprop.gold.frames import universe_sizes
 from disprop.gold.keys import with_passage_keys
 from disprop.gold.labels import LabelRecord
 from disprop.gold.sampling import ERAS
 from disprop.gold.store import GoldStore, SampleExistsError
+from disprop.tables import Tables
 
 SEED = 11
 
@@ -237,3 +239,20 @@ def test_the_sample_is_written_once_and_labels_are_appended(tmp_path) -> None:
     assert store.labels("six_k")["a1"].label["releases_results_or_guidance"] is False
     with pytest.raises(ValueError, match="releases_results_or_guidance"):
         store.append_label("six_k", record(True, 2).model_copy(update={"label": {"quote": ""}}))
+
+
+def test_universe_sizes_rank_the_universe_s_companies_by_its_breakpoints(tmp_path) -> None:
+    tables = Tables(tmp_path)
+    session = datetime(2024, 1, 2, tzinfo=UTC).date()
+    universe = pl.DataFrame(
+        {
+            "session": [session] * 4,
+            "cik": [1, 2, 3, 4],
+            "market_cap": [1.0, 2.0, 3.0, 100.0],
+            "sic": ["2834", "2834", "7372", "6770"],
+            "in_universe": [True, True, True, False],
+        }
+    )
+    tables.write("universe", "all", universe, "test")
+    sizes = universe_sizes(tables).sort("cik")
+    assert sizes.select("cik", "size_tercile").rows() == [(1, 1), (2, 2), (3, 3)]

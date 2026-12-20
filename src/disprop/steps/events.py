@@ -6,12 +6,20 @@ officer or director change, so an 8-K whose only Event item is 5.02 stays a cand
 or CFO change is confirmed, and foreign private issuers' 6-Ks join once they are classified.
 
 Timing uses the acceptance date in Eastern time, not EDGAR's filing date, which moves filings
-accepted after 17:30 to the next business day. A disclosure whose stated date (an 8-K's Event date,
-a 6-K release's dateline) precedes acceptance by one to four trading days, within the Form 8-K
-deadline, reached the market before its filing, so its Day 0 is that date and its window runs
-through the first session after acceptance; Material Events are timed from the Event date whenever
-the lag is within the deadline. A longer lag marks the date as unreliable (filers sometimes enter
-the fiscal period's end), so Day 0 falls back to the first session after acceptance.
+accepted after 17:30 to the next business day. A disclosure whose stated date precedes acceptance
+by one to four trading days, within the Form 8-K deadline, reached the market before its filing,
+so its Day 0 is that date and its window runs through the first session after acceptance; Material
+Events are timed from the Event date whenever the lag is within the deadline. A longer lag marks
+the date as unreliable (filers sometimes enter the fiscal period's end), so Day 0 falls back to the
+first session after acceptance.
+
+An 8-K's cover states the date of the earliest event it reports, which for an earnings 8-K that
+also reports another item, such as an agreement, an officer change or a shareholder vote, is
+usually that item's date rather than the release's. `event_filings`, read from SEC's metadata
+alone, therefore takes an earnings 8-K's cover date only when it reports nothing besides its
+results, Regulation FD material and exhibits; the corpus's Events take the release date the
+8-K's text states (`disclosures.earnings_release_date`) wherever it states one, as a 6-K's
+dateline times it.
 
 `events` holds the corpus's Events: the disclosures that are Events on their own, after
 classification, with a Source's disclosures whose Announcement windows overlap merged into one
@@ -22,10 +30,12 @@ latest window, and is an Earnings Event if any of its disclosures is one.
 import polars as pl
 
 from disprop import checks
-from disprop.pipeline import Context, Step
-from disprop.steps.disclosures import SIX_K_FORMS
+from disprop.pipeline import Context, Read, Step
+from disprop.steps.disclosures import EARNINGS_ITEM, SIX_K_FORMS
 
-EARNINGS_ITEM = "2.02"
+# The items that come with a results release: the results, Regulation FD material and exhibits.
+# The cover date of an earnings 8-K that reports any other item can be that item's.
+RELEASE_ITEMS = [EARNINGS_ITEM, "7.01", "9.01"]
 MATERIAL_ITEMS = {
     "1.03": "bankruptcy",
     "1.05": "cybersecurity_incident",
@@ -157,7 +167,12 @@ def find_event_filings(filings: pl.DataFrame, sessions: pl.DataFrame) -> pl.Data
             .then(pl.lit("earnings"))
             .otherwise(pl.lit("material"))
             .alias("event_class"),
-            pl.col("report_date").alias("stated_date"),
+            pl.when(
+                ~pl.col("is_earnings")
+                | (pl.col("items").list.set_difference(pl.lit(RELEASE_ITEMS)).list.len() == 0)
+            )
+            .then(pl.col("report_date"))
+            .alias("stated_date"),
             (
                 ~pl.col("is_earnings")
                 & (pl.col("material_kinds") == pl.lit(["officer_change"], pl.List(pl.String)))
@@ -174,26 +189,40 @@ def find_event_filings(filings: pl.DataFrame, sessions: pl.DataFrame) -> pl.Data
 
 def event_disclosures(
     event_filings: pl.DataFrame,
-    six_ks: pl.DataFrame,
+    screens: pl.DataFrame,
     classes: pl.DataFrame,
     sessions: pl.DataFrame,
 ) -> pl.DataFrame:
     """The disclosures that are Events on their own, each timed.
 
-    `event_filings` holds the corpus's 8-K Event filings, `six_ks` its 6-Ks with the date their
-    release states, and `classes` the classifications, which every disclosure that needs one must
-    have: an 8-K whose only Event item is 5.02 counts only as a CEO or CFO change, and a 6-K only
-    when it releases new results or guidance.
+    `event_filings` holds the corpus's 8-K Event filings; `screens` its screened disclosures with
+    the date each states for its release (`cik`, `accession`, `form`, `accepted_at`,
+    `stated_date`), every 6-K among them; and `classes` the classifications, which every
+    disclosure that needs one must have: an 8-K whose only Event item is 5.02 counts only as a CEO
+    or CFO change, and a 6-K only when it releases new results or guidance. An earnings 8-K whose
+    text states its release date is timed from it instead of from its metadata.
     """
+    six_ks = screens.filter(pl.col("form").is_in(SIX_K_FORMS))
     confirmed = set(classes.filter(pl.col("is_event")).get_column("accession").to_list())
     classified = set(classes.get_column("accession").to_list())
     awaiting = event_filings.filter(pl.col("needs_classification")).get_column("accession")
     unclassified = (set(awaiting.to_list()) | set(six_ks.get_column("accession"))) - classified
     if unclassified:
         raise RuntimeError(f"{len(unclassified)} disclosures await classification; run it first")
+    columns = ["cik", "accession", "event_class", "material_kinds", "accepted_at"]
     eight_ks = event_filings.filter(
         ~pl.col("needs_classification") | pl.col("accession").is_in(confirmed)
-    ).select("cik", "accession", "event_class", "material_kinds", "accepted_at", *TIMING_SCHEMA)
+    ).select(*columns, *TIMING_SCHEMA)
+    release_dates = screens.filter(
+        ~pl.col("form").is_in(SIX_K_FORMS), pl.col("stated_date").is_not_null()
+    ).select("accession", "stated_date")
+    released = timed(
+        eight_ks.filter(pl.col("event_class") == "earnings")
+        .select(columns)
+        .join(release_dates, on="accession"),
+        sessions,
+    ).select(eight_ks.columns)
+    eight_ks = pl.concat([eight_ks.join(released, on=["cik", "accession"], how="anti"), released])
     six_k_events = timed(
         six_ks.filter(pl.col("accession").is_in(confirmed)).select(
             "cik",
@@ -313,7 +342,22 @@ def _read_some(
     return context.tables.read(dataset, partitions).select(schema.keys())
 
 
-def _events(context: Context, corpus: str) -> pl.DataFrame:
+# What `corpus_event_disclosures` reads, which a step that calls it declares.
+EVENT_DISCLOSURE_INPUTS = (
+    "disclosures",
+    "event_filings",
+    "disclosure_screens",
+    "disclosure_classes",
+    "sessions",
+)
+
+
+def event_disclosure_reads(_: Context, corpus: str) -> dict[str, Read]:
+    return {"disclosures": [corpus]}
+
+
+def corpus_event_disclosures(context: Context, corpus: str) -> pl.DataFrame:
+    """The corpus's disclosures that are Events on their own, each timed as it states."""
     disclosures = context.tables.read("disclosures", [corpus])
     event_filings = context.tables.read("event_filings").filter(
         pl.col("accession").is_in(disclosures.get_column("accession").to_list())
@@ -321,13 +365,24 @@ def _events(context: Context, corpus: str) -> pl.DataFrame:
     six_k_accessions = (
         disclosures.filter(pl.col("form").is_in(SIX_K_FORMS)).get_column("accession").to_list()
     )
-    six_ks = _read_some(
+    # 6-Ks and earnings 8-Ks are timed from the release date their text states.
+    earnings_accessions = (
+        event_filings.filter(pl.col("event_class") == "earnings").get_column("accession").to_list()
+    )
+    stating = set(six_k_accessions) | set(earnings_accessions)
+    unscreened = stating - set(context.tables.partitions("disclosure_screens"))
+    if unscreened:
+        raise RuntimeError(
+            f"{len(unscreened)} disclosures await their screens; run disclosure_screens first"
+        )
+    screens = _read_some(
         context,
         "disclosure_screens",
-        six_k_accessions,
+        sorted(stating),
         {
             "cik": pl.Int64(),
             "accession": pl.String(),
+            "form": pl.String(),
             "accepted_at": pl.Datetime("us", "UTC"),
             "stated_date": pl.Date(),
         },
@@ -345,8 +400,11 @@ def _events(context: Context, corpus: str) -> pl.DataFrame:
         classified,
         {"accession": pl.String(), "is_event": pl.Boolean()},
     )
-    sessions = context.tables.read("sessions")
-    return merge_events(event_disclosures(event_filings, six_ks, classes, sessions), sessions)
+    return event_disclosures(event_filings, screens, classes, context.tables.read("sessions"))
+
+
+def _events(context: Context, corpus: str) -> pl.DataFrame:
+    return merge_events(corpus_event_disclosures(context, corpus), context.tables.read("sessions"))
 
 
 EVENT_FILINGS = Step(
@@ -365,11 +423,11 @@ EVENT_FILINGS = Step(
 
 EVENTS = Step(
     name="events",
-    version="1",
+    version="2",
     compute=_events,
     partitions=lambda context: [context.settings.corpus],
-    inputs=("disclosures", "event_filings", "disclosure_screens", "disclosure_classes", "sessions"),
-    reads=lambda _, corpus: {"disclosures": [corpus]},
+    inputs=EVENT_DISCLOSURE_INPUTS,
+    reads=event_disclosure_reads,
     checks=(
         checks.schema(EVENTS_SCHEMA),
         checks.not_null("event_id", "cik", "event_date", "day0", "window_end", "accessions"),

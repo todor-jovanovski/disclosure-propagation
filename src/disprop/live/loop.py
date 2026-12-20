@@ -251,6 +251,8 @@ class LiveLoop:
         runner = self.runner()
         runner.run("daily_bars", force=True)
         runner.run("corporate_actions", [str(eastern_today(now).year)], force=True)
+        # After the actions, whose new symbols it queries: the bars that date ticker changes.
+        runner.run("symbol_bars", force=True)
         for step in NIGHTLY_STEPS:
             runner.run(step)
         runner.run("event_filings")

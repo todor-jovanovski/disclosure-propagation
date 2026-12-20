@@ -14,7 +14,8 @@ import polars as pl
 
 from disprop import development_sample
 from disprop.baseline_ranges import size_groups
-from disprop.gold.sampling import SEED, era_expr, sector_expr, split_expr
+from disprop.gold.sampling import SEED, era_expr, split_expr
+from disprop.sectors import sector_expr
 from disprop.steps.annual_reports import corpus_reports
 from disprop.steps.disclosures import SIX_K_FORMS, corpus_disclosures
 from disprop.tables import Tables
@@ -74,7 +75,7 @@ def universe_sizes(tables: Tables) -> pl.DataFrame:
     universe = (
         pl.scan_parquet(tables.glob("universe"))
         .filter(pl.col("in_universe"))
-        .select("session", "cik", "market_cap", "sic")
+        .select("session", "cik", "market_cap", "sic", "in_universe")
         .collect()
     )
     return size_groups(universe).select(

@@ -1,11 +1,12 @@
 """Steps that turn SEC EDGAR into the filings, companies, cover-page and XBRL facts tables.
 
-SEC's bulk submissions file lists every filer's filings, but it is rebuilt every night, and one
-night's build listed some 52,000 filings that EDGAR never disseminated, test submissions among
-them, and gave dozens of filers' acceptance times four or five hours early. A filing therefore
-counts only if EDGAR's full index, the quarterly record of its dissemination feed, lists it for
-the same filer, and a file that EDGAR's index pages contradict where it differs from the XBRL feed
-or from the last snapshot kept is not kept, so every step goes on reading the last one.
+SEC's bulk submissions file lists every filer's filings, but it is rebuilt nightly, and its builds
+from 11 December 2026 on listed some 52,000 filings that EDGAR never disseminated, test
+submissions among them, and gave dozens of filers' acceptance times four or five hours early. A
+filing therefore counts only if EDGAR's full index, the quarterly record of its dissemination
+feed, lists it for the same filer, and a file that EDGAR's index pages contradict where it differs
+from the XBRL feed or from the last snapshot kept is not kept, neither as a snapshot nor in the
+raw store, so every step goes on reading the last one.
 """
 
 import logging
@@ -133,9 +134,22 @@ def _years(_: Context) -> list[str]:
     return [str(year) for year in range(edgar.FIRST_FILING_DATE.year, datetime.now(UTC).year + 1)]
 
 
-def _store(context: Context, partition: str, url: str, key: str) -> RawObject:
+def _store(
+    context: Context,
+    partition: str,
+    url: str,
+    key: str,
+    verify: Callable[[Path], None] | None = None,
+) -> RawObject:
+    """Download a file into the raw store once `verify` accepts it; a refused file is deleted."""
     staging = context.raw.staging_path(f"{partition}-{key.replace('/', '-')}")
     sha256, size = context.http.download(url, staging)
+    if verify is not None:
+        try:
+            verify(staging)
+        except BaseException:
+            staging.unlink(missing_ok=True)
+            raise
     return context.raw.put_file(
         source="sec", key=key, url=url, file=staging, sha256=sha256, size=size
     )
@@ -325,9 +339,10 @@ Verify = Callable[[Context, Path, str], None]
 def _download(
     url: str, key: str, verify: Verify | None, context: Context, partition: str
 ) -> pl.DataFrame:
-    stored = _store(context, partition, url, key)
-    if verify is not None:
-        verify(context, context.raw.path(stored.sha256), partition)
+    # A refused file is not kept in the raw store either: it builds no table, and SEC has rebuilt
+    # a faulty file for days, at 1.6 GB a build.
+    check = None if verify is None else lambda archive: verify(context, archive, partition)
+    stored = _store(context, partition, url, key, check)
     row = {
         "snapshot": date.fromisoformat(partition),
         "sha256": stored.sha256,

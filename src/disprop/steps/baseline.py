@@ -34,7 +34,8 @@ BASELINE_SCHEMA: dict[str, pl.DataType] = {
 def baseline_ranges(universe: pl.DataFrame, events: pl.DataFrame) -> pl.DataFrame:
     """Volatility and calibrated multipliers per company and session.
 
-    `universe` holds (cik, session, security, ret, market_cap); `events` (cik, day0, window_end).
+    `universe` holds (cik, session, security, ret, market_cap, in_universe); `events` (cik, day0,
+    window_end).
     """
     frame = size_groups(outcomes(volatility(event_days(universe, events), HALF_LIFE)))
     multipliers = calibration(frame)
@@ -52,7 +53,7 @@ def baseline_ranges(universe: pl.DataFrame, events: pl.DataFrame) -> pl.DataFram
 def _baseline_ranges(context: Context, _: str) -> pl.DataFrame:
     universe = (
         pl.scan_parquet(context.tables.glob("universe"))
-        .select("cik", "session", "security", "ret", "market_cap")
+        .select("cik", "session", "security", "ret", "market_cap", "in_universe")
         .collect()
     )
     events = context.tables.read("event_filings").select("cik", "day0", "window_end")
@@ -61,7 +62,7 @@ def _baseline_ranges(context: Context, _: str) -> pl.DataFrame:
 
 BASELINE_RANGES = Step(
     name="baseline_ranges",
-    version="1",
+    version="2",
     compute=_baseline_ranges,
     partitions=lambda _: ["all"],
     inputs=("universe", "event_filings"),

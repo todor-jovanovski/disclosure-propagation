@@ -83,16 +83,34 @@ def outcomes(frame: pl.DataFrame, horizons: Sequence[int] = HORIZONS) -> pl.Data
 
 
 def size_groups(frame: pl.DataFrame) -> pl.DataFrame:
-    """Add `size_group`: the size tercile among the session's companies with a market value, 1
-    smallest to 3 largest, or 0 when the company's market value is unknown."""
-    rank = pl.col("market_cap").rank("ordinal").over("session")
-    known = pl.col("market_cap").count().over("session")
-    tercile = (rank * 3 / (known + 1)).ceil().clip(1, 3).cast(pl.Int8)
-    return frame.with_columns(
-        pl.when(pl.col("market_cap").is_null())
-        .then(pl.lit(0, pl.Int8))
-        .otherwise(tercile)
-        .alias("size_group")
+    """Add `size_group`: the size tercile, 1 smallest to 3 largest, by the session's breakpoints
+    among the Universe's companies with a market value, or 0 when the market value is unknown.
+
+    `frame` holds (session, market_cap, in_universe). A company outside the Universe is placed by
+    the same breakpoints, so a tercile is the same size range wherever it is used.
+    """
+    members = frame.filter(pl.col("in_universe"), pl.col("market_cap").is_not_null())
+    # The largest values of the bottom and middle terciles, the n Universe values ranked 1 to n
+    # and rank r falling in tercile ceil(3r / (n + 1)).
+    count, ranked = pl.len().cast(pl.Int64), pl.col("market_cap").sort()
+    breakpoints = members.group_by("session").agg(
+        pl.when(count >= 2).then(ranked.get(((count + 1) // 3 - 1).clip(0))).alias("_low"),
+        ranked.get(2 * (count + 1) // 3 - 1).alias("_mid"),
+    )
+    cap = pl.col("market_cap")
+    return (
+        frame.join(breakpoints, on="session", how="left")
+        .with_columns(
+            pl.when(cap.is_null() | pl.col("_mid").is_null())
+            .then(pl.lit(0, pl.Int8))
+            .when(cap <= pl.col("_low"))
+            .then(pl.lit(1, pl.Int8))
+            .when(cap <= pl.col("_mid"))
+            .then(pl.lit(2, pl.Int8))
+            .otherwise(pl.lit(3, pl.Int8))
+            .alias("size_group")
+        )
+        .drop("_low", "_mid")
     )
 
 

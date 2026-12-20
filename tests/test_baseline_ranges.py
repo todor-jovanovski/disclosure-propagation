@@ -56,9 +56,28 @@ def test_size_groups_are_terciles_of_known_market_values() -> None:
         {
             "session": [START] * 7,
             "market_cap": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, None],
+            "in_universe": True,
         }
     )
     assert size_groups(frame).get_column("size_group").to_list() == [1, 1, 2, 2, 3, 3, 0]
+
+
+def test_companies_outside_the_universe_are_placed_by_its_breakpoints() -> None:
+    frame = pl.DataFrame(
+        {
+            "session": [START] * 9,
+            "market_cap": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 0.5, 3.5, 100.0],
+            "in_universe": [True] * 6 + [False] * 3,
+        }
+    )
+    groups = size_groups(frame).get_column("size_group").to_list()
+    # Excluded companies neither move the Universe's terciles nor form their own.
+    assert groups == [1, 1, 2, 2, 3, 3, 1, 2, 3]
+
+
+def test_a_lone_universe_company_is_mid_sized() -> None:
+    frame = pl.DataFrame({"session": [START], "market_cap": [7.0], "in_universe": [True]})
+    assert size_groups(frame).get_column("size_group").to_list() == [2]
 
 
 def test_conformal_multipliers_reach_their_coverage_on_ordinary_days() -> None:
@@ -67,7 +86,9 @@ def test_conformal_multipliers_reach_their_coverage_on_ordinary_days() -> None:
     returns = generator.normal(0.0, 0.02, size=(30, days))
     frames = [series(list(row), cik=cik) for cik, row in enumerate(returns)]
     frame = pl.concat(frames).with_columns(
-        pl.lit(False).alias("event_day"), pl.lit(1_000.0).alias("market_cap")
+        pl.lit(False).alias("event_day"),
+        pl.lit(1_000.0).alias("market_cap"),
+        pl.lit(True).alias("in_universe"),
     )
     frame = size_groups(outcomes(volatility(frame, half_life=20)))
 

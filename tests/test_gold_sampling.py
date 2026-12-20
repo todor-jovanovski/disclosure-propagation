@@ -8,12 +8,12 @@ from disprop.gold.sampling import (
     blind_keys,
     era,
     era_expr,
-    sector,
     split_of,
     stratified,
     systematic,
     uniform,
 )
+from disprop.sectors import sector
 
 
 def test_random_numbers_depend_only_on_seed_purpose_and_key() -> None:

@@ -137,53 +137,63 @@ def test_queries_keep_the_nearest_segment_during_which_their_company_filed() -> 
     assert status[6] == ("no_bars", None)
 
 
-def name_change(old: str, new: str, when: date) -> dict[str, object]:
-    return {"symbol": old, "new_symbol": new, "effective_date": when}
-
-
-def segment(security: str, first: date, last: date) -> dict[str, object]:
-    return {"security": security, "first_session": first, "last_session": last}
-
-
-def test_symbol_intervals_follow_renames_between_and_around_anchors() -> None:
-    changes = pl.DataFrame(
-        [
-            name_change("ABC", "COR", day(120)),
-            # An older rename into COR by another security, before this one traded.
-            name_change("XYZ", "COR", day(0)),
-            name_change("FB", "META", day(60)),
-            name_change("META", "META", day(90)),
-            name_change("PRAN", "ATHE", day(20)),
-        ]
-    )
-    # Beta's rename from OLD to NEW is missing from the records.
-    segments = pl.DataFrame(
-        [
-            segment("cencora", day(1), day(199)),
-            segment("meta", day(1), day(199)),
-            segment("alterity", day(1), day(800)),
-            segment("beta", day(1), day(800)),
-        ]
-    )
-    anchors = pl.DataFrame(
+def security_bars(
+    security: str, sessions: range, query_symbol: str, offset: int = 0
+) -> pl.DataFrame:
+    return pl.DataFrame(
         {
-            "security": ["cencora", "cencora", "meta", "alterity", "alterity", "beta", "beta"],
-            "symbol": ["ABC", "COR", "META", "ATHE", "PRAN", "NEW", "OLD"],
-            # SEC's file still listed PRAN for Alterity long after its rename to ATHE.
-            "asof": [day(i) for i in (50, 150, 100, 180, 560, 300, 400)],
-            "first_seen": [day(i) for i in (1, 140, 70, 170, 1, 250, 1)],
+            "security": security,
+            "session": [day(i) for i in sessions],
+            "close": [float(i) for i in sessions],
+            "volume": [1_000 + i + offset for i in sessions],
+            "query_symbol": query_symbol,
         }
     )
-    intervals = symbol_intervals(anchors, segments, changes)
+
+
+def literal_bars(symbol: str, sessions: range, offset: int = 0) -> pl.DataFrame:
+    return pl.DataFrame(
+        {
+            "symbol": symbol,
+            "session": [day(i) for i in sessions],
+            "close": [float(i) for i in sessions],
+            "volume": [1_000 + i + offset for i in sessions],
+        }
+    )
+
+
+def test_symbol_intervals_date_each_switch_by_the_bars_traded_under_each_symbol() -> None:
+    traded = pl.concat(
+        [
+            security_bars("aviragen", range(30), "VXRT"),
+            security_bars("unexplained", range(10), "ABC", offset=3),
+        ]
+    )
+    symbol_bars = pl.concat(
+        [
+            literal_bars("BOTA", range(8)),
+            # Session 8 traded under a symbol never queried: it keeps the symbol before it.
+            literal_bars("AVIR", range(9, 20)),
+            literal_bars("VXRT", range(20, 30)),
+            # Another security's trades under a reused symbol match none of these sessions.
+            literal_bars("BOTA", range(10, 30), offset=7),
+            # A shell's two sessions that happen to equal the unexplained security's.
+            literal_bars("SHEL", range(4, 6), offset=3),
+        ]
+    )
+    known = pl.DataFrame({"security": ["aviragen", "unexplained"], "symbol": ["VXRT", "ABC"]})
+    intervals = symbol_intervals(traded, symbol_bars, known)
     rows = {
-        security: group.select("symbol", "valid_from", "valid_to").rows()
+        security: group.sort("valid_from").select("symbol", "valid_from", "valid_to").rows()
         for (security,), group in intervals.group_by("security")
     }
-    assert rows["cencora"] == [("ABC", day(1), day(120)), ("COR", day(120), None)]
-    assert rows["meta"] == [("FB", day(1), day(60)), ("META", day(60), None)]
-    assert rows["alterity"] == [("PRAN", day(1), day(20)), ("ATHE", day(20), None)]
-    # Without a rename on record, symbols follow the order in which they were first seen.
-    assert rows["beta"] == [("OLD", day(1), day(250)), ("NEW", day(250), None)]
+    assert rows["aviragen"] == [
+        ("BOTA", day(0), day(9)),
+        ("AVIR", day(9), day(20)),
+        ("VXRT", day(20), None),
+    ]
+    # A security no symbol's bars explain keeps the symbol it was queried by.
+    assert rows["unexplained"] == [("ABC", day(0), None)]
 
 
 def cover_page(cik: int, symbol: str, title: str | None) -> dict[str, object]:

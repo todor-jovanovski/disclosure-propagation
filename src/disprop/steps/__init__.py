@@ -1,5 +1,6 @@
 """Every pipeline step, assembled into the registry the command line runs."""
 
+from disprop.forecast import features
 from disprop.pipeline import Registry
 from disprop.steps import (
     abnormal,
@@ -70,5 +71,6 @@ def build_registry() -> Registry:
             *baseline.STEPS,
             *networks.STEPS,
             *prefill.STEPS,
+            *features.STEPS,
         ]
     )

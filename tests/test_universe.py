@@ -6,6 +6,7 @@ import pytest
 from disprop.steps.universe import (
     ads_ratio_history,
     build_universe,
+    one_company_per_trade,
     program_history,
     session_owners,
     share_history,
@@ -83,6 +84,34 @@ def test_on_a_shared_date_the_company_in_the_ticker_file_wins() -> None:
         ),
     )
     assert set(owners.get_column("cik").to_list()) == {1}
+
+
+def test_a_trade_two_securities_carry_belongs_to_the_company_with_the_latest_evidence() -> None:
+    # Alcoa's AA history runs on into Alcoa Corporation's trades after the 2016 separation, while
+    # the old Alcoa (cik 1) went on as Arconic.
+    shared = traded("alcoa-corp", "AA", range(10, 20), 23.0)
+    bars = pl.concat(
+        [
+            traded("old-aa", "AA", range(10), 30.0),
+            shared.with_columns(pl.lit("old-aa").alias("security")),
+            shared,
+            # A shell's two sessions that happen to equal another's.
+            traded("shell", "SHL", range(12, 14), 23.0),
+        ]
+    )
+    found = evidence(
+        ("old-aa", 1, 0, "cover_page"),
+        ("alcoa-corp", 2, 9, "ticker_file"),
+        ("shell", 3, 0, "cover_page"),
+    )
+    owners = one_company_per_trade(session_owners(bars, found), bars, found)
+    days = {
+        cik: sorted(group.get_column("session").to_list())
+        for (cik,), group in owners.group_by("cik")
+    }
+    assert days[1] == [day(i) for i in range(10)]
+    assert days[2] == [day(i) for i in range(10, 20)]
+    assert days[3] == [day(12), day(13)]
 
 
 def test_universe_sizes_dual_class_and_depositary_shares_and_excludes_blank_checks() -> None:

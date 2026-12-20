@@ -11,8 +11,6 @@ systematic sampling over each explicit stratum sorted by them.
 import hashlib
 from collections.abc import Hashable, Mapping, Sequence
 from datetime import date
-from functools import cache
-from importlib.resources import files
 from typing import Any
 
 import polars as pl
@@ -33,7 +31,6 @@ ERAS: tuple[tuple[str, date], ...] = (
     ("2023-cutoff", date(2023, 1, 1)),
     ("holdout", FINAL_HOLDOUT_START),
 )
-UNKNOWN_SECTOR = "Unknown"
 
 
 def uniform(seed: int, purpose: str, key: object) -> float:
@@ -71,38 +68,6 @@ def split_of(cik: int, seed: int = SEED) -> str:
 
 def split_expr(seed: int = SEED) -> pl.Expr:
     return pl.col("cik").map_elements(lambda cik: split_of(cik, seed), return_dtype=pl.String)
-
-
-@cache
-def _sector_ranges() -> tuple[tuple[int, int, str], ...]:
-    """The Fama-French 12 industries' SIC ranges, from the definition in disprop/terms."""
-    ranges: list[tuple[int, int, str]] = []
-    industry = ""
-    text = files("disprop.terms").joinpath("fama_french_12.txt").read_text()
-    for line in text.splitlines():
-        if not line.strip() or line.startswith("#"):
-            continue
-        if not line.startswith(" " * 4):
-            industry = line.split()[1]
-            continue
-        low, high = line.strip().split("-")
-        ranges.append((int(low), int(high), industry))
-    return tuple(ranges)
-
-
-def sector(sic: str | None) -> str:
-    """The Fama-French 12 industry of a SIC code; a code in no range is Other."""
-    if sic is None or not sic.strip().isdigit():
-        return UNKNOWN_SECTOR
-    code = int(sic)
-    for low, high, industry in _sector_ranges():
-        if low <= code <= high:
-            return industry
-    return "Other"
-
-
-def sector_expr(column: str) -> pl.Expr:
-    return pl.col(column).map_elements(sector, return_dtype=pl.String, skip_nulls=False)
 
 
 def allocate[K: Hashable](total: int, weights: Mapping[K, float], minimum: int = 0) -> dict[K, int]:

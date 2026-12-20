@@ -6,8 +6,11 @@ can run past the security's delisting: under SHLD, Sears Holdings' series carrie
 placeholder bars for two years and then the trades of an unrelated fund that took the symbol.
 Histories are therefore split into trading segments wherever more than ten sessions pass without a
 trade, and a query keeps the segment nearest its date during which its company filed with the
-SEC. A security's symbol on each date comes from its queries and
-Alpaca's name changes, so a corporate action is matched to the security that held its symbol then.
+SEC. A security's symbol on each date is the one its session traded under: Alpaca's bars of each
+symbol by itself, without its symbol mapping, date every ticker change to the session, so a
+corporate action is matched to the security that held its symbol then. Neither SEC's sightings nor
+Alpaca's rename records can: the records start in 2019, and SEC's ticker file kept former tickers
+for years (Aviragen's BOTA, which it left in April 2016, until 2019).
 
 Some companies' symbols find securities that are not their shares, and those belong to no company:
 exchange-traded notes or other debt, which a company's cover pages title only as such (Bank of
@@ -23,8 +26,7 @@ Solutions & Support took in 2026).
 """
 
 import hashlib
-from datetime import date, timedelta
-from typing import NamedTuple
+from datetime import date
 
 import polars as pl
 
@@ -220,84 +222,8 @@ def match_queries(
     )
 
 
-class _Rename(NamedTuple):
-    old_symbol: str
-    new_symbol: str
-    date: date
-
-
-# A sighting of a symbol this long after the security renamed away from it still agrees with the
-# rename: SEC's ticker file drops old symbols weeks or months late.
-SIGHTING_LAG = timedelta(days=180)
-
-
-def _symbol_at(chain: list[tuple[str, date]], when: date) -> str:
-    current = chain[0][0]
-    for symbol, since in chain:
-        if since > when:
-            break
-        current = symbol
-    return current
-
-
-def _agreement(chain: list[tuple[str, date]], points: list[tuple[str, date]]) -> int:
-    return sum(
-        symbol in (_symbol_at(chain, asof), _symbol_at(chain, asof - SIGHTING_LAG))
-        for symbol, asof in points
-    )
-
-
-def _timeline(
-    points: list[tuple[str, date]],
-    first: date,
-    last: date,
-    renames: list[_Rename],
-    first_seen: dict[str, date],
-) -> list[tuple[str, date]]:
-    """One security's (symbol, valid_from) pairs in date order.
-
-    Alpaca's renames are the backbone: from each possible starting symbol, the renames whose old
-    symbol is the current one are followed in date order. The chain that agrees with most of the
-    security's sightings wins, and of equals the one that passes through more sighted symbols, so
-    a stale sighting of an old symbol long after a rename does not undo the rename. Without any
-    rename on record, the sighted symbols follow each other in the order they were first seen, each
-    from its first sighting; a symbol that the renames leave out starts at its first sighting if
-    that comes after the chain's last rename.
-    """
-    symbols = {symbol for symbol, _ in points}
-    relevant = sorted(
-        {
-            rename
-            for rename in renames
-            if (rename.old_symbol in symbols or rename.new_symbol in symbols)
-            and first < rename.date <= last
-        },
-        key=lambda rename: (rename.date, rename.old_symbol, rename.new_symbol),
-    )
-    best: list[tuple[str, date]] = []
-    best_score = (-1, -1)
-    for start in sorted(symbols | {rename.old_symbol for rename in relevant}):
-        chain = [(start, first)]
-        for rename in relevant:
-            if rename.old_symbol == chain[-1][0] and rename.date > chain[-1][1]:
-                chain.append((rename.new_symbol, rename.date))
-        score = (_agreement(chain, points), len(symbols & {symbol for symbol, _ in chain}))
-        if score > best_score:
-            best, best_score = chain, score
-    if len(best) == 1:
-        best = []
-    unexplained = sorted(
-        (first_seen[symbol], symbol)
-        for symbol in symbols
-        if all(symbol != chained for chained, _ in best)
-    )
-    for seen, symbol in unexplained:
-        if not best:
-            best.append((symbol, first))
-        elif seen > best[-1][1]:
-            best.append((symbol, seen))
-    return best
-
+# Sessions a symbol must explain to count for a security that no query of it found.
+MIN_UNQUERIED_SESSIONS = 3
 
 INTERVALS_SCHEMA: dict[str, pl.DataType] = {
     "security": pl.String(),
@@ -308,43 +234,72 @@ INTERVALS_SCHEMA: dict[str, pl.DataType] = {
 
 
 def symbol_intervals(
-    anchors: pl.DataFrame, segments: pl.DataFrame, name_changes: pl.DataFrame
+    traded: pl.DataFrame, symbol_bars: pl.DataFrame, known: pl.DataFrame
 ) -> pl.DataFrame:
-    """Each security's symbol over time, from Alpaca's renames, checked against its sightings.
+    """Each security's symbol over time: the symbol under which each of its sessions traded.
 
-    `anchors` holds a security, a symbol, a date the symbol was seen as the security's (`asof`)
-    and the date it was first seen anywhere (`first_seen`). `valid_to` is exclusive, and null for
-    the last symbol.
+    `traded` holds each security's traded bars (security, session, close, volume, query_symbol),
+    `symbol_bars` the bars traded under each symbol itself (symbol, session, close, volume), and
+    `known` the (security, symbol) pairs of the queries that found each security. A security's
+    session traded under the symbol whose own bar equals it; where several do, the one equal to
+    more of the security's sessions wins. A symbol the security was not found by must explain at
+    least MIN_UNQUERIED_SESSIONS of them, because shells trading 100 shares at $10 coincide. A
+    session that no symbol's bars explain keeps the symbol before it, or else the one after it,
+    and a security that none explain keeps the symbol it was queried by. `valid_to` is exclusive,
+    and null for the last symbol.
     """
-    changes = name_changes.filter(pl.col("symbol") != pl.col("new_symbol"))
-    by_symbol: dict[str, list[_Rename]] = {}
-    for old, new, when in changes.select("symbol", "new_symbol", "effective_date").iter_rows():
-        rename = _Rename(old, new, when)
-        by_symbol.setdefault(old, []).append(rename)
-        by_symbol.setdefault(new, []).append(rename)
-    bounds = {
-        row["security"]: (row["first_session"], row["last_session"])
-        for row in segments.iter_rows(named=True)
-    }
-    rows: list[dict[str, object]] = []
-    ordered = anchors.sort("asof", "symbol")
-    for (security,), group in ordered.group_by("security", maintain_order=True):
-        first, last = bounds[security]
-        points = list(group.select("symbol", "asof").iter_rows())
-        first_seen = dict(group.group_by("symbol").agg(pl.col("first_seen").min()).iter_rows())
-        renames = [rename for symbol, _ in points for rename in by_symbol.get(symbol, [])]
-        timeline = _timeline(points, first, last, renames, first_seen)
-        for index, (symbol, valid_from) in enumerate(timeline):
-            valid_to = timeline[index + 1][1] if index + 1 < len(timeline) else None
-            rows.append(
-                {
-                    "security": security,
-                    "symbol": symbol,
-                    "valid_from": valid_from,
-                    "valid_to": valid_to,
-                }
+    bar = ["session", "close", "volume"]
+    matched = traded.select("security", "query_symbol", *bar).join(
+        symbol_bars.select("symbol", *bar), on=bar, how="left"
+    )
+    support = (
+        matched.drop_nulls("symbol")
+        .group_by("security", "symbol")
+        .len("support")
+        .join(
+            known.with_columns(pl.lit(True).alias("known")), on=["security", "symbol"], how="left"
+        )
+        .filter(pl.col("known").is_not_null() | (pl.col("support") >= MIN_UNQUERIED_SESSIONS))
+        .drop("known")
+    )
+    matched = matched.with_columns(
+        pl.when(
+            pl.struct("security", "symbol").is_in(
+                support.select(pl.struct("security", "symbol")).to_series().implode()
             )
-    return pl.DataFrame(rows, schema=INTERVALS_SCHEMA)
+        )
+        .then(pl.col("symbol"))
+        .alias("symbol")
+    )
+    labeled = (
+        matched.join(support, on=["security", "symbol"], how="left")
+        .sort(
+            "security",
+            "session",
+            "support",
+            "symbol",
+            descending=[False, False, True, False],
+            nulls_last=True,
+        )
+        .unique(["security", "session"], keep="first")
+        .sort("security", "session")
+        .with_columns(
+            pl.coalesce(
+                pl.col("symbol").forward_fill().backward_fill().over("security"),
+                "query_symbol",
+            ).alias("symbol")
+        )
+    )
+    switched = pl.col("symbol") != pl.col("symbol").shift(1).over("security")
+    return (
+        labeled.with_columns(switched.fill_null(True).cum_sum().over("security").alias("run"))
+        .group_by("security", "run")
+        .agg(pl.col("symbol").first(), pl.col("session").min().alias("valid_from"))
+        .sort("security", "valid_from")
+        .with_columns(pl.col("valid_from").shift(-1).over("security").alias("valid_to"))
+        .select(INTERVALS_SCHEMA.keys())
+        .cast(pl.Schema(INTERVALS_SCHEMA))
+    )
 
 
 def notes_symbols(cover_pages: pl.DataFrame) -> pl.DataFrame:
@@ -482,8 +437,9 @@ def security_kinds(
     )
 
 
-def _segments(context: Context) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
-    """Every query's series key, one representative query per key, and the trading segments."""
+def _segments(context: Context) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame, pl.DataFrame]:
+    """Every query's series key, one representative query per key, its bars, and the trading
+    segments."""
     bars = pl.scan_parquet(context.tables.glob("daily_bars"))
     keys = series_keys(bars)
     representatives = keys.sort("bars", "asof", "symbol").unique(
@@ -491,15 +447,15 @@ def _segments(context: Context) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFram
     )
     representative_bars = (
         bars.join(representatives.lazy(), on=["symbol", "asof"])
-        .select("key", "session", "volume")
+        .select("key", "session", "close", "volume")
         .collect()
     )
     segments = trading_segments(representative_bars, context.tables.read("sessions"))
-    return keys, representatives, segments
+    return keys, representatives, representative_bars, segments
 
 
 def _security_owners(context: Context, _: str) -> pl.DataFrame:
-    keys, _representatives, segments = _segments(context)
+    keys, _representatives, _bars, segments = _segments(context)
     queries = context.tables.read("listings").select(
         "cik", "symbol", pl.col("valid_on").alias("asof"), "valid_on_basis"
     )
@@ -513,30 +469,31 @@ def _security_owners(context: Context, _: str) -> pl.DataFrame:
 
 
 def _securities(context: Context, _: str) -> pl.DataFrame:
-    keys, representatives, segments = _segments(context)
-    owners = context.tables.read("security_owners")
-    seen = context.tables.read("listings").select(
-        "cik", "symbol", pl.col("first_seen").dt.date().alias("first_seen")
-    )
-    anchors = (
-        owners.filter(pl.col("status") == "matched")
-        .join(seen, on=["cik", "symbol"])
-        .select("security", "symbol", "asof", "first_seen")
-    )
+    keys, representatives, representative_bars, segments = _segments(context)
+    owners = context.tables.read("security_owners").filter(pl.col("status") == "matched")
     market = (
         keys.filter(pl.col("symbol") == MARKET_SYMBOL)
         .join(segments, on="key")
         .sort("last_session")
         .tail(1)
-        .select("security", "symbol", "asof", pl.col("asof").alias("first_seen"))
+        .select("security")
     )
     if market.is_empty():
         raise RuntimeError(f"no bars for the market symbol {MARKET_SYMBOL}")
-    anchors = pl.concat([anchors, market]).unique().sort("security", "asof", "symbol")
-    actions = context.tables.read("corporate_actions")
-    name_changes = actions.filter(pl.col("kind") == "name_change")
-    priced = segments.join(anchors.select("security").unique(), on="security")
-    intervals = symbol_intervals(anchors, priced, name_changes)
+    priced = segments.join(pl.concat([owners.select("security"), market]).unique(), on="security")
+    queried = priced.join(
+        representatives.select("key", pl.col("symbol").alias("query_symbol")), on="key"
+    )
+    traded = representative_bars.join(queried, on="key").filter(
+        pl.col("session").is_between(pl.col("first_session"), pl.col("last_session")),
+        pl.col("volume") > 0,
+    )
+    queries = keys.join(priced.select("key", "security"), on="key").select("security", "symbol")
+    intervals = symbol_intervals(
+        traded,
+        context.tables.read("symbol_bars", columns=("symbol", "session", "close", "volume")),
+        pl.concat([queries, owners.select("security", "symbol")]).unique(),
+    )
     company_symbols = {
         normalize_symbol(symbol)
         for symbol in context.tables.read("companies").get_column("tickers").explode().drop_nulls()
@@ -557,7 +514,7 @@ def _securities(context: Context, _: str) -> pl.DataFrame:
         .unique()
     )
     kinds = security_kinds(
-        owners.filter(pl.col("status") == "matched"),
+        owners,
         intervals,
         priced,
         notes_symbols(context.tables.read("cover_pages")),
@@ -604,14 +561,13 @@ SECURITY_OWNERS = Step(
 
 SECURITIES = Step(
     name="securities",
-    version="8",
+    version="9",
     compute=_securities,
     partitions=lambda _: ["all"],
     inputs=(
         "daily_bars",
+        "symbol_bars",
         "security_owners",
-        "listings",
-        "corporate_actions",
         "sessions",
         "cover_pages",
         "companies",

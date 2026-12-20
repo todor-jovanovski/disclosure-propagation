@@ -81,16 +81,18 @@ def _read(tables: Tables, dataset: str) -> pl.DataFrame:
 def _event_disclosures(tables: Tables) -> pl.DataFrame:
     """The disclosures that are Events on their own, timed as the pipeline times them: 8-Ks with
     an Event item, those whose only one is 5.02 once classified as a CEO or CFO change, and 6-Ks
-    once classified as releases of results or guidance."""
+    once classified as releases of results or guidance. An earnings 8-K that a corpus screened is
+    timed from the release date its text states, any other from SEC's metadata."""
     filings = tables.read("event_filings")
     classes = _read(tables, "disclosure_classes").select("accession", "is_event")
     classified = classes.get_column("accession").implode()
-    six_ks = tables.read("disclosure_screens").filter(
-        pl.col("form").is_in(SIX_K_FORMS), pl.col("accession").is_in(classified)
+    screens = tables.read("disclosure_screens").filter(
+        ~pl.col("form").is_in(SIX_K_FORMS) | pl.col("accession").is_in(classified)
     )
+    six_ks = screens.filter(pl.col("form").is_in(SIX_K_FORMS))
     timed = event_disclosures(
         filings.filter(~pl.col("needs_classification") | pl.col("accession").is_in(classified)),
-        six_ks.select("cik", "accession", "accepted_at", "stated_date"),
+        screens.select("cik", "accession", "form", "accepted_at", "stated_date"),
         classes,
         tables.read("sessions"),
     )

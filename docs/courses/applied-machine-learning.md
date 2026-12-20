@@ -1,6 +1,6 @@
 # Applied Machine Learning: calibrated forecasts of disclosure impact
 
-Status: planned; the third course component.
+Status: in progress; the third course component, with the feature tables that hold no outcome built.
 This component is part of the thesis system ([spec 1.3](../spec.md#13-course-components), sections 11 and 12); this document describes it on its own, and the course presentation and demo are built from it.
 
 ## Problem
@@ -33,7 +33,8 @@ Point forecasts of such noisy quantities mislead, so the task is to forecast hon
 
 ## Status
 
-- [ ] Feature tables
+- [x] Feature tables without outcomes: company and market regime features by session, and Event features once Events exist (`src/disprop/forecast/features.py`, spec 11.2)
+- [ ] Shock card, Link and pair features, after the Research model's runs; past reactions and past Transfer, after the Pre-registration tag
 - [ ] Baselines and models
 - [ ] Calibration
 - [ ] Walk-forward evaluation and ablations
