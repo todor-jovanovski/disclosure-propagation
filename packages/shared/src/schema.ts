@@ -90,6 +90,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Device
+         * @description Register this device's push token, so that the live pipeline wakes it when updates
+         *     arrive; the app registers on every launch, since the token can change.
+         */
+        put: operations["put_device"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/portfolio": {
         parameters: {
             query?: never;
@@ -266,6 +287,19 @@ export interface components {
             /** Linked Events */
             linked_events: components["schemas"]["Event"][];
         };
+        /**
+         * Device
+         * @description A device whose app receives pushes: silent ones that wake it to check for updates.
+         */
+        Device: {
+            /** Push Token */
+            push_token: string;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "ios" | "android";
+        };
         /** Disclosure */
         Disclosure: {
             /** Accession */
@@ -429,6 +463,8 @@ export interface components {
              * @enum {string}
              */
             prominence: "principal" | "listed" | "not_applicable";
+            /** Weight */
+            weight: number;
             /** Evidence */
             evidence: components["schemas"]["LinkEvidence"][];
         };
@@ -449,6 +485,20 @@ export interface components {
             url: string;
             /** Quotes */
             quotes: string[];
+        };
+        /**
+         * LiveStatus
+         * @description The live pipeline's latest poll of EDGAR and its latest push (spec 15).
+         */
+        LiveStatus: {
+            /** Polled At */
+            polled_at: string | null;
+            /** Pushed At */
+            pushed_at: string | null;
+            /** Error */
+            error: string | null;
+            /** Push Error */
+            push_error: string | null;
         };
         /**
          * Partner
@@ -712,6 +762,7 @@ export interface components {
             prices_through: string | null;
             /** Filings Through */
             filings_through: string | null;
+            live: components["schemas"]["LiveStatus"] | null;
             /** Notes */
             notes: string[];
         };
@@ -774,7 +825,8 @@ export interface components {
         };
         /**
          * Update
-         * @description Something new for the user: for now a Release at a held or watched company.
+         * @description Something new for the user: a disclosure that is an Event on its own, at a held or
+         *     watched company or at a company linked to a holding.
          */
         Update: {
             /** Update Id */
@@ -793,7 +845,11 @@ export interface components {
              * Relation
              * @enum {string}
              */
-            relation: "holding" | "watchlist";
+            relation: "holding" | "watchlist" | "linked";
+            via: components["schemas"]["Company"] | null;
+            /** Role */
+            role: ("customer" | "supplier" | "competitor") | null;
+            urgency: components["schemas"]["Urgency"];
             event: components["schemas"]["Event"];
         };
         /** Updates */
@@ -805,6 +861,25 @@ export interface components {
             as_of: string;
             /** Updates */
             updates: components["schemas"]["Update"][];
+        };
+        /**
+         * Urgency
+         * @description How much an update matters to the user now (spec 16.2). Until the Predictive track is
+         *     frozen it is a Baseline Urgency: the share of the portfolio's 1-day Baseline range that the
+         *     update's company can move, halved for every 12 hours until the next session opens.
+         */
+        Urgency: {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "baseline";
+            /** Value */
+            value: number;
+            /** Exposure */
+            exposure: number;
+            /** Hours To Session */
+            hours_to_session: number | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -1006,6 +1081,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Holdings"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    put_device: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Device"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Device"];
                 };
             };
             /** @description Unprocessable Entity */

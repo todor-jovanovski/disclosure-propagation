@@ -16,6 +16,8 @@ Phase 3 (network and Shock cards on the development sample) is in progress: the 
 The language-model steps are written and wait for the in-house GPU: Link extraction and entity resolution, the 6-K Earnings Event and CEO or CFO classifications, and the Shock card tasks (brand names for Masking, Reported figures with the Release kind, Shock statements, Novelty and statement counterparties); so are the CPU steps around them: Links with Validity periods, Events merged from classified disclosures, Masking, the XBRL check of Reported figures, the surprise measures (SUE, revenue surprise and guidance change), the Shock card assembly and the quotes read back as filed for the app.
 The forecasting feature tables that hold no outcome, built alongside phase 6 for the Predictive track (phase 10), are done: company and market regime features by session, each row with its Knowledge time, and the Event features step, which runs once Events exist.
 Phase 4 (the API and the mobile app) runs on the tables that exist: the app replays any past moment with only what was known then, and the model steps' tables fill its Links and Shock cards once their GPU run lands; Exposure and the Track record wait for the Predictive track (phase 10).
+Context-aware delivery (the Ambient Intelligence component, phase 9) is built on the device: sensing, Interruptibility rules, the rule and learned delivery policies with their decision log, the Digest and the home-screen widget, from a Baseline Urgency the API gives each update.
+The live system's first stage is built ([ADR-0025](docs/adr/0025-live-filings-and-silent-push.md)): a loop reads new filings from EDGAR's Latest Filings feed and daily index after the last bulk file kept, publishes them, wakes the app with silent pushes through Expo, and refreshes prices nightly; it waits for its deployment on the GPU machine and the accounts remote push needs, and the field study for an earnings season.
 Phase 5 (the Gold set) has begun: its sample is drawn into `gold/` ([ADR-0012](docs/adr/0012-gold-set.md)), its filings form the gold corpus, and the labeling tool, the [annotation guide](docs/annotation-guide.md), the Qwen3 pre-fill steps and the evaluation are built; the labels are the author's to make, and the pre-fill and the Research model comparison wait for the GPU.
 
 ## Requirements
@@ -24,7 +26,11 @@ Phase 5 (the Gold set) has begun: its sample is drawn into `gold/` ([ADR-0012](d
 - A contact for SEC's EDGAR, which needs no key: SEC's fair-access policy asks every client to declare a User-Agent with a name and an email, set as `DISPROP_SEC_USER_AGENT`, and the client keeps to its request rate.
 - An [Alpaca](https://alpaca.markets) account, where a free paper-trading account's API keys give the daily prices, corporate actions and the asset list (`DISPROP_ALPACA_KEY_ID`, `DISPROP_ALPACA_SECRET_KEY`).
 - For the language-model steps only: an OpenAI-compatible server, such as vLLM on a GPU, serving the Research model `openai/gpt-oss-20b` with a context of at least 16,384 tokens (`DISPROP_LLM_*`); every other step runs on a laptop.
-- For the app: Node.js 24.3 or later, pnpm in the version `package.json` names, and Xcode or the Android SDK for a local build; the app reads only the API, so it needs no account of its own.
+- For the app: Node.js 24.3 or later, pnpm in the version `package.json` names, and Xcode or the Android SDK for a local build, the latter with `ANDROID_HOME` set to it.
+- For the app on an iPhone: the paid Apple Developer Program's team in Xcode, or a free Personal Team, whose development build leaves out remote push and Time Sensitive notifications.
+  For the latter, set `DISPROP_IOS_FREE_TEAM` to the team's ID for `expo prebuild --platform ios --clean` and the builds after it.
+  Make the first build from Xcode, or with `xcodebuild -allowProvisioningUpdates`, which creates the team's profiles, since `expo run:ios` lets Xcode create none for a project that names its team; then trust the developer on the iPhone, in Settings, General, VPN & Device Management.
+- For remote push only: an Expo project (`eas init` in `apps/mobile`, with its push credentials from `eas credentials`), the paid Apple Developer Program for iOS, whose builds enable remote notifications, and a Firebase project for Android; without them the app checks for updates when it is opened and when the system runs its background check.
 - About 25 GB of disk for the development corpus: SEC's bulk files, the filings and the tables built from them.
 
 `.env.example` lists every setting with its meaning.
@@ -62,6 +68,9 @@ pnpm install                 # the TypeScript workspace: apps/mobile and package
 uv run disprop api publish   # the serving database the API reads, from the pipeline's tables
 uv run disprop api serve     # the API; needs DISPROP_API_TOKEN in .env
 uv run disprop api pair --address http://<address>:8000  # the link that connects the app
+uv run disprop live run      # poll EDGAR, publish what is new, wake the app; prices nightly
+uv run disprop live status   # the loop's latest poll and push, the devices and open dates
+uv run disprop live push     # wake every registered device now
 pnpm --filter @disprop/mobile ios      # or android: a local development build
 pnpm generate                # regenerate the client after changing the API
 pnpm check                   # types, lint, formatting, tests, generated files current
@@ -76,6 +85,7 @@ pnpm check                   # types, lint, formatting, tests, generated files c
 - `tests/`: unit tests for every module.
 - `docs/`: spec, decisions, pre-registration, future work, thesis notes and course documents.
 - `src/disprop/api/`: the app's API (FastAPI).
+- `src/disprop/live/`: the live loop, which polls EDGAR, publishes and wakes the app with silent pushes (spec 15).
 - `apps/mobile/` and `packages/shared/`: the Expo app and the shared TypeScript package with the generated API client (spec section 18, phase 4).
 
 ## Documents

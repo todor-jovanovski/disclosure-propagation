@@ -9,7 +9,10 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "icon": "./assets/disprop.icon",
-      "bundleIdentifier": "dev.disprop.app"
+      "bundleIdentifier": "dev.disprop.app",
+      "entitlements": {
+        "com.apple.developer.usernotifications.time-sensitive": true
+      }
     },
     "android": {
       "package": "dev.disprop.app",
@@ -36,10 +39,50 @@
       [
         "expo-notifications",
         {
-          "enableRemoteNotifications": false
+          "enableBackgroundRemoteNotifications": true
         }
       ],
-      "expo-background-task"
+      "expo-background-task",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Disprop learns the places where you spend your time, such as home and work, to time its notifications. Locations stay on this phone.",
+          "locationAlwaysAndWhenInUsePermission": "Disprop learns the places where you spend your time, such as home and work, to time its notifications. Locations stay on this phone.",
+          "motionUsagePermission": "Disprop holds back notifications while you drive or exercise.",
+          "isIosBackgroundLocationEnabled": true,
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidMotionActivityEnabled": true
+        }
+      ],
+      [
+        "expo-calendar",
+        {
+          "calendarPermission": "Disprop holds back notifications while an event in your calendar keeps you busy. It reads only when events start and end."
+        }
+      ],
+      [
+        "expo-widgets",
+        {
+          "enableAndroid": true,
+          "widgets": [
+            {
+              "name": "Portfolio",
+              "displayName": "Portfolio",
+              "description": "Your portfolio's value, its range for the day and the updates waiting for you.",
+              "ios": {
+                "supportedFamilies": ["systemSmall", "systemMedium"],
+                "initialLayout": "src/ambient/widget/portfolio-widget.ios.tsx"
+              },
+              "android": {
+                "targetCellWidth": 2,
+                "targetCellHeight": 2,
+                "initialLayout": "src/ambient/widget/portfolio-widget.android.tsx"
+              }
+            }
+          ]
+        }
+      ],
+      "expo-sharing"
     ],
     "experiments": {
       "typedRoutes": true,

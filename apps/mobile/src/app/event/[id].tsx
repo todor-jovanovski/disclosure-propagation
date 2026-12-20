@@ -13,6 +13,7 @@ import {
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
+import { useOpened } from '@/ambient/use-opened';
 import { useEvent } from '@/api/hooks';
 import { AsOfBanner } from '@/components/as-of-banner';
 import { Chip, Chips } from '@/components/chip';
@@ -36,8 +37,10 @@ type Card = components['schemas']['ShockCard'];
 type Target = components['schemas']['Target'];
 
 export default function EventScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, source } = useLocalSearchParams<{ id: string; source?: string }>();
   const event = useEvent(id);
+  // Once per visit: the sections mount again whenever the Event loads as of a new moment.
+  useOpened(id, source);
   return (
     <Screen onRefresh={() => event.refetch()}>
       <AsOfBanner />

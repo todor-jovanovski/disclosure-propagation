@@ -13,6 +13,8 @@ import { Link, Stack, router } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { waiting } from '@/ambient/inbox';
+import { useInbox } from '@/ambient/use-inbox';
 import { useEvents, usePortfolio, usePortfolioHistory } from '@/api/hooks';
 import { AllocationBar } from '@/components/allocation-bar';
 import { AsOfBanner } from '@/components/as-of-banner';
@@ -51,6 +53,13 @@ export default function PortfolioScreen() {
       }>
       <Stack.Screen
         options={{
+          // Android puts the title beside the left button unless centered, as iOS always does.
+          headerTitleAlign: 'center',
+          headerLeft: () => (
+            <Link href="/updates">
+              <ThemedText type="link">Updates</ThemedText>
+            </Link>
+          ),
           headerRight: () => (
             <Link href="/holdings">
               <ThemedText type="link">Edit</ThemedText>
@@ -59,11 +68,28 @@ export default function PortfolioScreen() {
         }}
       />
       <AsOfBanner />
+      <WaitingUpdates />
       <QueryState query={portfolio}>{(data) => <PortfolioSections portfolio={data} />}</QueryState>
       {events.data?.length ? (
         <Section title="Recent Events">{eventRows(events.data.slice(0, RECENT_EVENTS))}</Section>
       ) : null}
     </Screen>
+  );
+}
+
+/** The updates waiting on the widget and in the Digest, when there are any. */
+function WaitingUpdates() {
+  const { items } = useInbox();
+  const unopened = waiting(items);
+  if (!unopened.length) return null;
+  return (
+    <Section>
+      <Row
+        label={unopened.length === 1 ? '1 update waiting' : `${unopened.length} updates waiting`}
+        detail={unopened[0].title}
+        onPress={() => router.push('/updates')}
+      />
+    </Section>
   );
 }
 

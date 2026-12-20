@@ -9,6 +9,8 @@ jest.mock('expo-router', () => ({
   router: { push: jest.fn() },
 }));
 
+jest.mock('@/ambient/use-inbox', () => ({ useInbox: () => ({ items: [], refresh: () => {} }) }));
+
 jest.mock('@/settings/settings', () => ({
   useSettings: () => ({ connection: { baseUrl: 'http://api.test', token: 't' }, asOf: null }),
 }));

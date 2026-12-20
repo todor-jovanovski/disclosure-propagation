@@ -18,3 +18,12 @@ export function momentText(iso: string): string {
     `${pad(moment.getHours())}:${pad(moment.getMinutes())}`
   );
 }
+
+/** The moment a replay answers as of: the replayed moment itself, or, when its clock runs, that
+ * moment advanced by the time since it started running, to the minute. */
+export function replayMoment(moment: string, runningSince: string | null, now: Date): string {
+  if (runningSince === null) return moment;
+  const elapsed = Math.max(now.getTime() - Date.parse(runningSince), 0);
+  const minute = 60_000;
+  return new Date(Math.floor((Date.parse(moment) + elapsed) / minute) * minute).toISOString();
+}

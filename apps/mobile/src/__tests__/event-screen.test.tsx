@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react-native';
 
+import { respond } from '@/ambient/learn';
 import EventScreen from '@/app/event/[id]';
 
 jest.mock('expo-router', () => ({
@@ -8,6 +9,9 @@ jest.mock('expo-router', () => ({
   router: { push: jest.fn() },
   useLocalSearchParams: () => ({ id: '0000000001-06' }),
 }));
+
+jest.mock('@/ambient/learn', () => ({ respond: jest.fn() }));
+jest.mock('@/ambient/store', () => ({ store: {} }));
 
 jest.mock('@/settings/settings', () => ({
   useSettings: () => ({ connection: { baseUrl: 'http://api.test', token: 't' }, asOf: null }),
@@ -95,6 +99,7 @@ const mockDetail = {
         customer_dependency: 'sole_source',
         specificity: 'unknown',
         prominence: 'not_applicable',
+        weight: 1,
         evidence: [],
       },
       ranges: [{ kind: 'baseline', horizon_days: 1, coverage: 0.8, lower: -0.024, upper: 0.024 }],
@@ -104,9 +109,14 @@ const mockDetail = {
   moves_with: [],
 };
 
-jest.mock('@/api/hooks', () => ({
-  useEvent: () => ({ data: mockDetail, isError: false, isRefetching: false }),
-}));
+// The Event query's state, which a test can take through loading as a moving moment does.
+let mockEvent: { data: typeof mockDetail | undefined; isError: boolean; isRefetching: boolean } = {
+  data: mockDetail,
+  isError: false,
+  isRefetching: false,
+};
+
+jest.mock('@/api/hooks', () => ({ useEvent: () => mockEvent }));
 
 test('an Event shows its Shock card quoted as filed and the companies it is linked to', async () => {
   await render(
@@ -125,4 +135,29 @@ test('an Event shows its Shock card quoted as filed and the companies it is link
   expect(screen.getByText('$1.25')).toBeOnTheScreen();
   expect(screen.getByText('Beta Inc · Sole source of goods')).toBeOnTheScreen();
   expect(screen.getByText('±2.4%')).toBeOnTheScreen();
+});
+
+test('opening an Event records it once as an engagement with its updates', async () => {
+  jest.mocked(respond).mockClear();
+  const client = new QueryClient();
+  const tree = () => (
+    <QueryClientProvider client={client}>
+      <EventScreen />
+    </QueryClientProvider>
+  );
+  const view = await render(tree());
+  // A running replay's moment moves every minute, and the Event loads again as of each moment.
+  for (const data of [undefined, mockDetail, undefined, mockDetail]) {
+    mockEvent = { ...mockEvent, data };
+    await view.rerender(tree());
+  }
+
+  expect(respond).toHaveBeenCalledTimes(1);
+  expect(respond).toHaveBeenCalledWith(
+    {},
+    mockDetail.event.event_id,
+    'opened',
+    'app',
+    expect.any(Date)
+  );
 });

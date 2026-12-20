@@ -301,6 +301,43 @@
         ]
       }
     },
+    "/v1/devices": {
+      "put": {
+        "summary": "Put Device",
+        "description": "Register this device's push token, so that the live pipeline wakes it when updates\narrive; the app registers on every launch, since the token can change.",
+        "operationId": "put_device",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Device"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Device"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/v1/portfolio": {
       "get": {
         "summary": "Get Portfolio",
@@ -997,6 +1034,31 @@
         ],
         "title": "CompanyNetwork"
       },
+      "Device": {
+        "properties": {
+          "push_token": {
+            "type": "string",
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Push Token"
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "ios",
+              "android"
+            ],
+            "title": "Platform"
+          }
+        },
+        "type": "object",
+        "required": [
+          "push_token",
+          "platform"
+        ],
+        "title": "Device",
+        "description": "A device whose app receives pushes: silent ones that wake it to check for updates."
+      },
       "Disclosure": {
         "properties": {
           "accession": {
@@ -1413,6 +1475,10 @@
             ],
             "title": "Prominence"
           },
+          "weight": {
+            "type": "number",
+            "title": "Weight"
+          },
           "evidence": {
             "items": {
               "$ref": "#/components/schemas/LinkEvidence"
@@ -1433,6 +1499,7 @@
           "customer_dependency",
           "specificity",
           "prominence",
+          "weight",
           "evidence"
         ],
         "title": "Link",
@@ -1474,6 +1541,65 @@
         ],
         "title": "LinkEvidence",
         "description": "One annual report's statement of a Link, with its Verified quotes."
+      },
+      "LiveStatus": {
+        "properties": {
+          "polled_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Polled At"
+          },
+          "pushed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pushed At"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "push_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Push Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "polled_at",
+          "pushed_at",
+          "error",
+          "push_error"
+        ],
+        "title": "LiveStatus",
+        "description": "The live pipeline's latest poll of EDGAR and its latest push (spec 15)."
       },
       "Partner": {
         "properties": {
@@ -2210,6 +2336,16 @@
             ],
             "title": "Filings Through"
           },
+          "live": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LiveStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "notes": {
             "items": {
               "type": "string"
@@ -2224,6 +2360,7 @@
           "serving",
           "prices_through",
           "filings_through",
+          "live",
           "notes"
         ],
         "title": "Status"
@@ -2373,9 +2510,39 @@
             "type": "string",
             "enum": [
               "holding",
-              "watchlist"
+              "watchlist",
+              "linked"
             ],
             "title": "Relation"
+          },
+          "via": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Company"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "customer",
+                  "supplier",
+                  "competitor"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "urgency": {
+            "$ref": "#/components/schemas/Urgency"
           },
           "event": {
             "$ref": "#/components/schemas/Event"
@@ -2387,10 +2554,13 @@
           "kind",
           "at",
           "relation",
+          "via",
+          "role",
+          "urgency",
           "event"
         ],
         "title": "Update",
-        "description": "Something new for the user: for now a Release at a held or watched company."
+        "description": "Something new for the user: a disclosure that is an Event on its own, at a held or\nwatched company or at a company linked to a holding."
       },
       "Updates": {
         "properties": {
@@ -2413,6 +2583,43 @@
           "updates"
         ],
         "title": "Updates"
+      },
+      "Urgency": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "baseline",
+            "title": "Kind"
+          },
+          "value": {
+            "type": "number",
+            "title": "Value"
+          },
+          "exposure": {
+            "type": "number",
+            "title": "Exposure"
+          },
+          "hours_to_session": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hours To Session"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "value",
+          "exposure",
+          "hours_to_session"
+        ],
+        "title": "Urgency",
+        "description": "How much an update matters to the user now (spec 16.2). Until the Predictive track is\nfrozen it is a Baseline Urgency: the share of the portfolio's 1-day Baseline range that the\nupdate's company can move, halved for every 12 hours until the next session opens."
       },
       "ValidationError": {
         "properties": {
