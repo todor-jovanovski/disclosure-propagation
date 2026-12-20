@@ -14,7 +14,8 @@ def archive() -> bytes:
             "h1\tConcentrationRiskByBenchmark=SalesRevenueNet;ConcentrationRiskByType="
             "CustomerConcentrationRisk;MajorCustomers=CardinalHealthInc;\t\n"
             "h2\tMajorCustomers=CustomerA;ConcentrationRiskByType=CustomerConcentrationRisk;\t\n"
-            "h3\tStatementBusinessSegmentsAxis=Retail;\t\n",
+            "h3\tStatementBusinessSegmentsAxis=Retail;\t\n"
+            "h4\tConcentrationRiskByType=MajorCustomersRisk;\t\n",
         )
         bundle.writestr(
             "num.tsv",
@@ -22,7 +23,8 @@ def archive() -> bytes:
             "0000001-16-000001\tConcentrationRiskPercentage1\tus-gaap/2015\t20151231\t4\tpure\th1\t0.23\n"
             "0000001-16-000001\tConcentrationRiskPercentage1\tus-gaap/2015\t20151231\t4\tpure\th2\t0.11\n"
             "0000001-16-000001\tRevenues\tus-gaap/2015\t20151231\t4\tUSD\th1\t1000\n"
-            "0000001-16-000001\tConcentrationRiskPercentage1\tus-gaap/2015\t20151231\t4\tpure\th3\t0.5\n",
+            "0000001-16-000001\tConcentrationRiskPercentage1\tus-gaap/2015\t20151231\t4\tpure\th3\t0.5\n"
+            "0000001-16-000001\tConcentrationRiskPercentage1\tus-gaap/2015\t20151231\t4\tpure\th4\t0.4\n",
         )
         bundle.writestr(
             "sub.tsv",

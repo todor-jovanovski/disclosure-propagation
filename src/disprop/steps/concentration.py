@@ -86,11 +86,11 @@ def parse_notes(archive: bytes) -> pl.DataFrame:
     """The concentration facts with a customer member in one Notes Data Set archive."""
     with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
         with bundle.open("dim.tsv") as dimensions:
-            customers = {
-                row["dimhash"]: _segments(row["segments"])
+            members = (
+                (row["dimhash"], _segments(row.get("segments", "")))
                 for row in _rows(iter(dimensions))
-                if CUSTOMER_AXIS in row.get("segments", "")
-            }
+            )
+            customers = {key: axes for key, axes in members if CUSTOMER_AXIS in axes}
         facts = []
         with bundle.open("num.tsv") as numbers:
             lines = iter(numbers)
@@ -149,6 +149,8 @@ def parse_notes(archive: bytes) -> pl.DataFrame:
             pl.col("share").cast(pl.Float64, strict=False),
         )
         .join(filed, on="accession", how="inner")
+        # A fact tagged nil carries no share.
+        .filter(pl.col("share").is_not_null())
         .select(CONCENTRATION_SCHEMA.keys())
         .cast(pl.Schema(CONCENTRATION_SCHEMA))
         .unique()
@@ -157,12 +159,16 @@ def parse_notes(archive: bytes) -> pl.DataFrame:
 
 
 def _concentration_facts(context: Context, partition: str) -> pl.DataFrame:
-    url = NOTES_URL.format(name=partition)
-    staging = context.raw.staging_path(f"notes-{partition}.zip")
-    sha256, size = context.http.download(url, staging)
-    stored = context.raw.put_file(
-        source="sec", key=f"notes/{partition}.zip", url=url, file=staging, sha256=sha256, size=size
-    )
+    key = f"notes/{partition}.zip"
+    # A published period's archive does not change, so one already kept is read again.
+    stored = context.raw.latest("sec", key)
+    if stored is None:
+        url = NOTES_URL.format(name=partition)
+        staging = context.raw.staging_path(f"notes-{partition}.zip")
+        sha256, size = context.http.download(url, staging)
+        stored = context.raw.put_file(
+            source="sec", key=key, url=url, file=staging, sha256=sha256, size=size
+        )
     return parse_notes(context.raw.read_bytes(stored.sha256))
 
 
