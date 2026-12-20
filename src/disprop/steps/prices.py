@@ -11,11 +11,14 @@ A partition is fetched whole once; a forced run then fetches only the sessions a
 latest bar, for the queries still trading, which is how the live loop adds the last session every
 night (spec 15). Raw bars are never adjusted, so the result equals a whole fetch, except that a
 security silent for longer than `STOPPED_AFTER` is taken to have stopped trading; removing the
-partition fetches it whole again.
+partition fetches it whole again. A symbol's own bars are brought forward from the partition's
+latest session for every symbol, since another security can take up a symbol after any silence,
+and fetched whole for a symbol without bars.
 """
 
 import logging
 import string
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from itertools import batched
@@ -160,6 +163,21 @@ def symbol_queries(listings: pl.DataFrame, actions: pl.DataFrame) -> list[str]:
     return sorted(set(symbols.filter(symbols.str.contains(SYMBOL)).to_list()))
 
 
+def planned_symbol_fetches(
+    symbols: Sequence[str], previous: pl.DataFrame, end: date
+) -> list[tuple[date, list[str]]]:
+    """Each symbol's first session to fetch, with the symbols that share it: every session for a
+    symbol without bars, else the sessions after the partition's latest bar."""
+    latest = previous.get_column("session").max()
+    with_bars = set(previous.get_column("symbol").unique().to_list())
+    planned = [(FIRST_BAR_DATE, [symbol for symbol in symbols if symbol not in with_bars])]
+    if isinstance(latest, date):
+        planned.append(
+            (latest + timedelta(days=1), [symbol for symbol in symbols if symbol in with_bars])
+        )
+    return [(start, chunk) for start, chunk in planned if chunk and start <= end]
+
+
 def _symbol_bars(context: Context, partition: str) -> pl.DataFrame:
     end = last_complete_session(context.tables.read("sessions"), datetime.now(UTC))
     symbols = [
@@ -169,17 +187,30 @@ def _symbol_bars(context: Context, partition: str) -> pl.DataFrame:
         )
         if symbol.startswith(partition)
     ]
+    previous = (
+        context.tables.read("symbol_bars", [partition])
+        if context.tables.exists("symbol_bars", partition)
+        else pl.DataFrame(schema=DAILY_BARS_SCHEMA)
+    )
+    tasks = [
+        (start, list(chunk))
+        for start, planned in planned_symbol_fetches(symbols, previous, end)
+        for chunk in batched(planned, SYMBOLS_PER_REQUEST)
+    ]
     client = alpaca_client(context)
 
-    def fetch(chunk: tuple[str, ...]) -> pl.DataFrame:
+    def fetch(task: tuple[date, list[str]]) -> pl.DataFrame:
+        start, chunk = task
         # Placeholder bars without trades carry a delisted symbol's last close for years.
-        return client.daily_bars(chunk, FIRST_BAR_DATE, end, None).filter(pl.col("volume") > 0)
+        return client.daily_bars(chunk, start, end, None).filter(pl.col("volume") > 0)
 
     with ThreadPoolExecutor(max_workers=FETCH_WORKERS) as pool:
-        frames = list(pool.map(fetch, batched(symbols, SYMBOLS_PER_REQUEST)))
-    if not frames:
-        return pl.DataFrame(schema=DAILY_BARS_SCHEMA)
-    return pl.concat(frames).sort("symbol", "session")
+        frames = [previous, *pool.map(fetch, tasks)]
+    return (
+        pl.concat([frame.select(DAILY_BARS_SCHEMA.keys()) for frame in frames])
+        .unique(["symbol", "session"], keep="last", maintain_order=True)
+        .sort("symbol", "session")
+    )
 
 
 def _years(_: Context) -> list[str]:
@@ -226,7 +257,7 @@ SYMBOL_BARS = Step(
     version="1",
     compute=_symbol_bars,
     partitions=_letters,
-    # Volatile like the bars: fetched once and refreshed with --force.
+    # Volatile like the bars: fetched whole once, then a forced run adds the sessions since.
     inputs=("listings", "corporate_actions", "sessions"),
     volatile=True,
     checks=(

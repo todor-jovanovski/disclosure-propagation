@@ -24,7 +24,13 @@ from disprop.live.loop import (
 )
 from disprop.live.push import NOT_REGISTERED, ExpoPush, Ticket, silent_message
 from disprop.pipeline import RunFailedError, RunReport
-from disprop.steps.prices import DAILY_BARS_TABLE_SCHEMA, FIRST_BAR_DATE, planned_fetches
+from disprop.sources.alpaca import DAILY_BARS_SCHEMA
+from disprop.steps.prices import (
+    DAILY_BARS_TABLE_SCHEMA,
+    FIRST_BAR_DATE,
+    planned_fetches,
+    planned_symbol_fetches,
+)
 from tests import serving_store
 from tests.serving_store import BETA_EXIT_COSTS, at
 
@@ -405,3 +411,30 @@ def test_a_nightly_fetch_asks_only_for_the_sessions_after_each_querys_latest_bar
         (listed, "AAPL", date(2026, 12, 12)),
         (listed, "ABNB", FIRST_BAR_DATE),
     ]
+
+
+def test_a_nightly_fetch_of_symbols_own_bars_starts_after_the_partitions_latest_session() -> None:
+    end = date(2026, 12, 15)
+    bar = {
+        "open": 1.0,
+        "high": 1.0,
+        "low": 1.0,
+        "close": 1.0,
+        "volume": 1,
+        "trades": 1,
+        "vwap": 1.0,
+    }
+    previous = pl.DataFrame(
+        [
+            {"symbol": "AAPL", "session": date(2026, 12, 11), **bar},
+            {"symbol": "ATVI", "session": date(2023, 10, 12), **bar},
+        ],
+        schema=DAILY_BARS_SCHEMA,
+    )
+
+    planned = planned_symbol_fetches(["AAPL", "ABNB", "ATVI"], previous, end)
+
+    # Activision's symbol is asked again from the partition's latest session, since another
+    # security can take it up; Airbnb has no bars yet.
+    assert planned == [(FIRST_BAR_DATE, ["ABNB"]), (date(2026, 12, 12), ["AAPL", "ATVI"])]
+    assert planned_symbol_fetches(["ABNB"], previous.clear(), end) == [(FIRST_BAR_DATE, ["ABNB"])]

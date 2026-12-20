@@ -538,7 +538,7 @@ The architecture keeps every deferred item addable without restructuring:
 - After each publish that adds a filing, the live loop sends the user's devices a silent push if they have updates no push has announced, at least 20 minutes apart; the push wakes the app, which checks the updates feed and decides how to deliver them (16.2).
 - The same pipeline steps process them, with the Research models on the in-house GPU machine; filings accepted while it is unavailable wait until it returns.
 - Release-moment outputs target 15 minutes from acceptance at the 95th percentile.
-- End-of-day prices come from Alpaca nightly between 01:00 Eastern, when the last session's bars are final, and 06:00, when EDGAR opens, starting by 05:00 and fetching only the sessions after each security's latest bar; intraday prices shown in the app are delayed by 15 minutes.
+- End-of-day prices come from Alpaca nightly between 01:00 Eastern, when the last session's bars are final, and 06:00, when EDGAR opens, starting by 05:00 and fetching only the sessions after each security's latest bar, and the bars traded under each symbol itself since the last night, which date ticker changes; intraday prices shown in the app are delayed by 15 minutes.
 - Upcoming earnings dates come from the Alpha Vantage and Finnhub free tiers, with a history-based fallback labeled as estimated.
 - New annual reports update Links in a nightly batch, which also refreshes Baseline ranges and Context feeds.
 - Deployed models stay frozen with online recalibration; retraining creates a logged model version shown in the app.
