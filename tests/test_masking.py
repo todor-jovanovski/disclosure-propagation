@@ -187,7 +187,16 @@ def test_a_sources_mask_uses_what_was_known_at_the_moment(tmp_path: Path) -> Non
             {"cik": 1, "name": "Tesla, Inc.", "key": "tesla", "kind": "name",
              "valid_from": early, "valid_to": None, "known_at": early},
             {"cik": 1, "name": "TSLA", "key": "tsla", "kind": "ticker",
-             "valid_from": datetime(2022, 1, 1, tzinfo=UTC), "valid_to": None, "known_at": None},
+             "valid_from": datetime(2022, 1, 1, tzinfo=UTC), "valid_to": None,
+             "known_at": datetime(2022, 1, 1, tzinfo=UTC)},
+            # A former name stays masked, a subsidiary sold does not, and a first word is
+            # Masking's own decision, by the text.
+            {"cik": 1, "name": "Tesla Motors, Inc.", "key": "tesla motors", "kind": "name",
+             "valid_from": early, "valid_to": datetime(2017, 2, 1, tzinfo=UTC), "known_at": early},
+            {"cik": 1, "name": "SolarCity Corp", "key": "solarcity", "kind": "subsidiary",
+             "valid_from": early, "valid_to": datetime(2022, 2, 1, tzinfo=UTC), "known_at": early},
+            {"cik": 1, "name": "Tesla Motors, Inc.", "key": "units", "kind": "first_word",
+             "valid_from": early, "valid_to": None, "known_at": early},
         ],
         schema=ALIASES_SCHEMA,
     )  # fmt: skip
@@ -223,4 +232,11 @@ def test_a_sources_mask_uses_what_was_known_at_the_moment(tmp_path: Path) -> Non
     )
     assert source_mask(context, 1, datetime(2023, 1, 1, tzinfo=UTC))(text) == (
         "[Company] ([Ticker]) sold [Brand 2] and [Brand 3] units; Roadster 2 waits."
+    )
+    history = "Tesla Motors bought SolarCity in 2016."
+    assert source_mask(context, 1, datetime(2021, 6, 1, tzinfo=UTC))(history) == (
+        "[Company] bought [Company] in 2016."
+    )
+    assert source_mask(context, 1, datetime(2023, 1, 1, tzinfo=UTC))(history) == (
+        "[Company] bought SolarCity in 2016."
     )

@@ -3,7 +3,10 @@
 The Research model lists the filer's brand and product-line names from the opening of the business
 description in each annual report, with the sentence that names each; a name counts only when its
 quote is found in what the model read and the name in its quote. A Source's Mask at a moment uses
-its aliases valid and known then and the brands of its reports accepted before it.
+its names, short forms, acronyms and tickers known then, current or given up, since a former name
+("formerly AmerisourceBergen") names the Source as surely and an end is often learnt only after it
+came; its subsidiaries listed then, since a unit it sold can be a counterparty; and the brands of
+its reports accepted before it. Masking decides first words by the text itself (`build_mask`).
 """
 
 from datetime import datetime
@@ -33,6 +36,7 @@ from disprop.steps.annual_reports import (
     reports_before,
     source_reports,
 )
+from disprop.tables import Rows
 
 BRAND_NAMES_SCHEMA: dict[str, pl.DataType] = {
     "cik": pl.Int64(),
@@ -79,14 +83,19 @@ def _brand_names(context: Context, accession: str) -> pl.DataFrame:
     return pl.DataFrame(rows, schema=BRAND_NAMES_SCHEMA)
 
 
-# A Mask reads its aliases' keys and kinds and their dates, not how SEC capitalized a name.
-_MASK_COLUMNS = ("key", "kind", "valid_from")
+# A Mask reads its aliases' keys and kinds and their ends, not how SEC capitalized a name.
+_MASK_COLUMNS = ("key", "kind")
+_MASK_KINDS = ("name", "short_name", "acronym", "ticker", "subsidiary")
+
+
+def _mask_aliases(moment: datetime, cik: int) -> Rows:
+    return aliases_as_of(moment, cik=cik, kinds=_MASK_KINDS, columns=_MASK_COLUMNS)
 
 
 def mask_reads(context: Context, cik: int, moment: datetime) -> dict[str, Read]:
     """What a Source's Mask at a moment reads: its aliases and annual reports as known then."""
     return {
-        "aliases": aliases_as_of(moment, cik=cik, columns=_MASK_COLUMNS),
+        "aliases": _mask_aliases(moment, cik),
         "annual_reports": source_reports(context, cik, moment),
         "brand_names": reports_before(context, cik, moment),
     }
@@ -94,14 +103,13 @@ def mask_reads(context: Context, cik: int, moment: datetime) -> dict[str, Read]:
 
 def source_mask(context: Context, cik: int, moment: datetime) -> Mask:
     """The Mask of a Source's disclosure accepted at a moment."""
-    aliases = context.tables.select(
-        "aliases", aliases_as_of(moment, cik=cik, columns=_MASK_COLUMNS)
+    aliases = context.tables.select("aliases", _mask_aliases(moment, cik))
+    masked = aliases.filter(
+        (pl.col("kind") != "subsidiary")
+        | pl.col("valid_to").is_null()
+        | (pl.col("valid_to") > moment)
     )
-    valid = aliases.filter(
-        pl.col("valid_from").is_null() | (pl.col("valid_from") <= moment),
-        pl.col("valid_to").is_null() | (pl.col("valid_to") > moment),
-    )
-    names = list(valid.select("key", "kind").unique(maintain_order=True).iter_rows())
+    names = list(masked.select("key", "kind").unique(maintain_order=True).iter_rows())
     reports = context.tables.select("annual_reports", source_reports(context, cik, moment))
     earlier = reports.filter(pl.col("accepted_at") < moment).sort("accepted_at", "accession")
     accessions = [
