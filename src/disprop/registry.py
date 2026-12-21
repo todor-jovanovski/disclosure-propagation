@@ -21,6 +21,7 @@ from disprop.steps import (
     events,
     factors,
     figures,
+    fundamentals,
     gold_sample,
     industries,
     links,
@@ -80,5 +81,6 @@ def build_registry() -> Registry:
             *prefill.STEPS,
             *features.STEPS,
             *outcomes.STEPS,
+            *fundamentals.STEPS,
         ]
     )
