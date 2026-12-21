@@ -5,6 +5,7 @@ from disprop.entities import (
     Alias,
     Resolver,
     acronyms,
+    first_word,
     normalize_name,
     short_form,
     subsidiary_names,
@@ -30,6 +31,17 @@ def test_names_normalize_across_legal_forms_case_and_punctuation() -> None:
     assert acronyms("Koninklijke Philips N.V.") == {"KP"}
     assert acronyms("Eni S.p.A.") == set()
     assert acronyms("A.O. Smith Corp") == {"AOS"}
+
+
+def test_a_first_word_names_a_company_unless_short_a_connector_or_its_short_form() -> None:
+    assert first_word(normalize_name("DELTA AIR LINES, INC.")) == "delta"
+    assert first_word(normalize_name("Ford Motor Co")) == "ford"
+    assert first_word(normalize_name("Costco Wholesale Corp")) == "costco"
+    assert first_word(normalize_name("Micron Technology, Inc.")) is None
+    assert first_word(normalize_name("Apple Inc.")) is None
+    assert first_word(normalize_name("GE HealthCare Technologies Inc.")) is None
+    assert first_word(normalize_name("3D Systems Corp")) is None
+    assert first_word("of counsel group") is None
 
 
 def test_subsidiary_lists_yield_names_without_jurisdictions_or_headers() -> None:
@@ -97,6 +109,24 @@ def test_candidates_are_dated_exact_alias_and_fuzzy_matches() -> None:
     assert found("Xilinx", at(2021)) == [(3, "exact")]
     assert found("Xilinx", at(2023)) == [(3, "exact"), (2, "alias")]
     assert found("Advanced Micro Device", at(2021)) == [(2, "fuzzy")]
+
+
+def test_a_first_word_offers_each_company_it_begins() -> None:
+    resolver = Resolver(
+        [
+            alias(1, "DELTA AIR LINES, INC.", "name"),
+            Alias(1, "DELTA AIR LINES, INC.", "delta", "first_word", None, None, None),
+            alias(2, "Delta Apparel, Inc.", "name"),
+            Alias(2, "Delta Apparel, Inc.", "delta", "first_word", None, None, None),
+        ]
+    )
+
+    found = resolver.candidates("Delta", at(2022))
+
+    assert sorted((c.cik, c.kind, c.match) for c in found) == [
+        (1, "first_word", "alias"),
+        (2, "first_word", "alias"),
+    ]
 
 
 def test_equally_similar_names_are_cut_in_alias_order() -> None:

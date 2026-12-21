@@ -21,6 +21,13 @@ so a symbol's last sighting can fall after it stopped being valid, while its fir
 in the maintained file or the current list, else its latest cover page, else its first sighting in
 the stale file.
 
+A last sighting only bounds a symbol's end from below, and nothing shows the end until an
+observation lacks the symbol, so a symbol that SEC's current list no longer has `ended_at` the
+first observation after its last sighting: a capture of the maintained file, which lists every
+company, a later cover page of the company, or the snapshot. That is when the end became known,
+which a symbol's later readers need, as when an acronym holds only while its company is listed.
+The stale file shows no end, since a capture may predate the symbol.
+
 SEC's separate ticker file of registered funds, a daily snapshot, and the archive's captures of it
 since July 2021 name the ETFs whose prices some companies would otherwise carry (see the
 securities step).
@@ -48,6 +55,9 @@ LISTINGS_SCHEMA: dict[str, pl.DataType] = {
     "from_current": pl.Boolean(),
     "valid_on": pl.Date(),
     "valid_on_basis": pl.String(),
+    # The first observation after the last sighting, which shows the symbol gone; null while
+    # SEC's current list has it.
+    "ended_at": pl.Datetime("us", "UTC"),
 }
 
 # Every ticker in each archived capture of SEC's ticker file; `title` is the company's name.
@@ -227,7 +237,7 @@ def build_listings(
     seen_at, source = pl.col("seen_at"), pl.col("source")
     stale = (source == "archive") & (seen_at < MAINTAINED_FROM)
     in_ticker_file = (source == "current") | ((source == "archive") & ~stale)
-    return (
+    spans = (
         equity.sort("seen_at")
         .group_by("cik", "symbol")
         .agg(
@@ -254,9 +264,55 @@ def build_listings(
             .otherwise(pl.lit("stale_ticker_file"))
             .alias("valid_on_basis"),
         )
+    )
+    return (
+        with_ends(spans, cover_pages, archived_tickers, snapshot)
         .select(LISTINGS_SCHEMA.keys())
         .cast(pl.Schema(LISTINGS_SCHEMA))
         .sort("cik", "first_seen", "symbol")
+    )
+
+
+def with_ends(
+    spans: pl.DataFrame,
+    cover_pages: pl.DataFrame,
+    archived_tickers: pl.DataFrame,
+    snapshot: datetime,
+) -> pl.DataFrame:
+    """Each symbol with `ended_at`, the first observation after its last sighting: a capture of
+    the maintained ticker file, a later cover page of its company, or the snapshot; null for a
+    symbol SEC's current list has."""
+    captures = (
+        archived_tickers.select(pl.col("captured_at").alias("capture"))
+        .unique()
+        .filter(pl.col("capture") >= MAINTAINED_FROM)
+        .sort("capture")
+    )
+    covers = cover_pages.select("cik", pl.col("accepted_at").alias("cover")).unique().sort("cover")
+    later = (
+        spans.sort("last_seen")
+        .join_asof(
+            captures,
+            left_on="last_seen",
+            right_on="capture",
+            strategy="forward",
+            allow_exact_matches=False,
+        )
+        # Both sides are sorted by time, so each company's rows are too.
+        .join_asof(
+            covers,
+            left_on="last_seen",
+            right_on="cover",
+            by="cik",
+            strategy="forward",
+            allow_exact_matches=False,
+            check_sortedness=False,
+        )
+    )
+    return later.with_columns(
+        pl.when(~pl.col("from_current"))
+        .then(pl.min_horizontal("capture", "cover", pl.lit(snapshot, pl.Datetime("us", "UTC"))))
+        .alias("ended_at")
     )
 
 
@@ -357,7 +413,7 @@ ARCHIVED_TICKERS = Step(
 
 LISTINGS = Step(
     name="listings",
-    version="7",
+    version="8",
     compute=_listings,
     partitions=lambda _: ["all"],
     inputs=("cover_pages", "archived_tickers", "companies", "sec_submissions", "filings"),
