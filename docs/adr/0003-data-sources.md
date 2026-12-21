@@ -13,6 +13,7 @@ Alpaca has no list of historical symbols, so a point-in-time map from CIK to tic
 Fama-French factors and FRED complete the research data.
 The product-similarity baseline replicates the Hoberg and Phillips TNIC method on 10-K business descriptions, because their distributed data is keyed by Compustat gvkey, which cannot be mapped to CIK without paid data, and is not lagged to filing dates.
 Context feeds are shown in the app and never feed a model: Benzinga headlines through Alpaca (from 2015), Alpaca's indicative option quotes (from February 2024), and upcoming earnings dates with consensus estimates from the free tiers of Alpha Vantage and Finnhub; headlines also remove Targets with their own news on Day 0 in one robustness run.
+Superseded in part by [ADR-0026](0026-headlines-and-own-news.md): Alpaca replaced Benzinga with fiscal.ai in November 2026 and removed Benzinga's archive, so headlines start on 29 April 2026, and the robustness run reads each firm's own filings for every Event.
 
 ## Considered Options
 

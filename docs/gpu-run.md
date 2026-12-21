@@ -116,7 +116,11 @@ For the Gold set, `DISPROP_CORPUS=gold` runs the same steps for a candidate, and
 ## The full corpus
 
 `DISPROP_CORPUS=full` covers every Listed firm's annual reports since 2015 and its 8-K Events and 6-Ks; a filing several registrants file together counts once, for the one in the Universe when it was accepted.
-Fetch the documents first (`annual_report_documents`, `disclosure_documents`, then the screens, blocks and passages), which needs no GPU, then the model steps in the order above.
+Fetch the documents first (`annual_report_documents`, `disclosure_documents`, then the screens, blocks and passages), which needs no GPU, then the model steps in the order above; the 4,847 10-Ks of 2022 are fetched already.
+Two baselines need no language model and run beside the model steps:
+
+- `business_words` then `product_similarity`, the product-similarity network by month, take minutes once the 10-Ks' blocks exist (a year of months in about 20 seconds on the Mac).
+- `finbert_tone`, the FinBERT tone of every Event disclosure, with the `finbert` extra on the CUDA machine (`uv sync --extra finbert`): about 60 million sentences, at the development corpus's rate per disclosure; the Mac's GPU classifies about 230 a second, about three days, so it belongs on a CUDA card beside vLLM, where BERT's 110 million parameters take little of the memory.
 Before it starts, the author decides its scope, since the estimate above is several weeks of one card:
 
 - Shock cards for every Event, or for Events whose Source has a Link and a random sample of the rest, which keeps RQ2's Source reactions and RQ3's Transfer while cutting about a fifth of the GPU time.
