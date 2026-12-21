@@ -24,9 +24,10 @@ from disprop.sources import edgar
 NOTES_URL = (
     "https://www.sec.gov/files/dera/data/financial-statement-notes-data-sets/{name}_notes.zip"
 )
-# SEC publishes a month's data early in the next one, and merges a year's months into quarters.
+# SEC publishes a month's data early in the next one, and merges a quarter's months into one
+# archive once none of them is among the latest twelve.
 PUBLICATION_LAG = timedelta(days=15)
-MONTHLY_SPAN = timedelta(days=365)
+MONTHLY_MONTHS = 12
 CUSTOMER_AXIS = "MajorCustomers"
 EASTERN = "America/New_York"
 
@@ -47,21 +48,30 @@ CONCENTRATION_SCHEMA: dict[str, pl.DataType] = {
 }
 
 
+def _month_end(index: int) -> date:
+    """The last day of a month numbered as year * 12 + month - 1."""
+    year, month = divmod(index + 1, 12)
+    return date(year, month + 1, 1) - timedelta(days=1)
+
+
 def notes_periods(today: date) -> list[str]:
-    """The data sets published by `today`: quarters until monthly files take over, then months."""
+    """The data sets published by `today`: a quarter's archive for each quarter before the latest
+    twelve months, and each month's from the first quarter holding one of them, as SEC keeps
+    October and November 2025 monthly while December 2025 is among the latest."""
+    first = edgar.FIRST_FILING_DATE.year * 12
+    latest = first - 1
+    while _month_end(latest + 1) + PUBLICATION_LAG <= today:
+        latest += 1
+    earliest_recent = latest - MONTHLY_MONTHS + 1
+    monthly_from = earliest_recent - earliest_recent % 3
     periods: list[str] = []
-    monthly_from = today - MONTHLY_SPAN
-    year, month = edgar.FIRST_FILING_DATE.year, 1
-    while True:
-        end = (date(year + month // 12, month % 12 + 1, 1)) - timedelta(days=1)
-        if end + PUBLICATION_LAG > today:
-            return periods
-        if end < monthly_from:
-            if month % 3 == 0:
-                periods.append(f"{year}q{month // 3}")
-        else:
-            periods.append(f"{year}_{month:02d}")
-        year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+    for index in range(first, latest + 1):
+        year, month = divmod(index, 12)
+        if index >= monthly_from:
+            periods.append(f"{year}_{month + 1:02d}")
+        elif month % 3 == 2:
+            periods.append(f"{year}q{(month + 1) // 3}")
+    return periods
 
 
 def member_name(member: str) -> str:
