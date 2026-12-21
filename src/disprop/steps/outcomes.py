@@ -4,23 +4,15 @@
 returns to Events, so it refuses to run before the Pre-registration tag (ADR-0015).
 """
 
-from pathlib import Path
-
 import polars as pl
 
 from disprop import checks
-from disprop.network import LINKS_SCHEMA, validity_periods
 from disprop.outcomes import OUTCOMES_SCHEMA, outcomes
 from disprop.pairs import PAIRS_SCHEMA, confirmed_delistings, event_pairs
 from disprop.pipeline import Context, Step
 from disprop.preregistration import require_frozen
 from disprop.steps.abnormal import benchmark_inputs
-
-
-def _repository() -> Path:
-    """The checkout this code runs from, whose tags record the Pre-registration."""
-    here = Path(__file__).resolve()
-    return next((parent for parent in here.parents if (parent / ".git").exists()), Path.cwd())
+from disprop.steps.network import renewal_periods
 
 
 def _every_event(context: Context, corpus: str) -> pl.DataFrame:
@@ -37,22 +29,10 @@ def _every_event(context: Context, corpus: str) -> pl.DataFrame:
 
 def _event_pairs(context: Context, corpus: str) -> pl.DataFrame:
     tables = context.tables
-    read = set(tables.partitions("resolved_link_records"))
-    if not read or not tables.partitions("link_evidence"):
+    links = renewal_periods(tables)
+    if links is None:
         return pl.DataFrame(schema=PAIRS_SCHEMA)
-    evidence = tables.read("link_evidence")
-    reports = (
-        tables.read("annual_reports")
-        .filter(pl.col("accession").is_in(sorted(read)))
-        .select("cik", "accepted_at")
-        .unique()
-    )
-    # Renewal periods only: a delisting ends a Link at an Event only once it was confirmed then.
-    periods = validity_periods(
-        evidence,
-        reports,
-        pl.DataFrame(schema={"cik": pl.Int64(), "ended_at": LINKS_SCHEMA["valid_to"]}),
-    )
+    evidence, periods = links
     universe = tables.read(
         "universe", columns=("session", "cik", "in_universe", "sic", "market_cap", "close")
     )
@@ -67,7 +47,7 @@ def _event_pairs(context: Context, corpus: str) -> pl.DataFrame:
 
 
 def _outcomes(context: Context, corpus: str) -> pl.DataFrame:
-    require_frozen(_repository())
+    require_frozen()
     tables = context.tables
     events = tables.read("events", [corpus]).select("event_id", "cik", "day0", "window_end")
     pairs = tables.read("event_pairs", [corpus]).select("event_id", "cik", "role")

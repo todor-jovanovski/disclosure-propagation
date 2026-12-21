@@ -17,6 +17,12 @@ class NotFrozenError(RuntimeError):
     """An outcome was about to be joined to Events before the Pre-registration tag exists."""
 
 
+def checkout() -> Path:
+    """The checkout this code runs from, whose tags record the Pre-registration."""
+    here = Path(__file__).resolve()
+    return next((parent for parent in here.parents if (parent / ".git").exists()), Path.cwd())
+
+
 def is_frozen(repository: Path) -> bool:
     """Whether the repository holds the Pre-registration tag."""
     found = subprocess.run(
@@ -27,8 +33,9 @@ def is_frozen(repository: Path) -> bool:
     return found.returncode == 0
 
 
-def require_frozen(repository: Path) -> None:
-    if not is_frozen(repository):
+def require_frozen(repository: Path | None = None) -> None:
+    """Refuse to go on unless the repository, by default this checkout, holds the tag."""
+    if not is_frozen(repository or checkout()):
         raise NotFrozenError(
             f"outcomes join Events only after the Pre-registration is frozen: tag the commit of "
             f"docs/preregistration.md as {TAG!r} first (ADR-0015)"

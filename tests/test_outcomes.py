@@ -129,8 +129,9 @@ def test_outcomes_wait_for_the_preregistration_tag(tmp_path: Path) -> None:
 def test_the_outcomes_step_refuses_to_run_before_the_tag(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from disprop import preregistration
     from disprop.steps import outcomes as step
 
-    monkeypatch.setattr(step, "_repository", lambda: tmp_path)
+    monkeypatch.setattr(preregistration, "checkout", lambda: tmp_path)
     with pytest.raises(NotFrozenError):
         step.OUTCOMES.compute(None, "development")  # type: ignore[arg-type]
