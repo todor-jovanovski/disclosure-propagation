@@ -107,6 +107,8 @@ class Quarter:
     value: float
     # xbrl, release or derived (a year less its first nine months).
     source: str
+    # When the latest of its inputs was filed: the fact's, the release's or the later of the two.
+    filed: date
 
 
 @dataclass(frozen=True)
@@ -153,6 +155,18 @@ class History:
         unit = f"{currency}/shares" if item == "eps_diluted_gaap" else currency
         order = EPS_CONCEPTS if item == "eps_diluted_gaap" else REVENUE_CONCEPTS
         self.facts = [fact for fact in facts if fact.concept in order and fact.unit == unit]
+        # Each concept's latest fact of a quarter, a year (both by period end) and nine months (by
+        # period start), the first of equally late ones, so that every lookup is one step.
+        self._quarters: dict[tuple[str, int], Fact] = {}
+        self._years: dict[tuple[str, int], Fact] = {}
+        self._nine_months: dict[tuple[str, date], Fact] = {}
+        for fact in self.facts:
+            if _lasts(fact, "quarter"):
+                _keep_latest(self._quarters, (fact.concept, quarter_index(fact.period_end)), fact)
+            elif _lasts(fact, "full_year"):
+                _keep_latest(self._years, (fact.concept, quarter_index(fact.period_end)), fact)
+            elif _lasts(fact, "nine_months") and fact.period_start is not None:
+                _keep_latest(self._nine_months, (fact.concept, fact.period_start), fact)
         self.releases = [
             figure
             for figure in releases
@@ -169,22 +183,16 @@ class History:
             return value
         return restated(value, reported, self.day, self.splits)
 
-    def _latest(self, facts: Iterable[Fact], concepts: Sequence[str]) -> Fact | None:
-        """The fact of the latest filing, of the first concept it reports."""
-        ranked = [fact for fact in facts if fact.concept in concepts]
-        if not ranked:
-            return None
-        return min(ranked, key=lambda fact: (-fact.filed.toordinal(), concepts.index(fact.concept)))
-
     def _tagged(self, index: int, concepts: Sequence[str]) -> Fact | None:
-        return self._latest(
-            (
-                fact
-                for fact in self.facts
-                if _lasts(fact, "quarter") and quarter_index(fact.period_end) == index
-            ),
-            concepts,
-        )
+        """The quarter's fact of the latest filing, of the first concept it reports."""
+        found = [
+            (fact, position)
+            for position, concept in enumerate(concepts)
+            if (fact := self._quarters.get((concept, index))) is not None
+        ]
+        if not found:
+            return None
+        return min(found, key=lambda pair: (-pair[0].filed.toordinal(), pair[1]))[0]
 
     def _revenue_concepts(self, order: Sequence[str], needed: Sequence[int]) -> tuple[str, ...]:
         """Revenue's concepts in the order they are read.
@@ -227,35 +235,31 @@ class History:
         """A quarter's value: its XBRL fact, its release's figure, or its year less nine months."""
         tagged = self._tagged(index, self.concepts)
         if tagged is not None:
-            return Quarter(self._value(tagged.value, tagged.filed), "xbrl")
+            return Quarter(self._value(tagged.value, tagged.filed), "xbrl", tagged.filed)
         released = [figure for figure in self.releases if quarter_index(figure.period_end) == index]
         if released:
             figure = max(released, key=lambda figure: figure.accepted)
-            return Quarter(self._value(figure.value, eastern_day(figure.accepted)), "release")
+            day = eastern_day(figure.accepted)
+            return Quarter(self._value(figure.value, day), "release", day)
         return self._derived(index, self.concepts)
 
     def _derived(self, index: int, concepts: Sequence[str]) -> Quarter | None:
-        years = [
-            fact
-            for fact in self.facts
-            if _lasts(fact, "full_year") and quarter_index(fact.period_end) == index
-        ]
         for concept in concepts:
-            year = self._latest(years, (concept,))
-            if year is None:
+            year = self._years.get((concept, index))
+            if year is None or year.period_start is None:
                 continue
-            nine = self._latest(
-                (
-                    fact
-                    for fact in self.facts
-                    if _lasts(fact, "nine_months") and fact.period_start == year.period_start
-                ),
-                (concept,),
-            )
+            nine = self._nine_months.get((concept, year.period_start))
             if nine is not None:
                 value = self._value(year.value, year.filed) - self._value(nine.value, nine.filed)
-                return Quarter(value, "derived")
+                return Quarter(value, "derived", max(year.filed, nine.filed))
         return None
+
+
+def _keep_latest[K](facts: dict[K, Fact], key: K, fact: Fact) -> None:
+    """Keep the fact under its key unless one filed as late or later is there."""
+    kept = facts.get(key)
+    if kept is None or fact.filed > kept.filed:
+        facts[key] = fact
 
 
 def _agree(first: Mapping[int, float], second: Mapping[int, float]) -> bool:
