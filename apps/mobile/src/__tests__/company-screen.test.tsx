@@ -80,6 +80,15 @@ const mockDetail = {
     linked_events: [],
   },
   moves_with: [],
+  headlines: [
+    {
+      published_at: '2026-05-04T13:01:00Z',
+      headline: 'Alpha Corp Opens a Plant in Ohio',
+      summary: null,
+      url: 'https://example.com/alpha',
+      source: 'fiscal.ai',
+    },
+  ],
 };
 
 jest.mock('@/api/hooks', () => ({
@@ -106,4 +115,6 @@ test('a company lists its Links by role, each opening the filings that state it'
   expect(screen.getByText('“Beta is our supplier.”')).toBeOnTheScreen();
   expect(screen.getByText('BET’s annual report, Tue, Mar 1, 2022 ›')).toBeOnTheScreen();
   expect(screen.getByText('Customer A · 12% of revenue')).toBeOnTheScreen();
+  expect(screen.getByText('Alpha Corp Opens a Plant in Ohio')).toBeOnTheScreen();
+  expect(screen.getByText(/shown for context only/)).toBeOnTheScreen();
 });

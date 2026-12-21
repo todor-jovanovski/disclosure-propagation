@@ -33,6 +33,7 @@ CALENDAR_SESSIONS = 5
 PARTNERS = 5
 CALENDAR_PARTNERS = 3
 RECENT_EVENTS = 10
+HEADLINES = 10
 
 
 NOTES = (
@@ -296,6 +297,7 @@ def company_detail(view: View, cik: int) -> models.CompanyDetail | None:
         recent_events=view.events([cik])[:RECENT_EVENTS],
         network=company_network(view, cik),
         moves_with=view.partners(cik, PARTNERS),
+        headlines=view.headlines(cik, HEADLINES),
     )
 
 
@@ -505,12 +507,20 @@ def event_detail(view: View, event_id: str) -> models.EventDetail | None:
         for event in view.events([cik])
         if any(disclosure.accession == event_id for disclosure in event.disclosures)
     )
+    closes = dict(view.sessions.select("session", "close_at").iter_rows())
+    before = [session for session in closes if session < event.day0]
     return models.EventDetail(
         as_of=view.moment,
         event=event,
         shock_card=shock_card(view, event),
         targets=targets(view, cik),
         moves_with=view.partners(cik, PARTNERS),
+        headlines=view.headlines(
+            cik,
+            HEADLINES,
+            after=closes[max(before)] if before else None,
+            through=closes.get(event.window_end),
+        ),
     )
 
 

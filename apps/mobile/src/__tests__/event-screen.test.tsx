@@ -107,6 +107,15 @@ const mockDetail = {
     },
   ],
   moves_with: [],
+  headlines: [
+    {
+      published_at: '2026-05-05T13:31:00Z',
+      headline: 'Alpha Corp Shares Rise After Its Results',
+      summary: null,
+      url: 'https://example.com/alpha',
+      source: 'fiscal.ai',
+    },
+  ],
 };
 
 // The Event query's state, which a test can take through loading as a moving moment does.
@@ -135,6 +144,8 @@ test('an Event shows its Shock card quoted as filed and the companies it is link
   expect(screen.getByText('$1.25')).toBeOnTheScreen();
   expect(screen.getByText('Beta Inc · Sole source of goods')).toBeOnTheScreen();
   expect(screen.getByText('±2.4%')).toBeOnTheScreen();
+  expect(screen.getByText('HEADLINES ON ALP')).toBeOnTheScreen();
+  expect(screen.getByText('Alpha Corp Shares Rise After Its Results')).toBeOnTheScreen();
 });
 
 test('opening an Event records it once as an engagement with its updates', async () => {

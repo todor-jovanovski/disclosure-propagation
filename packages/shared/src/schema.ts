@@ -275,6 +275,8 @@ export interface components {
             network: components["schemas"]["CompanyNetwork"] | null;
             /** Moves With */
             moves_with: components["schemas"]["Partner"][];
+            /** Headlines */
+            headlines: components["schemas"]["Headline"][];
         };
         /** CompanyNetwork */
         CompanyNetwork: {
@@ -364,6 +366,8 @@ export interface components {
             targets: components["schemas"]["Target"][] | null;
             /** Moves With */
             moves_with: components["schemas"]["Partner"][];
+            /** Headlines */
+            headlines: components["schemas"]["Headline"][];
         };
         /** Guidance */
         Guidance: {
@@ -407,6 +411,25 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /**
+         * Headline
+         * @description A news headline about a company, a Context feed: shown in the app, never a model input.
+         */
+        Headline: {
+            /**
+             * Published At
+             * Format: date-time
+             */
+            published_at: string;
+            /** Headline */
+            headline: string;
+            /** Summary */
+            summary: string | null;
+            /** Url */
+            url: string | null;
+            /** Source */
+            source: string | null;
         };
         /**
          * Holdings

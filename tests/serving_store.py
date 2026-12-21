@@ -11,6 +11,10 @@ The model steps' tables: Alpha's and Beta's annual reports of 2021 and 2022 are 
 Beta supplies Alpha, both say so each year; Alpha names Acme Supplies, an External entity, as a
 supplier only in 2021, and Gamma as a competitor from 2022. Alpha's July 2022 Event has a Shock
 card from both its disclosures, with Novelty judged over the two.
+
+Headlines: Alpha's in June, one the morning after its July release, inside that Event's
+Announcement window, and one in late November, after every moment the tests ask about; Beta's in
+September.
 """
 
 from datetime import UTC, date, datetime, time, timedelta
@@ -19,7 +23,9 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 
+from disprop.headlines import COMPANY_HEADLINES_SCHEMA
 from disprop.network import link_evidence
+from disprop.sources.alpaca import NEWS_SCHEMA
 from disprop.steps.annual_reports import ANNUAL_REPORTS_SCHEMA
 from disprop.steps.cards import SHOCK_CARDS_SCHEMA
 from disprop.steps.classification import CLASSES_SCHEMA
@@ -473,6 +479,36 @@ def _annual_reports() -> pl.DataFrame:
     return pl.DataFrame(rows, schema=ANNUAL_REPORTS_SCHEMA)
 
 
+# Headlines: (id, cik, published, headline).
+HEADLINES = [
+    (1, 1, at(date(2022, 6, 1), 13), "Alpha Corp names a new supplier"),
+    (2, 1, at(date(2022, 7, 28), 11, 30), "Alpha Corp shares rise after its results"),
+    (3, 2, at(date(2022, 9, 15), 14), "Beta Inc wins a contract"),
+    (4, 1, at(date(2022, 11, 20), 13), "Alpha Corp opens a plant"),
+]
+
+
+def _headlines() -> dict[str, pl.DataFrame]:
+    news = pl.DataFrame(
+        [
+            {"id": article, "created_at": published, "updated_at": published,
+             "headline": headline, "summary": None, "url": f"https://example.com/{article}",
+             "source": "fiscal.ai", "symbols": ["ALP" if cik == 1 else "BET"]}
+            for article, cik, published, headline in HEADLINES
+        ],
+        schema=NEWS_SCHEMA,
+    )  # fmt: skip
+    about = pl.DataFrame(
+        [
+            {"id": article, "cik": cik, "symbol": "ALP" if cik == 1 else "BET",
+             "created_at": published}
+            for article, cik, published, _ in HEADLINES
+        ],
+        schema=COMPANY_HEADLINES_SCHEMA,
+    )  # fmt: skip
+    return {"headlines": news, "company_headlines": about}
+
+
 def _model_tables() -> dict[str, dict[str, pl.DataFrame]]:
     """The model steps' tables, each by partition."""
     resolved = _resolved_link_records()
@@ -526,7 +562,7 @@ def build(root: Path, *, model_tables: bool = True) -> Tables:
         "sic_history": _sic_history(),
         "annual_reports": _annual_reports(),
     }
-    for dataset, frame in frames.items():
+    for dataset, frame in {**frames, **_headlines()}.items():
         tables.write(dataset, "all", frame, fingerprint="test")
     if model_tables:
         for dataset, partitions in _model_tables().items():

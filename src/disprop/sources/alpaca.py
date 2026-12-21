@@ -1,4 +1,4 @@
-"""Alpaca's free market data: consolidated (SIP) daily bars, corporate actions and assets.
+"""Alpaca's free market data: consolidated (SIP) daily bars, corporate actions, assets and news.
 
 Alpaca resolves a symbol to its security as of the `asof` date, so one query covers a security's
 whole history across ticker changes, labeled with the queried symbol. Bars are fetched raw, because
@@ -8,10 +8,14 @@ inherits CoreSite's dividends). Returns are computed from raw bars and each secu
 corporate actions instead. Without a paid plan SIP data is available up to 15 minutes ago, which
 never matters for daily bars of past sessions. The trading API's asset list names every security
 Alpaca knows, which tells an ETF or an exchange-traded note from a company's shares.
+
+News comes from fiscal.ai since Alpaca dropped Benzinga in November 2026, taking Benzinga's whole
+archive with it: the earliest article is of 29 April 2026, and each names one symbol, of any
+market, without its exchange, published in batches at about :01 and :31 past the hour.
 """
 
 from collections.abc import Iterator, Mapping, Sequence
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Any
 
 import orjson
@@ -29,9 +33,11 @@ RATE_LIMITS = {
 }
 BARS_URL = f"https://{DATA_HOST}/v2/stocks/bars"
 CORPORATE_ACTIONS_URL = f"https://{DATA_HOST}/v1/corporate-actions"
+NEWS_URL = f"https://{DATA_HOST}/v1beta1/news"
 ASSETS_URL = f"https://{TRADING_HOST}/v2/assets"
 MAX_BARS_LIMIT = 10_000
 MAX_ACTIONS_LIMIT = 1_000
+MAX_NEWS_LIMIT = 50
 EASTERN = "America/New_York"
 
 DAILY_BARS_SCHEMA: dict[str, pl.DataType] = {
@@ -76,6 +82,19 @@ CORPORATE_ACTIONS_SCHEMA: dict[str, pl.DataType] = {
     "new_rate": pl.Float64(),
     "special": pl.Boolean(),
     "details": pl.String(),
+}
+
+
+# One row per news article: `created_at`, when it was published, is its Knowledge time.
+NEWS_SCHEMA: dict[str, pl.DataType] = {
+    "id": pl.Int64(),
+    "created_at": pl.Datetime("us", "UTC"),
+    "updated_at": pl.Datetime("us", "UTC"),
+    "headline": pl.String(),
+    "summary": pl.String(),
+    "url": pl.String(),
+    "source": pl.String(),
+    "symbols": pl.List(pl.String()),
 }
 
 
@@ -137,6 +156,31 @@ class AlpacaClient:
         ]
         return pl.DataFrame(rows, schema=CORPORATE_ACTIONS_SCHEMA)
 
+    def news(self, start: datetime, end: datetime) -> pl.DataFrame:
+        """Every news article published from `start` through `end`, oldest first."""
+        params = {
+            "start": _rfc3339(start),
+            "end": _rfc3339(end),
+            "limit": str(MAX_NEWS_LIMIT),
+            "sort": "asc",
+            "include_content": "false",
+        }
+        rows = [
+            {
+                "id": article["id"],
+                "created_at": _instant(article["created_at"]),
+                "updated_at": _instant(article["updated_at"]),
+                "headline": article.get("headline") or "",
+                "summary": article.get("summary") or None,
+                "url": article.get("url") or None,
+                "source": article.get("source") or None,
+                "symbols": article.get("symbols") or [],
+            }
+            for page in self._pages(NEWS_URL, params)
+            for article in page.get("news") or []
+        ]
+        return pl.DataFrame(rows, schema=NEWS_SCHEMA)
+
     def assets(self) -> pl.DataFrame:
         """Every US equity asset, active and inactive, with its name and listing exchange."""
         params = {"status": "all", "asset_class": "us_equity"}
@@ -154,6 +198,15 @@ class AlpacaClient:
             if not token:
                 return
             params = {**params, "page_token": token}
+
+
+def _rfc3339(moment: datetime) -> str:
+    """A moment as the API takes it: UTC to the second."""
+    return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _instant(text: str) -> datetime:
+    return datetime.fromisoformat(text.replace("Z", "+00:00")).astimezone(UTC)
 
 
 def _bars_frame(symbol: str, bars: list[dict[str, Any]]) -> pl.DataFrame:

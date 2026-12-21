@@ -20,6 +20,7 @@ import { AsOfBanner } from '@/components/as-of-banner';
 import { Chip } from '@/components/chip';
 import { DateTile } from '@/components/date-tile';
 import { eventRows } from '@/components/event-rows';
+import { HEADLINES_NOTE, headlineRows } from '@/components/headline-rows';
 import { DEFAULT_SPAN, HistoryChart, unavailable } from '@/components/history-chart';
 import { LinkRow, ROLES, linkKey, useLinkGraph } from '@/components/link-rows';
 import { Monogram } from '@/components/monogram';
@@ -120,6 +121,11 @@ function CompanySections({ detail }: { detail: Detail }) {
           }>
           <MovesWithGraph detail={detail} />
           {partnerRows(detail.moves_with)}
+        </Section>
+      ) : null}
+      {detail.headlines.length ? (
+        <Section title="Headlines" note={HEADLINES_NOTE}>
+          {headlineRows(detail.headlines)}
         </Section>
       ) : null}
     </>
