@@ -32,4 +32,4 @@ A Source's disclosures whose Announcement windows overlap form one Event, an Ear
 ## Consequences
 
 At-release forecasts are evaluated only on Events with a Filing lag of zero, because for the others the market could react before the filing's content was available.
-Daily windows cannot separate an Event from other same-day news or from linked firms' Events on the same day, so Targets with their own Event in the window are excluded from Transfer estimation and flagged, and a robustness run also removes Targets with their own news headlines on Day 0.
+Daily windows cannot separate an Event from other same-day news or from linked firms' Events on the same day, so Targets with their own Event in the window are excluded from Transfer estimation and flagged, and a robustness run also removes Targets with their own news in the window: their own filings for every Event, and headlines from 29 April 2026 ([ADR-0026](0026-headlines-and-own-news.md)).

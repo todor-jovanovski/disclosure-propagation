@@ -5,9 +5,10 @@ Latest Filings feed, and when a filing joined, rebuilds `event_filings`, publish
 database and sends a silent push if the user has updates no push has announced. Pushes go at
 least `PUSH_SPACING` apart, within Apple's advice for background notifications, and a push held
 back goes with the next cycle after it. Past filing dates are rechecked every `PAST_DAYS_EVERY`
-until EDGAR's daily index closes them. Once a night, after the last session's daily bars are final
-and before EDGAR opens, it fetches those bars, rebuilds the price tables the serving database
-reads and publishes.
+until EDGAR's daily index closes them. Every `HEADLINES_EVERY` it fetches the news headlines
+published since, which Alpaca's source posts in batches about every half hour, and the next publish
+carries them. Once a night, after the last session's daily bars are final and before EDGAR opens,
+it fetches those bars, rebuilds the price tables the serving database reads and publishes.
 
 The steps are the backfill's own (ADR-0017), so the live system serves exactly what the research
 computes.
@@ -41,6 +42,7 @@ log = logging.getLogger(__name__)
 
 POLL_SECONDS = 30
 PAST_DAYS_EVERY = timedelta(minutes=10)
+HEADLINES_EVERY = timedelta(minutes=30)
 PUSH_SPACING = timedelta(minutes=20)
 # Expo advises asking for receipts a quarter of an hour after sending, and keeps them a day.
 RECEIPT_DELAY = timedelta(minutes=15)
@@ -106,8 +108,9 @@ class LiveLoop:
         self._state = LiveState(settings.state_path)
         self._serving = Serving(settings.serving_path)
         self._past_checked: datetime | None = None
-        # The live filings as last published; None publishes on the first cycle.
-        self._published: str | None = None
+        self._headlines_at: datetime | None = None
+        # The live filings and the headlines as last published; None publishes on the first cycle.
+        self._published: tuple[str, str] | None = None
 
     def runner(self) -> Runner:
         """A runner with a fresh context, so each cycle reads the feed anew."""
@@ -134,6 +137,8 @@ class LiveLoop:
                     self.nightly(now)
                     # The refresh takes about half an hour.
                     now = datetime.now(UTC)
+                if self.headlines_due(now):
+                    self.refresh_headlines(now)
                 report = self.cycle(now)
                 if report.computed or report.pushed:
                     log.info(
@@ -174,7 +179,7 @@ class LiveLoop:
                 if any(date.fromisoformat(day) < today for day in error.errors):
                     self._past_checked = None
         published = False
-        digest = tables.digest("live_filings")
+        digest = (tables.digest("live_filings"), tables.digest("company_headlines"))
         if digest != self._published or not self._settings.serving_path.exists():
             runner.run("event_filings")
             publish(tables, self._settings.serving_path)
@@ -239,6 +244,21 @@ class LiveLoop:
                     self._devices.remove(push.push_token)
             elif now - push.sent_at > RECEIPTS_KEPT:
                 self._state.record_receipt(push.push_id, "error", "no receipt", now)
+
+    def headlines_due(self, now: datetime) -> bool:
+        return self._headlines_at is None or now - self._headlines_at >= HEADLINES_EVERY
+
+    def refresh_headlines(self, now: datetime) -> None:
+        """Fetch the headlines published since the last refresh and tell their companies; a
+        failure, as while Alpaca is unavailable, waits for the next refresh."""
+        self._headlines_at = now
+        months = sorted({(now - HEADLINES_EVERY).strftime("%Y-%m"), now.strftime("%Y-%m")})
+        runner = self.runner()
+        try:
+            runner.run("headlines", months, force=True)
+            runner.run("company_headlines", months)
+        except RunFailedError:
+            log.warning("headlines refresh failed", exc_info=True)
 
     def nightly_due(self, now: datetime) -> bool:
         eastern = now.astimezone(edgar.EASTERN)

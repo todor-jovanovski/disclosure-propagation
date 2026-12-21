@@ -95,11 +95,12 @@ All data is free ([ADR-0003](adr/0003-data-sources.md)).
 | Alpaca Basic (free) | Consolidated raw daily bars, including stocks later delisted, and corporate actions (splits, dividends, spin-offs, mergers, renames); SPY; the asset list with each security's name | 2016 onward; names current | Returns, Universe filters, market capitalization with XBRL shares, telling funds and notes from shares |
 | Kenneth French data library | Daily Fama-French five factors and momentum | Full period | Drift abnormal returns |
 | FRED | VIX and rates | Full period | Regime conditioning |
-| Alpaca Basic, Context feeds | Benzinga news headlines; indicative option quotes | Headlines from 2015, options from February 2024 | Headlines and Implied moves in the app; the news-day robustness run |
+| Alpaca Basic, Context feeds | News headlines from fiscal.ai (Benzinga's until November 2026, whose archive Alpaca removed); indicative option quotes | Headlines from 29 April 2026, options from February 2024 | Headlines and Implied moves in the app; the headline version of the news-day robustness run |
 | Alpha Vantage and Finnhub free tiers, Context feeds | Upcoming earnings dates with consensus EPS and revenue estimates | Live | Scheduling the Pre-event moment and the Network event calendar in the app; consensus shown next to Reported figures |
 
 The product-similarity baseline replicates the Hoberg and Phillips TNIC method on 10-K product descriptions, because their distributed data is keyed by Compustat gvkey and is not lagged to filing dates (5.7).
-Context feeds never feed a model; headlines only remove Targets with their own news on Day 0 in one robustness run.
+Context feeds never feed a model; headlines only remove Targets with their own headline in the Announcement window in one version of a robustness run, for windows from 29 April 2026 ([ADR-0026](adr/0026-headlines-and-own-news.md)).
+A headline counts for a company only if its symbol was one of the company's tickers when it was published and its headline or summary names the company, since each article names one symbol of any market without its exchange.
 
 ### 3.2 Sample and Universe
 
@@ -236,7 +237,7 @@ These rules seed the annotation guide.
 ### 5.4 Entity resolution
 
 - Aliases come from SEC company names with dated former names, their short forms ("Micron" for Micron Technology), acronyms and first words ("Delta" for Delta Air Lines), each annual report's subsidiary list, and tickers.
-- A company's first name is known from its first EDGAR filing and each later one from the rename into it, so a company is no candidate for filings made before it filed anything; an acronym, and an operating company's first word, names it only while it is listed, from its first ticker sighting.
+- A company's first name is known from its first EDGAR filing and each later one from the rename into it, so a company is no candidate for filings made before it filed anything; an acronym, and the first word of a company with an industry code, which leaves out funds, names it only while it is listed, from its first ticker sighting.
 - A ticker ends at the first observation that lacks it (a capture of SEC's maintained ticker file, a later cover page or the snapshot), when its end became known, rather than at its last sighting, and a company is listed until its last ticker ends.
 - First words serve the Resolver alone, never the passage filter, which would take every "General" for a company; a first word fits several companies, so the Research model chooses among them from the passages.
 - A subsidiary is an alias from the first report that lists it until a later report of the same parent omits it, and the filer's own name as of each filing comes from the filing's EDGAR index page.
@@ -264,7 +265,7 @@ These rules seed the annotation guide.
 | Baseline | Construction, as of each date |
 |---|---|
 | Industry | Same SIC three-digit code as of each date, from each filer's latest XBRL filing (Financial Statement Data Sets); four-digit as robustness; read from the Universe's code per session, so it needs no table of its own |
-| Product similarity | Replication of Hoberg and Phillips TNIC: cosine similarity of product vocabulary in 10-K business descriptions, calibrated to SIC three-digit granularity and lagged to filing dates |
+| Product similarity | Replication of Hoberg and Phillips TNIC: cosine similarity of the product vocabulary (nouns by WordNet, words it does not know, and proper nouns; places and words in more than a quarter of the descriptions left out) of 10-K business descriptions, as of each month's end from each Universe firm's latest 10-K within 15 months, so lagged to filing dates; peers above the threshold that matches the share of SIC three-digit pairs then; pairs linked vertically by input-output tables are kept, since that baseline is deferred |
 | Return correlation | Each firm's top 10 and top 20 partners by trailing 252-day return correlation as of Day −21 |
 
 ## 6. Shock cards (RQ2)
@@ -442,7 +443,7 @@ Economy-wide statements carry no Link-specific prediction, because the market mo
 - The nested content test compares the model with the Source's own reaction alone against the model adding content: for Transfer by joint Wald tests on the content terms, and for Drift at Post-reaction also by walk-forward out-of-sample gain.
 - Placebos are Rewired placebos, Control pairs and Pseudo-Events.
 - Lookahead tests compare effects before the Training cutoff with the Final holdout and include the re-identification rate under Masking as a covariate.
-- A robustness run removes Targets with their own news headlines on Day 0.
+- A robustness run removes Targets and control firms with news of their own in the Announcement window: an 8-K or 6-K of any item that the market could first react to inside it, for every Event; and a headline about them published from the close before the window through its close, for windows from 29 April 2026, when the headlines start ([ADR-0026](adr/0026-headlines-and-own-news.md)).
 
 ## 11. Predictive track
 
@@ -543,7 +544,7 @@ The architecture keeps every deferred item addable without restructuring:
 - Release-moment outputs target 15 minutes from acceptance at the 95th percentile.
 - End-of-day prices come from Alpaca nightly between 01:00 Eastern, when the last session's bars are final, and 06:00, when EDGAR opens, starting by 05:00 and fetching only the sessions after each security's latest bar, and the bars traded under each symbol itself since the last night, which date ticker changes; intraday prices shown in the app are delayed by 15 minutes.
 - Upcoming earnings dates come from the Alpha Vantage and Finnhub free tiers, with a history-based fallback labeled as estimated.
-- New annual reports update Links in a nightly batch, which also refreshes Baseline ranges and Context feeds.
+- New annual reports update Links in a nightly batch, which also refreshes Baseline ranges; headlines are fetched every half hour, as fiscal.ai publishes them in batches at about :01 and :31 past the hour.
 - Deployed models stay frozen with online recalibration; retraining creates a logged model version shown in the app.
 - Every live forecast is written to the Prospective forecast log before its outcome exists, with a daily hash committed to git.
 - Monitoring covers pipeline failures, filings missing against the EDGAR daily index, coverage drift per Calibration group and latency; each live filing records when the system first read it and whether the feed listed it or only the daily index did, and the feed's listings when it first did, and the API's status reports the loop's latest poll, push and failure, and why the latest push reached no device if it did.
@@ -633,7 +634,7 @@ Notes for writing accumulate in [docs/thesis/notes.md](thesis/notes.md).
 - No human inter-annotator reliability, so no human accuracy ceiling; one author labels every item.
 - The main Research model is weaker than the frontier, and without a frontier reference the gap is not measured.
 - No analyst co-coverage or co-search network, and no comparison with commercial supply-chain databases.
-- News outside SEC filings and earnings call content are unmodeled; headlines serve only a robustness run.
+- News outside SEC filings and earnings call content are unmodeled; headlines start only on 29 April 2026, so the robustness run against firms' own news reads their filings for every Event and their headlines only for the last months of the Final holdout.
 - Results before the Training cutoff may carry lookahead, which is mitigated and measured but not eliminated.
 - The sample starts with 2015 filings and 2017 Events, so the 2008 crisis is not covered.
 - Daily windows cannot isolate an Event from same-day news or from linked firms' same-day Events, which flags and controls address only in part.

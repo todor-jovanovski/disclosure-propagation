@@ -58,6 +58,7 @@ Times are typed on the phone's clock; those below are Central European Summer Ti
 - [x] Screens: Portfolio, holdings entry, This week, Stock detail, Event detail and Settings
 - [x] Design: a palette for ranges, relations and Event classes in light and dark, company monograms, range gauges on one scale per screen, price and portfolio charts with the ranges as a fan (Skia), the week as a strip of sessions, the Event as a timeline, the moves-with graph, and the app icon
 - [ ] Exposure and Track record screens, once forecasts exist
+- [x] Headlines, a Context feed: each company's latest on Stock detail and the Source's around its Announcement window on Event detail, as known at the moment, each opening the article; from Alpaca's fiscal.ai news since 29 April 2026, refreshed by the live loop every half hour ([ADR-0026](../adr/0026-headlines-and-own-news.md))
 - [x] Notifications: the updates feed, checked in the foreground and by a background task, passes each update to the Ambient Intelligence component ([its document](ambient-intelligence.md)), which delivers it as a local notification, in the Digest or on the widget; a tap opens the Event
 - [x] Remote push through Expo's service, built ([ADR-0025](../adr/0025-live-filings-and-silent-push.md)): the live loop wakes registered devices with silent pushes, and the app registers its push token on every launch and checks for updates when a push wakes it
 - [ ] Remote push running: an Expo project (`eas init`) and its push credentials, the paid Apple Developer Program for iOS, and a Firebase project for Android

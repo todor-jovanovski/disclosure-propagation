@@ -7,7 +7,8 @@ Tables keep their Knowledge time columns, since the API answers as of any moment
 
 The tables that the Research model's steps feed are read as empty, with their steps' schemas, until
 their run lands, so the API and the app take their final shape first and the next publish after
-the run fills them in; so is the live pipeline's table of filings since the snapshot, until it runs.
+the run fills them in; so are the live pipeline's table of filings since the snapshot and the
+news headlines, until they run.
 """
 
 import fcntl
@@ -22,7 +23,9 @@ from pathlib import Path
 import duckdb
 import polars as pl
 
+from disprop.headlines import COMPANY_HEADLINES_SCHEMA
 from disprop.network import LINK_EVIDENCE_SCHEMA
+from disprop.sources.alpaca import NEWS_SCHEMA
 from disprop.steps.cards import SHOCK_CARDS_SCHEMA
 from disprop.steps.classification import CLASSES_SCHEMA
 from disprop.steps.coverage import DELISTING_FORMS, DEREGISTRATION_FORMS
@@ -36,7 +39,7 @@ from disprop.steps.statements import SHOCK_STATEMENTS_SCHEMA, UNMASKED_QUOTES_SC
 from disprop.tables import Tables
 
 # Raised whenever the serving tables change shape, so the API refuses a file it cannot read.
-SERVING_VERSION = 2
+SERVING_VERSION = 3
 REPOSITORY = Path(__file__).resolve().parents[3]
 
 # The pipeline tables that the Research model's steps feed, with their steps' schemas.
@@ -52,10 +55,13 @@ MODEL_TABLES: dict[str, dict[str, pl.DataType]] = {
     "reported_figures": REPORTED_FIGURES_SCHEMA,
     "guidance": GUIDANCE_SCHEMA,
 }
-# The tables read as empty until their steps run: the model steps' and the live pipeline's.
+# The tables read as empty until their steps run: the model steps', the live pipeline's and the
+# headlines'.
 EMPTY_UNTIL_RUN: dict[str, dict[str, pl.DataType]] = {
     **MODEL_TABLES,
     "live_filings": LIVE_FILINGS_SCHEMA,
+    "headlines": NEWS_SCHEMA,
+    "company_headlines": COMPANY_HEADLINES_SCHEMA,
 }
 
 
@@ -210,6 +216,16 @@ SERVING_TABLES = (
         )
         WHERE form IN ({", ".join(f"'{form}'" for form in DELISTING_FORMS + DEREGISTRATION_FORMS)})
         ORDER BY cik, accepted_at
+        """,
+    ),
+    # The headlines about each company, a Context feed, known when they were published.
+    ServingTable(
+        "headlines",
+        ("company_headlines", "headlines"),
+        """
+        SELECT about.cik, about.created_at, news.headline, news.summary, news.url, news.source
+        FROM {company_headlines} AS about JOIN {headlines} AS news ON news.id = about.id
+        ORDER BY about.cik, about.created_at
         """,
     ),
     ServingTable(

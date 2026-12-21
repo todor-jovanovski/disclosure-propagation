@@ -327,6 +327,16 @@ class Calendar(ApiModel):
     range_note: str | None
 
 
+class Headline(ApiModel):
+    """A news headline about a company, a Context feed: shown in the app, never a model input."""
+
+    published_at: datetime
+    headline: str
+    summary: str | None
+    url: str | None
+    source: str | None
+
+
 class CompanyDetail(ApiModel):
     as_of: datetime
     company: Company
@@ -339,6 +349,9 @@ class CompanyDetail(ApiModel):
     # Null until the company network is published.
     network: CompanyNetwork | None
     moves_with: list[Partner]
+    # The latest headlines about the company known at the moment, newest first; Alpaca's news
+    # begins on 29 April 2026.
+    headlines: list[Headline]
 
 
 class EventDetail(ApiModel):
@@ -349,6 +362,9 @@ class EventDetail(ApiModel):
     # The Source's linked Listed firms; null until the company network is published.
     targets: list[Target] | None
     moves_with: list[Partner]
+    # Headlines about the Source from the close before its Announcement window through the
+    # window's close, as known at the moment, newest first.
+    headlines: list[Headline]
 
 
 class Urgency(ApiModel):

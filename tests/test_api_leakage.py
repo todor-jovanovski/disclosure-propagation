@@ -74,6 +74,10 @@ def known_at(tables: Tables, moment: datetime, root: Path) -> Tables:
         "annual_reports": tables.read("annual_reports").filter(pl.col("accepted_at") <= moment),
         "link_evidence": tables.read("link_evidence").filter(pl.col("accepted_at") <= moment),
         "shock_cards": _cards_known_at(tables.read("shock_cards"), moment),
+        "headlines": tables.read("headlines").filter(pl.col("created_at") <= moment),
+        "company_headlines": tables.read("company_headlines").filter(
+            pl.col("created_at") <= moment
+        ),
     }
     copy = Tables(root)
     for dataset, frame in frames.items():
@@ -187,6 +191,17 @@ def test_the_moments_exercise_what_they_should(store: tuple[Tables, TestClient])
     before_exit_costs = answers(full, at(date(2022, 7, 28), 11))
     card = before_exit_costs[f"/v1/events/{ALPHA_JULY_RELEASE}"][1]["shock_card"]
     assert [statement["novelty"] for statement in card["statements"]] == [None]
+    # The headline of the morning after the release is in its Event's window once published.
+    assert before_exit_costs[f"/v1/events/{ALPHA_JULY_RELEASE}"][1]["headlines"] == []
+    window = merged[f"/v1/events/{ALPHA_JULY_RELEASE}"][1]["headlines"]
+    assert [headline["headline"] for headline in window] == [
+        "Alpha Corp shares rise after its results"
+    ]
+    company = answers(full, MOMENTS[-1])["/v1/companies/1"][1]["headlines"]
+    assert [headline["headline"] for headline in company] == [
+        "Alpha Corp shares rise after its results",
+        "Alpha Corp names a new supplier",
+    ]
 
     def competitors(moment: datetime) -> list[str]:
         links = answers(full, moment)["/v1/companies/1"][1]["network"]["links"]

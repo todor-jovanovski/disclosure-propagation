@@ -346,6 +346,35 @@ def test_a_cycle_publishes_when_a_filing_joined_and_reports_the_dates_that_faile
     assert status.polled_at == NOW + 3 * minute
 
 
+def test_headlines_are_refreshed_every_half_hour_and_a_failure_waits_for_the_next(
+    tmp_path: Path, published: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    loop, _ = make_loop(tmp_path, published, FakePusher())
+    runners: list[FakeRunner] = []
+    failing: set[str] = set()
+
+    def runner() -> FakeRunner:
+        runners.append(FakeRunner({"now": "a"}, failing))
+        return runners[-1]
+
+    monkeypatch.setattr(loop, "runner", runner)
+    first = datetime(2026, 12, 1, 0, 10, tzinfo=UTC)
+
+    assert loop.headlines_due(first)
+    loop.refresh_headlines(first)
+
+    # Just after a month begins, the last half hour of the month before is fetched too.
+    months = ["2026-11", "2026-12"]
+    assert runners[-1].ran == [("headlines", months), ("company_headlines", months)]
+    assert not loop.headlines_due(first + timedelta(minutes=29))
+    failing.add("2026-12")
+    later = first + timedelta(minutes=30)
+    assert loop.headlines_due(later)
+    loop.refresh_headlines(later)
+    assert runners[-1].ran == [("headlines", ["2026-12"])]
+    assert not loop.headlines_due(later + timedelta(minutes=1))
+
+
 def test_the_cycle_after_a_nightly_refresh_reads_the_clock_again(
     tmp_path: Path, published: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

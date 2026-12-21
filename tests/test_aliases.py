@@ -43,12 +43,12 @@ def company(
     name: str,
     former: list[tuple[str, date, date]],
     first: date | None,
-    entity_type: str = "operating",
+    sic: str | None = "3674",
 ) -> dict[str, Any]:
     return {
         "cik": 1,
         "name": name,
-        "entity_type": entity_type,
+        "sic": sic,
         "first_filed": first,
         "former_names": [
             {"name": former_name, "valid_from": start, "valid_to": end}
@@ -60,7 +60,7 @@ def company(
 COMPANIES_SCHEMA = {
     "cik": pl.Int64(),
     "name": pl.String(),
-    "entity_type": pl.String(),
+    "sic": pl.String(),
     "first_filed": pl.Date(),
     "former_names": pl.List(
         pl.Struct({"name": pl.String(), "valid_from": pl.Date(), "valid_to": pl.Date()})
@@ -142,5 +142,6 @@ def test_acronyms_and_first_words_hold_while_the_company_is_listed() -> None:
         ("advanced", "first_word", utc(2016), utc(2020, 7), utc(2016)),
     ]
     assert aliases([gone], {}).filter(pl.col("kind") != "name").is_empty()
-    fund = company("Advanced Widget Income Fund", [], date(2001, 3, 1), "other")
+    # A fund has no industry code.
+    fund = company("Advanced Widget Income Fund", [], date(2001, 3, 1), None)
     assert aliases([fund], spans).filter(pl.col("kind") == "first_word").is_empty()

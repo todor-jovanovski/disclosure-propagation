@@ -35,6 +35,7 @@ Point forecasts of such noisy quantities mislead, so the task is to forecast hon
 
 - [x] Feature tables without outcomes: company and market regime features by session, and Event features once Events exist (`src/disprop/forecast/features.py`, spec 11.2)
 - [ ] Shock card, Link and pair features, after the Research model's runs; past reactions and past Transfer, after the Pre-registration tag
+- [x] The ablations' other inputs: FinBERT tone of each Event disclosure (`finbert_tone`, the sentiment representation; the development corpus's 789 disclosures rated) and the product-similarity network by month (`product_similarity`), beside the return-correlation partners
 - [x] Models behind one quantile interface and registry: LightGBM with the pinball loss, its linear quantile twin, and location-scale baselines (`models.py`)
 - [x] Calibration: rearrangement, Mondrian conformalized quantile regression with a pooled fallback, and DtACI online per Calibration group, learning from a forecast only once it resolves (`conformal.py`)
 - [x] Walk-forward folds with a 20-session embargo, tuning on the last fitted year and 12 held-out calibration months; on synthetic data the 50, 80 and 95% ranges cover within two points of nominal out of sample (`walkforward.py`)

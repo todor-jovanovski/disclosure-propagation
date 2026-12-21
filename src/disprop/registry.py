@@ -23,6 +23,7 @@ from disprop.steps import (
     figures,
     fundamentals,
     gold_sample,
+    headlines,
     industries,
     links,
     listings,
@@ -40,6 +41,7 @@ from disprop.steps import (
     securities,
     statements,
     surprises,
+    tone,
     universe,
 )
 
@@ -70,6 +72,7 @@ def build_registry() -> Registry:
             *figures.STEPS,
             *surprises.STEPS,
             *statements.STEPS,
+            *tone.STEPS,
             *novelty.STEPS,
             *cards.STEPS,
             *links.STEPS,
@@ -78,6 +81,7 @@ def build_registry() -> Registry:
             *network.STEPS,
             *baseline.STEPS,
             *networks.STEPS,
+            *headlines.STEPS,
             *prefill.STEPS,
             *features.STEPS,
             *outcomes.STEPS,

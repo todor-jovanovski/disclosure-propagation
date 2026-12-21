@@ -71,7 +71,7 @@ Computed by `disprop.fundamentals`: the `revenue_growth` and `h1_pairs` steps re
 - Headline claims: t above 3 (Harvey, Liu and Zhu 2016).
 - Nested content test (H3c): the joint Wald F test of all content terms, against the model with the Source reaction alone; for Drift at Post-reaction also the walk-forward gain in pinball loss.
 - Placebos: 100 Rewired placebos (each Link's `b` end exchanged with another of its type, every firm keeping its number of Links of each type and side, ten swaps a Link, seeds 1 to 100), the Control pairs themselves, and one Pseudo-Event per Event (a random session of its year at least 10 sessions from any of its Source's Events, the window's length kept, seed 20261220); the content effects must vanish on each.
-- Robustness: Transfer over Day 0 and +1; size terciles; stocks below $5 included; Targets with their own news headline on Day 0 removed; four-digit SIC industries.
+- Robustness: Transfer over Day 0 and +1; size terciles; stocks below $5 included; Targets and control firms with news of their own in the Announcement window removed, an 8-K or 6-K of any item the market could first react to inside it (`own_filing`), and, for windows from 29 April 2026, a headline about them (`own_headline`, ADR-0026); four-digit SIC industries.
 
 ## Predictive track
 

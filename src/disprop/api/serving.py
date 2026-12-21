@@ -326,6 +326,32 @@ class View:
             for partner, correlation, day in rows
         ]
 
+    def headlines(
+        self, cik: int, limit: int, after: datetime | None = None, through: datetime | None = None
+    ) -> list[models.Headline]:
+        """Headlines about a company published by the moment, after `after` and through
+        `through` where given, newest first."""
+        end = self.moment if through is None else min(through, self.moment)
+        rows = self.rows(
+            """
+            SELECT created_at, headline, summary, url, source FROM headlines
+            WHERE cik = $cik AND created_at <= $end AND created_at > $after
+            ORDER BY created_at DESC LIMIT $limit
+            """,
+            {
+                "cik": cik,
+                "end": end,
+                "after": after or datetime.min.replace(tzinfo=UTC),
+                "limit": limit,
+            },
+        )
+        return [
+            models.Headline(
+                published_at=published, headline=headline, summary=summary, url=url, source=source
+            )
+            for published, headline, summary, url, source in rows
+        ]
+
     def industry(self, cik: int) -> str | None:
         """The description of the company's latest industry code."""
         rows = self.rows(

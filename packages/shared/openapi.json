@@ -980,6 +980,13 @@
             },
             "type": "array",
             "title": "Moves With"
+          },
+          "headlines": {
+            "items": {
+              "$ref": "#/components/schemas/Headline"
+            },
+            "type": "array",
+            "title": "Headlines"
           }
         },
         "type": "object",
@@ -993,7 +1000,8 @@
           "next_event",
           "recent_events",
           "network",
-          "moves_with"
+          "moves_with",
+          "headlines"
         ],
         "title": "CompanyDetail"
       },
@@ -1202,6 +1210,13 @@
             },
             "type": "array",
             "title": "Moves With"
+          },
+          "headlines": {
+            "items": {
+              "$ref": "#/components/schemas/Headline"
+            },
+            "type": "array",
+            "title": "Headlines"
           }
         },
         "type": "object",
@@ -1210,7 +1225,8 @@
           "event",
           "shock_card",
           "targets",
-          "moves_with"
+          "moves_with",
+          "headlines"
         ],
         "title": "EventDetail"
       },
@@ -1356,6 +1372,62 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "Headline": {
+        "properties": {
+          "published_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Published At"
+          },
+          "headline": {
+            "type": "string",
+            "title": "Headline"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          }
+        },
+        "type": "object",
+        "required": [
+          "published_at",
+          "headline",
+          "summary",
+          "url",
+          "source"
+        ],
+        "title": "Headline",
+        "description": "A news headline about a company, a Context feed: shown in the app, never a model input."
       },
       "Holdings": {
         "properties": {

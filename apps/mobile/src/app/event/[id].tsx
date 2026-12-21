@@ -19,6 +19,7 @@ import { AsOfBanner } from '@/components/as-of-banner';
 import { Chip, Chips } from '@/components/chip';
 import { ROLE_COLORS, linkKey, useLinkGraph } from '@/components/link-rows';
 import { Monogram } from '@/components/monogram';
+import { HEADLINES_NOTE, headlineRows } from '@/components/headline-rows';
 import { GraphLegend, NetworkGraph } from '@/components/network-graph';
 import { partnerRows } from '@/components/partner-rows';
 import { QueryState } from '@/components/query-state';
@@ -97,6 +98,13 @@ function EventSections({ detail }: { detail: Detail }) {
           title={`Moves with ${companySymbol(company)}`}
           note="A return correlation, not a company link: it says nothing of how this disclosure spreads.">
           {partnerRows(detail.moves_with)}
+        </Section>
+      ) : null}
+      {detail.headlines.length ? (
+        <Section
+          title={`Headlines on ${companySymbol(company)}`}
+          note={`From the close before the Announcement window through its close. ${HEADLINES_NOTE}`}>
+          {headlineRows(detail.headlines)}
         </Section>
       ) : null}
     </>
