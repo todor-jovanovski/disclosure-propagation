@@ -32,8 +32,8 @@ from disprop.api.state import DeviceStore, HoldingsStore, LiveState
 from disprop.live.push import NOT_REGISTERED, Ticket
 from disprop.pipeline import Context, RunFailedError, Runner
 from disprop.raw import RawStore
+from disprop.registry import build_registry
 from disprop.sources import RATE_LIMITS, edgar
-from disprop.steps import build_registry
 from disprop.steps.live import eastern_today, live_days, open_days
 from disprop.tables import Tables
 
