@@ -313,6 +313,8 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   fiscal.ai publishes 1,500 to 4,500 articles a day (4,449 on 6 May, 1,549 on 12 August, 2,326 on 4 November and 1,598 on 16 December 2026), each tagged with exactly one symbol of any market and without its exchange (Samsung's 005930, HKFoods' HKFOODS), with a summary but no author or text, in batches at about :01 and :31 past the hour.
   A headline counts for a company only if its symbol was one of the company's tickers then and its headline or summary names the company, by a name, short form or first word, a space optional ("ExxonMobil") and a possessive read both ways ("Meta's", "McDonald's"); acronyms and tickers do not count, as they collide across markets (UCB is a US bank and a Belgian drug maker).
   In November 2026, 31,128 of 40,910 headlines carry a symbol some US company used, and 24,937 are attributed to 4,739 companies; most rejected ones are about another market's company of that symbol (Intesa Sanpaolo's ISP, Allianz's ALV, Siemens' SIE), and a few name the company otherwise ("Supermicro", "ADP"), a miss that costs a Context feed less than a wrong headline.
+  From 29 April to 21 December 2026 Alpaca holds 328,164 headlines (from 26,908 in December's first three weeks to 55,143 in May), of which 201,215 are attributed to 5,520 companies; Apple's fiscal fourth-quarter release of 2 November 2026 shows on its Event with "Apple Reports Record Fiscal Fourth-Quarter Results", published at 00:01 UTC after the close.
+  One month's fetch stalled for over an hour on requests the server held open and then dropped; the same month fetched again in eight minutes, 871 pages of 50, so a stalled month is simply fetched again.
 
 ## 4. Measuring the company network (RQ1)
 
@@ -738,6 +740,6 @@ Filled in during implementation.
 - Revenue growth for H1: 250,722 company-quarters of 9,278 companies, about two thirds of the Universe each quarter.
 - Product similarity at the end of 2022: 4,279 firms, threshold 0.187 against a SIC three-digit pair share of 4.6%, 422,564 peer pairs (median 61 peers a firm); 58.5% of peer pairs share a SIC code; 20.9% of named supplier and customer pairs are peers.
 - FinBERT on the development corpus: 789 Event disclosures, 94,925 sentences; net tone correlates 0.34 with the quarter's revenue growth.
-- Headlines (fiscal.ai, from 29 April 2026): November 2026 has 40,910, of which 24,937 are attributed to 4,739 companies.
+- Headlines (fiscal.ai, from 29 April 2026): 328,164 through 21 December 2026, 201,215 attributed to 5,520 companies (November: 40,910 and 24,937).
 - Own filed news: 5.5% of the Universe's company-sessions of 2017-2025 have the firm's own 8-K or 6-K reaching the market.
 - Surprise measures' XBRL history (a quarterly figure assumed for every release): year-ago quarter and six of eight changes for 72.5% of the Universe's 144,190 earnings 8-Ks of 2017-2025 from tagged quarters, 86.2% with derived fourth quarters and their own releases; the year-ago EPS known before a release agrees with the release's basis for 96.1% after split restatement (revenue 95.0%).
