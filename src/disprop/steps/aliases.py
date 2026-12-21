@@ -7,16 +7,17 @@ filed anything. All of a company's names are of one kind and a rename only adds 
 name, so what an earlier filing saw stays the same; whether a name was still the company's at a
 moment is read from its end. Short forms ("Micron" for Micron Technology) share their name's dates,
 and acronyms ("AMD") and first words ("Delta" for Delta Air Lines, "Ford" for Ford Motor) hold
-only while the company is listed, from its first ticker sighting. First words are an operating
-company's, since a fund family's dozens of listed funds ("BlackRock MuniYield Fund") would crowd
-the candidates for its manager, and they serve entity resolution alone: the passage filter would
-take every "General" and "United" for a company, and Masking decides a first word by the text it
-masks. Subsidiaries are known from the first annual
-report listing them, until a later report of the same parent with a subsidiary list omits them.
-Tickers are known from their first sighting and end at the first observation that lacks them (the
-listings step), when the end became known, rather than at their last sighting; one that SEC's
-current company data still lists stays valid, so the Source's ticker is masked in filings accepted
-after the latest snapshot too. A company is listed until its last ticker ends.
+only while the company is listed, from its first ticker sighting. Only a company with an industry
+code gets first words, which leaves out funds, to which SEC gives none, since a fund family's
+dozens of listed funds ("BlackRock MuniYield Fund") would crowd the candidates for its manager.
+First words serve entity resolution alone: the passage filter would take every "General" and
+"United" for a company, and Masking decides a first word by the text it masks. Subsidiaries are
+known from the first annual report listing them, until a later report of the same parent with a
+subsidiary list omits them. Tickers are known from their first sighting and end at the first
+observation that lacks them (the listings step), when the end became known, rather than at their
+last sighting; one that SEC's current company data still lists stays valid, so the Source's ticker
+is masked in filings accepted after the latest snapshot too. A company is listed until its last
+ticker ends.
 """
 
 from collections.abc import Mapping, Sequence
@@ -133,7 +134,7 @@ def name_aliases(
                         for acronym in acronyms(name)
                     )
                     word = first_word(key)
-                    if word is not None and company["entity_type"] == "operating":
+                    if word is not None and company["sic"] is not None:
                         variants.append((word, "first_word", listed_from, listed_to, listed_known))
             rows.extend(
                 {
