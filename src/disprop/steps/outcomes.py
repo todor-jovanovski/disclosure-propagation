@@ -8,10 +8,11 @@ import polars as pl
 
 from disprop import checks
 from disprop.outcomes import OUTCOMES_SCHEMA, outcomes
-from disprop.pairs import PAIRS_SCHEMA, confirmed_delistings, event_pairs
+from disprop.pairs import NEWS_FORMS, PAIRS_SCHEMA, confirmed_delistings, event_pairs
 from disprop.pipeline import Context, Step
 from disprop.preregistration import require_frozen
 from disprop.steps.abnormal import benchmark_inputs
+from disprop.steps.events import reacting_sessions
 from disprop.steps.network import renewal_periods
 
 
@@ -36,13 +37,23 @@ def _event_pairs(context: Context, corpus: str) -> pl.DataFrame:
     universe = tables.read(
         "universe", columns=("session", "cik", "in_universe", "sic", "market_cap", "close")
     )
+    filings = tables.read("filings", columns=("cik", "form", "accepted_at"))
+    sessions = tables.read("sessions", columns=("session", "close_at"))
+    headlines = (
+        tables.read("company_headlines", columns=("cik", "created_at"))
+        if tables.partitions("company_headlines")
+        else pl.DataFrame(schema={"cik": pl.Int64(), "created_at": pl.Datetime("us", "UTC")})
+    )
     return event_pairs(
         tables.read("events", [corpus]),
         periods,
-        confirmed_delistings(tables.read("filings", columns=("cik", "form", "accepted_at"))),
+        confirmed_delistings(filings),
         evidence,
         universe,
         _every_event(context, corpus),
+        reacting_sessions(filings.filter(pl.col("form").is_in(NEWS_FORMS)), sessions),
+        headlines,
+        sessions,
     )
 
 
@@ -75,6 +86,8 @@ EVENT_PAIRS = Step(
         "filings",
         "universe",
         "event_filings",
+        "sessions",
+        "company_headlines",
     ),
     checks=(
         checks.schema(PAIRS_SCHEMA),

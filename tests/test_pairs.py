@@ -150,6 +150,29 @@ def test_control_firms_are_the_nearest_unlinked_industry_peers_without_events_of
     )
     every_event = pl.DataFrame({"cik": [1, 13], "day0": [DAY0, DAY0], "window_end": [DAY0, DAY0]})
 
+    sessions = pl.DataFrame(
+        {
+            "session": [previous, DAY0],
+            "close_at": [
+                datetime(2022, 5, 3, 20, tzinfo=UTC),
+                datetime(2022, 5, 4, 20, tzinfo=UTC),
+            ],
+        }
+    )
+    # The Customer files an 8-K the market first reacts to on Day 0; a headline names the Supplier
+    # that morning, and the headlines began long before.
+    filed = pl.DataFrame({"cik": [2, 11], "reacting": [DAY0, previous]})
+    headlines = pl.DataFrame(
+        {
+            "cik": [99, 3, 10],
+            "created_at": [
+                datetime(2021, 1, 4, 14, tzinfo=UTC),
+                datetime(2022, 5, 4, 13, 31, tzinfo=UTC),
+                datetime(2022, 5, 3, 19, tzinfo=UTC),
+            ],
+        }
+    )
+
     pairs = event_pairs(
         events,
         PERIODS.filter(pl.col("link_id").is_in(["s12", "s31"])),
@@ -157,6 +180,9 @@ def test_control_firms_are_the_nearest_unlinked_industry_peers_without_events_of
         pl.DataFrame(schema=LINK_EVIDENCE_SCHEMA),
         universe,
         every_event,
+        filed,
+        headlines,
+        sessions,
     )
 
     controls = pairs.filter(pl.col("role") == "control", pl.col("matched_cik") == 2).sort("rank")
@@ -168,3 +194,23 @@ def test_control_firms_are_the_nearest_unlinked_industry_peers_without_events_of
     targets = pairs.filter(pl.col("role") != "control")
     assert sorted(targets.select("cik", "role").rows()) == [(2, "customer"), (3, "supplier")]
     assert not targets.get_column("own_event").any()
+    news = {(cik, role): (filing, headline) for cik, role, filing, headline in pairs.select(
+        "cik", "role", "own_filing", "own_headline"
+    ).rows()}  # fmt: skip
+    assert news[(2, "customer")] == (True, False)
+    assert news[(3, "supplier")] == (False, True)
+    # Control 10's headline came before the window, control 11's filing reached the session before.
+    assert news[(10, "control")] == (False, False) and news[(11, "control")] == (False, False)
+    # Before the headlines begin, whether a firm had one is unknown.
+    early = event_pairs(
+        events,
+        PERIODS.filter(pl.col("link_id").is_in(["s12", "s31"])),
+        confirmed_delistings(FILINGS),
+        pl.DataFrame(schema=LINK_EVIDENCE_SCHEMA),
+        universe,
+        every_event,
+        filed,
+        headlines.filter(pl.col("cik") == 3),
+        sessions,
+    )
+    assert early.get_column("own_headline").null_count() == early.height

@@ -104,6 +104,23 @@ def _session_on_or_after(
     return frame.sort(date_column).join_asof(lookup, on=date_column, strategy="forward")
 
 
+def reacting_sessions(frame: pl.DataFrame, sessions: pl.DataFrame) -> pl.DataFrame:
+    """Each row with `reacting`, the first session whose close comes after its `accepted_at`:
+    the first session that could react to it."""
+    closes = sessions.select("close_at", pl.col("session").alias("reacting"))
+    return (
+        frame.sort("accepted_at")
+        .join_asof(
+            closes,
+            left_on="accepted_at",
+            right_on="close_at",
+            strategy="forward",
+            allow_exact_matches=False,
+        )
+        .drop("close_at")
+    )
+
+
 def timed(frame: pl.DataFrame, sessions: pl.DataFrame) -> pl.DataFrame:
     """Add each disclosure's Event date, Filing lag, Day 0, its basis and its window's end.
 
@@ -119,15 +136,7 @@ def timed(frame: pl.DataFrame, sessions: pl.DataFrame) -> pl.DataFrame:
             "event_date"
         )
     )
-    # The first session whose close comes after acceptance is the first that could react.
-    reacting = sessions.select("close_at", pl.col("session").alias("window_end"))
-    dated = dated.sort("accepted_at").join_asof(
-        reacting,
-        left_on="accepted_at",
-        right_on="close_at",
-        strategy="forward",
-        allow_exact_matches=False,
-    )
+    dated = reacting_sessions(dated, sessions).rename({"reacting": "window_end"})
     dated = _session_on_or_after(dated, sessions, "event_date", "event")
     dated = _session_on_or_after(dated, sessions, "accepted_date", "accepted")
     lag = pl.col("accepted_ordinal") - pl.col("event_ordinal")
@@ -144,7 +153,6 @@ def timed(frame: pl.DataFrame, sessions: pl.DataFrame) -> pl.DataFrame:
         .alias("day0_basis"),
     ).drop(
         "accepted_date",
-        "close_at",
         "event_session",
         "event_ordinal",
         "accepted_session",

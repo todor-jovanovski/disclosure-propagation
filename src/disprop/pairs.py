@@ -15,6 +15,12 @@ three-digit industry on Day 0, unlinked to the Source, priced at $5 or more at t
 Day 0, without an Event of their own overlapping the Source's Announcement window, nearest in log
 market capitalization within 0.5. Five are ranked, so that the first three that also traded on
 Day 0, which only the outcomes may see, form the Control pairs. Nothing here reads a return.
+
+Every pair also says whether its firm had news of its own in the window, which one robustness run
+removes: an 8-K or 6-K of any item it filed that the market could first react to inside the
+window, and a headline about it published from the close before the window through the window's
+close, known only for windows that start once the headlines do (29 April 2026), since Alpaca's
+news has no earlier archive.
 """
 
 from datetime import timedelta
@@ -46,7 +52,12 @@ PAIRS_SCHEMA: dict[str, pl.DataType] = {
     "disclosed_by_source": pl.Boolean(),
     "disclosed_by_target": pl.Boolean(),
     "own_event": pl.Boolean(),
+    # News of its own in the window: a filing of any item, and a headline (null before they start).
+    "own_filing": pl.Boolean(),
+    "own_headline": pl.Boolean(),
 }
+# The forms of a firm's own filed news.
+NEWS_FORMS = ("8-K", "6-K")
 
 
 def confirmed_delistings(filings: pl.DataFrame) -> pl.DataFrame:
@@ -195,6 +206,44 @@ def own_events(pairs: pl.DataFrame, windows: pl.DataFrame, events: pl.DataFrame)
     return pl.Series("own_event", range(pairs.height)).is_in(overlapping.implode())
 
 
+def own_filings(pairs: pl.DataFrame, windows: pl.DataFrame, filed: pl.DataFrame) -> pl.Series:
+    """Whether each pair's firm filed news the market could first react to inside the Source's
+    Announcement window. `filed` holds each 8-K or 6-K's firm and first reacting session (`cik`,
+    `reacting`)."""
+    rows = pairs.select("event_id", "cik").with_row_index("_row").join(windows, on="event_id")
+    inside = (
+        rows.join(filed.select("cik", "reacting"), on="cik")
+        .filter(pl.col("reacting").is_between(pl.col("day0"), pl.col("window_end")))
+        .get_column("_row")
+        .unique()
+    )
+    return pl.Series("own_filing", range(pairs.height)).is_in(inside.implode())
+
+
+def own_headlines(pairs: pl.DataFrame, spans: pl.DataFrame, headlines: pl.DataFrame) -> pl.Series:
+    """Whether a headline about each pair's firm was published inside the window's span, null
+    where the span starts before the first headline. `spans` holds each Event's `after` (the
+    close before its window) and `through` (its window's close); `headlines` (`cik`,
+    `created_at`)."""
+    first = headlines.get_column("created_at").min()
+    rows = pairs.select("event_id", "cik").with_row_index("_row").join(spans, on="event_id")
+    inside = (
+        rows.join(headlines.select("cik", "created_at"), on="cik")
+        .filter(pl.col("created_at") > pl.col("after"), pl.col("created_at") <= pl.col("through"))
+        .get_column("_row")
+        .unique()
+    )
+    found = pairs.select(pl.int_range(pl.len()).alias("_row")).join(
+        rows.select("_row", "after"), on="_row", how="left"
+    )
+    return found.select(
+        pl.when(pl.lit(first).is_null() | (pl.col("after") < pl.lit(first)))
+        .then(None)
+        .otherwise(pl.col("_row").is_in(inside.implode()))
+        .alias("own_headline")
+    ).to_series()
+
+
 def control_candidates(
     linked: pl.DataFrame,
     eligible: pl.DataFrame,
@@ -261,12 +310,18 @@ def event_pairs(
     evidence: pl.DataFrame,
     universe: pl.DataFrame,
     every_event: pl.DataFrame,
+    filed: pl.DataFrame,
+    headlines: pl.DataFrame,
+    sessions: pl.DataFrame,
 ) -> pl.DataFrame:
     """Every Event's linked pairs and its control firms' candidates.
 
     `events` holds the Events (`event_id`, `cik`, `first_accepted_at`, `day0`, `window_end`);
     `universe` the company panel (`session`, `cik`, `in_universe`, `sic`, `market_cap`,
-    `close`); `every_event` every firm's Events (`cik`, `day0`, `window_end`).
+    `close`); `every_event` every firm's Events (`cik`, `day0`, `window_end`); `filed` every
+    firm's 8-Ks and 6-Ks with their first reacting session (`cik`, `reacting`); `headlines` the
+    headlines about each firm (`cik`, `created_at`); `sessions` the calendar (`session`,
+    `close_at`).
     """
     moments = events.select("event_id", "cik", pl.col("first_accepted_at").alias("moment"))
     windows = events.select("event_id", "day0", "window_end")
@@ -306,4 +361,21 @@ def event_pairs(
     rows = pl.concat(
         [targets, controls.with_columns(pl.lit(False).alias("own_event"))], how="diagonal_relaxed"
     )
+    rows = rows.with_columns(
+        own_filings(rows, windows, filed),
+        own_headlines(rows, window_spans(windows, sessions), headlines),
+    )
     return rows.select(PAIRS_SCHEMA.keys()).cast(pl.Schema(PAIRS_SCHEMA))
+
+
+def window_spans(windows: pl.DataFrame, sessions: pl.DataFrame) -> pl.DataFrame:
+    """Each Event's window as moments: from the close of the session before its Day 0 through
+    the close of its last session (`event_id`, `after`, `through`)."""
+    closes = sessions.sort("session").select(
+        "session", "close_at", pl.col("close_at").shift(1).alias("before")
+    )
+    return (
+        windows.join(closes.select(pl.col("session").alias("day0"), "before"), on="day0")
+        .join(closes.select(pl.col("session").alias("window_end"), "close_at"), on="window_end")
+        .select("event_id", pl.col("before").alias("after"), pl.col("close_at").alias("through"))
+    )
