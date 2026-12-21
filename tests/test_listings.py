@@ -145,6 +145,33 @@ def test_listings_span_the_observations_of_each_common_equity_symbol() -> None:
         date(2018, 3, 1),
         "stale_ticker_file",
     )
+    # A symbol's end is seen at the first observation lacking it: FB's at the next cover page;
+    # GONE's only at the snapshot, since a stale capture of the ticker file shows no end.
+    assert listings["FB"]["ended_at"] == datetime(2023, 1, 30, tzinfo=UTC)
+    assert listings["GONE"]["ended_at"] == snapshot
+    assert listings["META"]["ended_at"] is None
+
+
+def test_a_symbol_ends_at_the_first_maintained_capture_after_its_last_sighting() -> None:
+    def capture(day: datetime, ticker: str) -> dict:
+        return {"captured_at": day, "cik": 7, "ticker": ticker, "title": "Widget Inc"}
+
+    archived = pl.DataFrame(
+        [
+            capture(datetime(2021, 5, 2, tzinfo=UTC), "WID"),
+            capture(datetime(2021, 6, 3, tzinfo=UTC), "WDGT"),
+        ],
+        schema=ARCHIVED_TICKERS_SCHEMA,
+    )
+    companies = pl.DataFrame(schema=COMPANIES_SCHEMA)
+    snapshot = datetime(2026, 12, 5, tzinfo=UTC)
+    no_pairs = pl.DataFrame(schema={"cik": pl.Int64, "other": pl.Int64})
+    cover_pages = pl.DataFrame(schema=COVER_PAGES_SCHEMA)
+
+    built = build_listings(cover_pages, archived, companies, snapshot, no_pairs)
+
+    ends = dict(built.select("symbol", "ended_at").iter_rows())
+    assert ends == {"WID": datetime(2021, 6, 3, tzinfo=UTC), "WDGT": snapshot}
 
 
 def test_a_co_registrant_does_not_list_what_the_ticker_file_gives_another() -> None:

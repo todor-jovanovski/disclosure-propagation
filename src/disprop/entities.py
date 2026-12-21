@@ -5,7 +5,8 @@ dropped, and legal forms ("Inc.", "Co., Ltd.", "S.A.") and SEC's state markers (
 from the end, so "Taiwan Semiconductor Manufacturing Company Limited" and SEC's "TAIWAN
 SEMICONDUCTOR MANUFACTURING CO LTD" are one name. An alias is a dated name of a company: its SEC
 names with their Valid times, current and given up, the subsidiaries its annual reports list, known
-from each report's acceptance, its tickers, and the acronym of a name of several words.
+from each report's acceptance, its tickers, and the acronym and first word of a name of several
+words.
 """
 
 import re
@@ -98,6 +99,19 @@ def short_form(key: str) -> str:
     while len(words) > 1 and words[-1] in SHORT_FORM_DROPS:
         words.pop()
     return " ".join(words)
+
+
+def first_word(key: str) -> str | None:
+    """The first word of a normalized name of several words, under which filings often name the
+    company alone ("Delta" for Delta Air Lines), unless it is short, a number, a connector, or
+    already the name's short form."""
+    words = key.split()
+    if len(words) < 2:
+        return None
+    word = words[0]
+    if len(word) < 3 or word.isdigit() or word in _CONNECTORS or word == short_form(key):
+        return None
+    return word
 
 
 def name_keys(name: str, *, with_acronyms: bool) -> set[str]:
@@ -197,8 +211,9 @@ class Resolver:
     """Date-valid candidates for a counterparty name: exact, alias and fuzzy matches (spec 5.4).
 
     Only aliases known by the moment of the disclosure are candidates. A company's own names match
-    exactly while they are its name, and other aliases (short names, acronyms, subsidiaries,
-    tickers) and past names match as aliases; fuzzy matches compare character trigrams.
+    exactly while they are its name, and other aliases (short names, acronyms, first words,
+    subsidiaries, tickers) and past names match as aliases; fuzzy matches compare character
+    trigrams.
     """
 
     def __init__(self, aliases: Iterable[Alias]) -> None:

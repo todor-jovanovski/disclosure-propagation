@@ -6,11 +6,17 @@ never before the company's first filing, so a company is no candidate for filing
 filed anything. All of a company's names are of one kind and a rename only adds an end and the next
 name, so what an earlier filing saw stays the same; whether a name was still the company's at a
 moment is read from its end. Short forms ("Micron" for Micron Technology) share their name's dates,
-and acronyms ("AMD") hold only while the company is listed, from its first ticker sighting.
-Subsidiaries are known from the first annual report listing them, until a later report of the same
-parent with a subsidiary list omits them. Tickers are known from their first sighting, and one that
-SEC's current company data still lists stays valid, so the Source's ticker is masked in filings
-accepted after the latest snapshot too.
+and acronyms ("AMD") and first words ("Delta" for Delta Air Lines, "Ford" for Ford Motor) hold
+only while the company is listed, from its first ticker sighting. First words are an operating
+company's, since a fund family's dozens of listed funds ("BlackRock MuniYield Fund") would crowd
+the candidates for its manager, and they serve entity resolution alone: the passage filter would
+take every "General" and "United" for a company, and Masking decides a first word by the text it
+masks. Subsidiaries are known from the first annual
+report listing them, until a later report of the same parent with a subsidiary list omits them.
+Tickers are known from their first sighting and end at the first observation that lacks them (the
+listings step), when the end became known, rather than at their last sighting; one that SEC's
+current company data still lists stays valid, so the Source's ticker is masked in filings accepted
+after the latest snapshot too. A company is listed until its last ticker ends.
 """
 
 from collections.abc import Mapping, Sequence
@@ -20,7 +26,7 @@ from typing import Any
 import polars as pl
 
 from disprop import checks
-from disprop.entities import acronyms, normalize_name, short_form
+from disprop.entities import acronyms, first_word, normalize_name, short_form
 from disprop.pipeline import Context, Step
 from disprop.tables import Rows
 
@@ -29,7 +35,7 @@ ALIASES_SCHEMA: dict[str, pl.DataType] = {
     "name": pl.String(),
     "key": pl.String(),
     # "name" (one of the company's own names, current or given up), "short_name", "acronym",
-    # "subsidiary" or "ticker".
+    # "first_word", "subsidiary" or "ticker".
     "kind": pl.String(),
     "valid_from": pl.Datetime("us", "UTC"),
     "valid_to": pl.Datetime("us", "UTC"),
@@ -76,12 +82,13 @@ def own_names(company: Mapping[str, Any]) -> list[tuple[str, date | None, date |
 
 
 def listing_spans(listings: pl.DataFrame) -> dict[int, tuple[datetime, datetime | None]]:
-    """Each company's listing: from its first ticker sighting to its last, open while SEC has it."""
+    """Each company's listing: from its first ticker sighting until its last ticker ends, open
+    while SEC has one."""
     spans = listings.group_by("cik").agg(
         pl.col("first_seen").min().alias("start"),
         pl.when(pl.col("from_current").any())
         .then(None)
-        .otherwise(pl.col("last_seen").max())
+        .otherwise(pl.col("ended_at").max())
         .alias("end"),
     )
     return {cik: (start, end) for cik, start, end in spans.iter_rows()}
@@ -120,16 +127,14 @@ def name_aliases(
                 listed_from = _latest(start, span[0])
                 listed_to = _earliest(end, span[1])
                 if listed_from is None or listed_to is None or listed_from < listed_to:
+                    listed_known = _latest(known, span[0])
                     variants.extend(
-                        (
-                            acronym.lower(),
-                            "acronym",
-                            listed_from,
-                            listed_to,
-                            _latest(known, span[0]),
-                        )
+                        (acronym.lower(), "acronym", listed_from, listed_to, listed_known)
                         for acronym in acronyms(name)
                     )
+                    word = first_word(key)
+                    if word is not None and company["entity_type"] == "operating":
+                        variants.append((word, "first_word", listed_from, listed_to, listed_known))
             rows.extend(
                 {
                     "cik": company["cik"],
@@ -188,7 +193,7 @@ def ticker_aliases(listings: pl.DataFrame) -> pl.DataFrame:
         pl.col("symbol").str.to_lowercase().alias("key"),
         pl.lit("ticker").alias("kind"),
         pl.col("first_seen").alias("valid_from"),
-        pl.when(pl.col("from_current")).then(None).otherwise(pl.col("last_seen")).alias("valid_to"),
+        pl.col("ended_at").alias("valid_to"),
         pl.col("first_seen").alias("known_at"),
     )
 
@@ -212,7 +217,7 @@ def _aliases(context: Context, _: str) -> pl.DataFrame:
 
 ALIASES = Step(
     name="aliases",
-    version="3",
+    version="4",
     compute=_aliases,
     partitions=lambda _: ["all"],
     inputs=("companies", "listings", "annual_report_subsidiaries"),

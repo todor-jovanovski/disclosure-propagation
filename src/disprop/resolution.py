@@ -36,9 +36,11 @@ candidates: companies registered with the SEC whose names or aliases match the n
 described as of the filing. The filer may be shown as [Company] and its brands as [Brand 1] and \
 so on. Answer with the number of the candidate that the passages refer to, or null if none of \
 them is that organization.
-- A candidate is the organization if the name is its name, a former name, a short form or an \
-acronym of its name, its ticker, or a subsidiary or brand it owns; for a subsidiary that a \
-candidate's annual report lists, answer with that candidate.
+- A candidate is the organization if the name is its name, a former name, a short form, the \
+first word or an acronym of its name, its ticker, or a subsidiary or brand it owns; for a \
+subsidiary that a candidate's annual report lists, answer with that candidate. A first word \
+fits several companies ("Delta" begins Delta Air Lines and Delta Apparel), so let the passages \
+decide which, if any.
 - A similar spelling alone is not enough: "Delta Electronics" is not Delta Air Lines, and "Apple \
 Hospitality" is not Apple.
 - Judge from the passages: what the named organization does for or against the filer, its \
@@ -51,8 +53,8 @@ itself or to one of its units."""
 
 RESOLUTION_TASK = Task(
     name="entity_resolution",
-    # Version 1 spoke of annual reports only.
-    version="2",
+    # Version 1 spoke of annual reports only; version 2 had no first words.
+    version="3",
     system=SYSTEM,
     output=Resolution,
     max_tokens=MAX_OUTPUT_TOKENS,
@@ -64,6 +66,7 @@ _MATCHED = {
     "former_name": 'the name matches its former name "{alias}"',
     "short_name": 'the name is a short form of "{alias}"',
     "acronym": 'the name is an acronym of "{alias}"',
+    "first_word": 'the name is the first word of "{alias}"',
     "subsidiary": 'the name matches "{alias}", a subsidiary its annual report listed',
     "ticker": "the name is its ticker",
 }

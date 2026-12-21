@@ -14,33 +14,41 @@ from disprop.steps.aliases import (
 from disprop.tables import Tables
 
 
-def test_a_ticker_still_listed_stays_valid_and_a_gone_one_ends_at_its_last_sighting() -> None:
+def test_a_ticker_still_listed_stays_valid_and_a_gone_one_ends_when_its_end_is_seen() -> None:
     first, snapshot = datetime(2019, 1, 1, tzinfo=UTC), datetime(2026, 12, 5, tzinfo=UTC)
-    gone = datetime(2022, 6, 1, tzinfo=UTC)
+    switched, seen_gone = datetime(2022, 6, 1, tzinfo=UTC), datetime(2022, 7, 3, tzinfo=UTC)
     listings = pl.DataFrame(
         {
             "cik": [1, 1],
             "symbol": ["FB", "META"],
-            "first_seen": [first, gone],
-            "last_seen": [gone, snapshot],
+            "first_seen": [first, switched],
+            "last_seen": [switched, snapshot],
             "from_current": [False, True],
+            "ended_at": [seen_gone, None],
         }
     )
     aliases = {row["name"]: row for row in ticker_aliases(listings).iter_rows(named=True)}
-    assert aliases["FB"]["valid_to"] == gone
+    # Not at its last sighting, which nothing showed to be the last until a later observation.
+    assert aliases["FB"]["valid_to"] == seen_gone
     # Open-ended, so a filing accepted after the snapshot still masks and finds it.
     assert aliases["META"]["valid_to"] is None
-    assert aliases["META"]["known_at"] == gone
+    assert aliases["META"]["known_at"] == switched
 
 
 def utc(year: int, month: int = 1, day: int = 1) -> datetime:
     return datetime(year, month, day, tzinfo=UTC)
 
 
-def company(name: str, former: list[tuple[str, date, date]], first: date | None) -> dict[str, Any]:
+def company(
+    name: str,
+    former: list[tuple[str, date, date]],
+    first: date | None,
+    entity_type: str = "operating",
+) -> dict[str, Any]:
     return {
         "cik": 1,
         "name": name,
+        "entity_type": entity_type,
         "first_filed": first,
         "former_names": [
             {"name": former_name, "valid_from": start, "valid_to": end}
@@ -52,6 +60,7 @@ def company(name: str, former: list[tuple[str, date, date]], first: date | None)
 COMPANIES_SCHEMA = {
     "cik": pl.Int64(),
     "name": pl.String(),
+    "entity_type": pl.String(),
     "first_filed": pl.Date(),
     "former_names": pl.List(
         pl.Struct({"name": pl.String(), "valid_from": pl.Date(), "valid_to": pl.Date()})
@@ -99,17 +108,20 @@ def test_a_rename_leaves_what_earlier_filings_saw_unchanged(tmp_path: Path) -> N
     assert [row[2:4] for row in views[1][1]] == [
         ("alpha beta", "name"),
         ("ab", "acronym"),
+        ("alpha", "first_word"),
     ]
     later = tables.select("aliases", aliases_as_of(utc(2022))).select("key", "kind", "valid_to")
     assert later.rows() == [
         ("alpha beta", "name", utc(2021, 10, 27)),
         ("ab", "acronym", utc(2021, 10, 27)),
+        ("alpha", "first_word", utc(2021, 10, 27)),
         ("gamma delta", "name", None),
         ("gd", "acronym", None),
+        ("gamma", "first_word", None),
     ]
 
 
-def test_acronyms_hold_while_the_company_is_listed() -> None:
+def test_acronyms_and_first_words_hold_while_the_company_is_listed() -> None:
     spans = listing_spans(
         pl.DataFrame(
             {
@@ -117,13 +129,18 @@ def test_acronyms_hold_while_the_company_is_listed() -> None:
                 "first_seen": [utc(2016), utc(2018), utc(2019)],
                 "last_seen": [utc(2017), utc(2020), utc(2026)],
                 "from_current": [False, False, True],
+                "ended_at": [utc(2017, 2), utc(2020, 7), None],
             }
         )
     )
-    assert spans == {1: (utc(2016), utc(2020)), 2: (utc(2019), None)}
+    # Listed until its last ticker's end was seen, not its last sighting.
+    assert spans == {1: (utc(2016), utc(2020, 7)), 2: (utc(2019), None)}
     gone = company("Advanced Widget Corp", [], date(2001, 3, 1))
-    rows = aliases([gone], spans).filter(pl.col("kind") == "acronym")
-    assert rows.select("key", "valid_from", "valid_to", "known_at").rows() == [
-        ("aw", utc(2016), utc(2020), utc(2016))
+    rows = aliases([gone], spans).filter(pl.col("kind").is_in(["acronym", "first_word"]))
+    assert rows.select("key", "kind", "valid_from", "valid_to", "known_at").rows() == [
+        ("aw", "acronym", utc(2016), utc(2020, 7), utc(2016)),
+        ("advanced", "first_word", utc(2016), utc(2020, 7), utc(2016)),
     ]
-    assert aliases([gone], {}).filter(pl.col("kind") == "acronym").is_empty()
+    assert aliases([gone], {}).filter(pl.col("kind") != "name").is_empty()
+    fund = company("Advanced Widget Income Fund", [], date(2001, 3, 1), "other")
+    assert aliases([fund], spans).filter(pl.col("kind") == "first_word").is_empty()
