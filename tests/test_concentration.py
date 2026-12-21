@@ -52,4 +52,9 @@ def test_customer_concentration_facts_come_from_the_notes_members() -> None:
 def test_quarters_give_way_to_months_for_the_latest_year() -> None:
     periods = notes_periods(date(2026, 12, 20))
     assert periods[0] == "2015q1" and "2025q3" in periods and "2025q4" not in periods
-    assert periods[-1] == "2026_11" and "2025_12" in periods and "2025_11" not in periods
+    # December 2025 is among the latest twelve months, so its quarter's months stay monthly.
+    assert periods[periods.index("2025q3") + 1 :][:3] == ["2025_10", "2025_11", "2025_12"]
+    assert periods[-1] == "2026_11" and len(periods) == 43 + 14
+    # Once December 2026 is published, the fourth quarter of 2025 is one archive.
+    later = notes_periods(date(2027, 1, 20))
+    assert "2025q4" in later and "2025_12" not in later and later[-1] == "2026_12"

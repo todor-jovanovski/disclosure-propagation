@@ -18,6 +18,7 @@ from disprop import checks
 from disprop.network import LINK_EVIDENCE_SCHEMA, LINKS_SCHEMA, link_evidence, validity_periods
 from disprop.pipeline import Context, Step
 from disprop.steps.coverage import delisted_companies
+from disprop.tables import Tables
 
 
 def _link_evidence(context: Context, _: str) -> pl.DataFrame:
@@ -39,6 +40,24 @@ def _links(context: Context, _: str) -> pl.DataFrame:
         context.tables.read("sic_history").select("cik", "known_at", "sic"),
     ).select("cik", pl.col("notice").alias("ended_at"))
     return validity_periods(context.tables.read("link_evidence"), reports, ends)
+
+
+def renewal_periods(tables: Tables) -> tuple[pl.DataFrame, pl.DataFrame] | None:
+    """The Link evidence and the Links' periods from renewals alone, or None before any report
+    was read for Links: a delisting ends a Link at a moment only once a deregistration confirmed
+    it by then, which the pairs built on them check (`disprop.pairs`)."""
+    read = set(tables.partitions("resolved_link_records"))
+    if not read or not tables.partitions("link_evidence"):
+        return None
+    evidence = tables.read("link_evidence")
+    reports = (
+        tables.read("annual_reports")
+        .filter(pl.col("accession").is_in(sorted(read)))
+        .select("cik", "accepted_at")
+        .unique()
+    )
+    no_ends = pl.DataFrame(schema={"cik": pl.Int64(), "ended_at": LINKS_SCHEMA["valid_to"]})
+    return evidence, validity_periods(evidence, reports, no_ends)
 
 
 def links_known_at(

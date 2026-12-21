@@ -412,6 +412,10 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   Of the 58,332 distinct names in the selected passages of the development and gold corpora, 882 gain candidates, and 517 of them (4,243 mentions) had no exact or alias candidate before: Merck (Merck & Co.), Toyota, Ionis, Ocwen, Entropic, TriQuint, SVB and Coinbase among them.
   Some first words offer only the wrong member of a family, "Tencent" Tencent Music Entertainment and "Patagonia" Patagonia Gold, which the model must reject; in 2022 "Delta" gets Delta Air Lines and Delta Apparel besides two unrelated short forms, where before it got only those two.
   Whether first words raise resolution accuracy is measured on the Gold set.
+- 2026-12-21: H1's code is written before the freeze: `revenue_growth` gives every company's year-over-year log revenue growth per calendar quarter from XBRL, read as the surprise measures read a history (the concept over the twelve quarters through the quarter, fourth quarters derived from the year less nine months), `h1_pairs` the quarterly Supply links open at each quarter's end as known then with five ranked Control pairs each, and `h1_panel`, which joins the two, refuses to run before the tag.
+  On the store: 250,722 company-quarters of 9,278 companies (87% from tagged quarters, 13% derived fourth quarters), about two thirds of the Universe's companies in every quarter (65.4% in the first quarter of 2016, 66.1% in 2022, 62.3% in 2026), since foreign private issuers tag only their years and banks rarely tag revenue.
+  Checked against the companies' releases: Apple's fiscal quarter to 24 September 2022 (derived) is $90.146 billion against $83.360 billion a year earlier, and NVIDIA's quarters, which end late in January, April, July and October, fall in the calendar quarters they end in, as $7.643 billion for the one to 30 January 2022.
+  Growth has long tails (1st and 99th percentiles -2.47 and +3.04, from milestone payments and first product sales), so the pre-registered regression winsorizes both growth variables at their 1st and 99th percentiles.
 
 ## 5. Typing disclosure content (RQ2)
 
@@ -564,6 +568,8 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
 
 ## 9. The system
 
+- 2026-12-21: Fixed: a library module that imports a step module, as `disprop.outcomes` imports the abnormal-returns step, could not be imported first, because the steps package built the registry on import and so imported every step module, among them the one importing `disprop.outcomes` back; the registry now lives in `disprop.registry`, and every module imports on its own.
+  The surprise measures' quarterly history indexes each concept's latest fact by quarter, year and nine months once, instead of scanning every fact per lookup: it gives the same values and concepts on 5,694 histories of 250 companies, 20 times faster, which lets H1 read every company's history (250,722 quarters in 45 seconds).
 - 2026-12-20: The statistics run on SciPy, statsmodels (quantile regression and covariance estimators), LightGBM (the main model, through its native interface, so scikit-learn is not needed) and arch (the Model Confidence Set); the two-way clustered regressions are implemented in a hundred lines and checked against statsmodels rather than taken from pyfixest, whose dependencies (seaborn, numba-based within-transformations, table makers) would outweigh one estimator.
 
 - 2026-12-05: Course components: the mobile app is the Smart Mobile Applications project, context-aware delivery the Ambient Intelligence project, and the Predictive track with calibration the Applied Machine Learning project (spec 1.3).

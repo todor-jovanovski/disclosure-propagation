@@ -12,8 +12,8 @@ from disprop.live.cli import app as live_app
 from disprop.model_cli import app as model_app
 from disprop.pipeline import Context, Runner
 from disprop.raw import RawStore
+from disprop.registry import build_registry
 from disprop.sources import RATE_LIMITS
-from disprop.steps import build_registry
 from disprop.tables import Tables
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
