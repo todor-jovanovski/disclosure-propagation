@@ -405,6 +405,13 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   Delisting ends are not: the end falls on the delisting notice (Form 25), which counts only once a deregistration (Form 15) follows within 120 days, and the table takes each firm's latest notice, which replaces an earlier one.
   Checked on the dry store's stand-in Links (2,951 periods of the sample's 190 reports) at 168 moments from 2019 to 2025: of 108,554 Link-moments open in the table, the table and a recomputation from the evidence, reports, delisting filings and industry codes known at the moment disagree on 909 (814 open only in the table, 95 only in the recomputation), every one at a firm with a delisting notice, and none from renewals.
   The app recomputes them (`links_known_at`), and the research use of Links at an Event should too, or carry when each end became known.
+- 2026-12-21: Decision: the Resolver also matches the first word of a listed operating company's name ("Delta" for Delta Air Lines, "Ford" for Ford Motor, whose normalized names keep "Air Lines" and "Motor", which short forms never drop), because filings name counterparties that way ("our largest customers are Delta and United").
+  A first word fits several companies, so all of them are offered, listed and larger first, and the Research model chooses from the passages; the prompt (version 3) says so.
+  Only operating companies by SEC's entity type get first words, since a fund family's listed funds would crowd out its manager (73 funds begin with "BlackRock"), and first words stay out of the passage filter, which would read every "General", "United" and "First" as a company, and out of Masking, which judges a first word by the text it masks.
+  9,517 first words of 7,844 operating companies (5,595 distinct words; "first" and "american" begin 83 companies each).
+  Of the 58,332 distinct names in the selected passages of the development and gold corpora, 882 gain candidates, and 517 of them (4,243 mentions) had no exact or alias candidate before: Merck (Merck & Co.), Toyota, Ionis, Ocwen, Entropic, TriQuint, SVB and Coinbase among them.
+  Some first words offer only the wrong member of a family, "Tencent" Tencent Music Entertainment and "Patagonia" Patagonia Gold, which the model must reject; in 2022 "Delta" gets Delta Air Lines and Delta Apparel besides two unrelated short forms, where before it got only those two.
+  Whether first words raise resolution accuracy is measured on the Gold set.
 
 ## 5. Typing disclosure content (RQ2)
 
@@ -549,6 +556,11 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   The passage filter selects 21,597 passages instead of 21,649, 2 newly and 54 no longer.
   Dropped are names known only later: "CGS" and "SAG" in Goodyear's 2020-2023 reports (CGS International took that name in June 2021, and SAG Holdings first filed in June 2022), "RTX", "Strategy" (MicroStrategy's name from 2025) and "Pivotal" in Ford's 2020 and 2021 reports (the short form of a 2021 SPAC).
   Arconic's February 2020 report newly selects two passages naming "Howmet Aerospace Inc", its own name from April 2020, which the old filter excluded as the filer's name only because SEC's current data already had it.
+- 2026-12-21: Fixed, a lookahead in alias ends: a ticker ended at its last sighting, which nothing marks as the last until a later observation lacks it, so between the two an as-of view treated it as gone already, as it would have Federated's FII from its last capture in October 2020 had SEC's current list dropped it.
+  A ticker now ends at the first observation that lacks it, which is when its end became known: the next capture of SEC's ticker file once SEC maintained it (July 2020), the company's next cover page, or the snapshot; a company's acronyms and first words hold until its last ticker ends.
+  22,539 ticker ends moved later (median 38 days; at most 5.5 years for symbols last seen before July 2020, which no capture of the stale file can show gone) and 5,548 acronym ends (median 35 days); the passage filter, which reads acronyms of firms listed then, selects exactly the same 73,120 of the two corpora's 387,516 passages.
+  Masking now masks every name, short form, acronym and ticker of the Source known at the disclosure, current or given up, so that no end learnt later can unmask one, and a former name is masked too: "Cencora, Inc. (formerly AmerisourceBergen Corporation; NYSE: COR, previously ABC)" reads "[Company] (formerly [Company]; NYSE: [Ticker], previously [Ticker])", where before the former name and ticker stayed visible.
+  Subsidiaries are masked only while the Source's reports list them, since a unit it sold can be a counterparty.
 
 ## 9. The system
 

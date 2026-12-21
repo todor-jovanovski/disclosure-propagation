@@ -235,8 +235,10 @@ These rules seed the annotation guide.
 
 ### 5.4 Entity resolution
 
-- Aliases come from SEC company names with dated former names, their short forms ("Micron" for Micron Technology) and acronyms, each annual report's subsidiary list, and tickers.
-- A company's first name is known from its first EDGAR filing and each later one from the rename into it, so a company is no candidate for filings made before it filed anything; an acronym names a company only while it is listed, from its first ticker sighting.
+- Aliases come from SEC company names with dated former names, their short forms ("Micron" for Micron Technology), acronyms and first words ("Delta" for Delta Air Lines), each annual report's subsidiary list, and tickers.
+- A company's first name is known from its first EDGAR filing and each later one from the rename into it, so a company is no candidate for filings made before it filed anything; an acronym, and an operating company's first word, names it only while it is listed, from its first ticker sighting.
+- A ticker ends at the first observation that lacks it (a capture of SEC's maintained ticker file, a later cover page or the snapshot), when its end became known, rather than at its last sighting, and a company is listed until its last ticker ends.
+- First words serve the Resolver alone, never the passage filter, which would take every "General" for a company; a first word fits several companies, so the Research model chooses among them from the passages.
 - A subsidiary is an alias from the first report that lists it until a later report of the same parent omits it, and the filer's own name as of each filing comes from the filing's EDGAR index page.
 - Matching normalizes names, generates candidates known by the disclosure's Knowledge time by exact (a company's name valid then), alias and fuzzy (character trigram) lookup, and lets the Research model choose among the candidates or answer "none".
 - Each distinct name in a filing is resolved once, from the passages that use it and each candidate's name, industry, listing and size as of the filing, ranked exact, alias and fuzzy, listed and larger first, of which the best 20 are offered.
@@ -273,7 +275,7 @@ These rules seed the annotation guide.
 - For Novelty, the Source's earlier Shock statements, from its Events since and including its previous scheduled release, of disclosures accepted before the Event.
 - For the guidance change, the Source's latest earlier guidance for each item and horizon, from its earlier Reported figures.
 - The Source's name, ticker and brand names are masked in all inputs, and counterparty names stay visible.
-- Names and tickers come from the dated aliases (5.4); brand and product-line names come from a Research model task that lists them from the opening of the business description of each of the Source's annual reports, each name quoted and verified, and used from that report's Knowledge time.
+- Names and tickers come from the dated aliases (5.4): every name, short form, acronym and ticker of the Source known at the disclosure, current or given up, since a former name ("formerly AmerisourceBergen") names it as surely, and its subsidiaries listed then; brand and product-line names come from a Research model task that lists them from the opening of the business description of each of the Source's annual reports, each name quoted and verified, and used from that report's Knowledge time.
 - They become the placeholders [Company], [Ticker] and [Brand n], numbered per Source in order of first listing; a name counts only where it is capitalized, web and e-mail addresses and every symbol after an exchange's name are masked too, and so is the first word of a multi-word name unless the text also uses it as an ordinary lower-case word ("Ford" for Ford Motor, not "General" for General Motors).
 
 ### 6.2 Pipeline
