@@ -8,7 +8,7 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "generate": "uv run --project ../.. disprop api schema -o openapi.json && openapi-typescript openapi.json -o src/schema.ts",
+    "generate": "uv run --project ../.. disprop api schema -o openapi.json && openapi-typescript openapi.json -o src/schema.ts && node scripts/schema-hash.ts",
     "check:generated": "node scripts/check-generated.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
