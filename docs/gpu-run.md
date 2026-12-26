@@ -137,7 +137,7 @@ They need, in this order:
 1. The full corpus's steps above, `event_pairs`, `event_content` and `pair_features` among them.
 2. The labels, and with them the choice of the Research model.
 3. The items under "To settle before the freeze" in [preregistration.md](preregistration.md), then the author's tag on its commit: `git tag preregistration`.
-   Every step below refuses to run without it.
+   Every step below refuses to run without it in the checkout it runs from, so a machine other than the author's fetches it first (`git fetch --tags`).
 4. PyTorch, for the autoencoder: `uv sync --extra autoencoder`.
 
 Then:
@@ -153,6 +153,6 @@ uv run disprop forecast report > comparison.md            # the report again, at
 It skips whatever is current, so a run stopped at any point goes on where it was.
 It keeps the forecasts' rows as it first built them, since the live system changes the store every night and the evaluation would otherwise start over; `--rebuild` brings them up to date, and with them every forecast.
 Measured on the author's MacBook (M3, 16 GB) with 1.1 million stand-in rows of 493 columns, the last test year takes 12 minutes to tune on the features, 11 with the autoencoder and 4 with principal components, and the first 1, 8 and 1; from these the primary comparison takes about two and a half hours and all six outcomes about ten, the autoencoder's training half of it.
-A partition needs about 6 GB of memory and the Event pairs before them 9 GB, and twice the linked pairs would need twice that.
+A partition needs about 6 GB of memory and the Event pairs before them 9 GB, and twice the linked pairs would need twice that; the forecasts take some 3 GB of disk.
 It uses every core; on a machine shared with others, `OMP_NUM_THREADS=8` before the command leaves the rest free.
 The Final holdout stays out of all of it until the author opens it, once, with `git tag final-holdout` on the commit whose models are final; `uv run disprop forecast compare --holdout` then forecasts and compares it the same way.
