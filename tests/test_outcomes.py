@@ -115,6 +115,46 @@ def test_outcomes_keep_day0_estimates_and_measure_drift_after_the_window() -> No
     assert acquired["drift_20"] < -0.4
 
 
+def test_a_target_in_two_roles_moved_once() -> None:
+    data = store(np.random.default_rng(8))
+    days = data["sessions"].get_column("session").to_list()
+    measured = pl.DataFrame(
+        {
+            "event_id": ["e1", "e1", "e2"],
+            "cik": [1, 1, 1],
+            "role": ["supplier", "competitor", "supplier"],
+            "day0": [days[DAY0]] * 3,
+            # The second Event's window runs a session longer from the same Day 0.
+            "window_end": [days[DAY0], days[DAY0], days[DAY0 + 1]],
+        }
+    )
+
+    def measure(rows: pl.DataFrame) -> pl.DataFrame:
+        return outcomes(
+            rows,
+            data["panel"],
+            data["returns"],
+            data["market"],
+            data["factors"],
+            data["sessions"],
+        ).sort("event_id", "role")
+
+    both = measure(measured)
+    alone = measure(measured.filter(pl.col("role") == "supplier"))
+
+    assert both.select("event_id", "role").rows() == [
+        ("e1", "competitor"),
+        ("e1", "supplier"),
+        ("e2", "supplier"),
+    ]
+    assert both.filter(pl.col("role") == "supplier").equals(alone)
+    values = both.filter(pl.col("event_id") == "e1").drop("role")
+    assert values.row(0) == values.row(1)
+    longer = both.row(2, named=True)
+    assert longer["window_sessions"] == longer["announcement_days"] == 2
+    assert longer["announcement_car"] == pytest.approx(longer["day01_car"])
+
+
 def test_outcomes_wait_for_the_preregistration_tag(tmp_path: Path) -> None:
     def git(*args: str) -> None:
         subprocess.run(["git", "-C", str(tmp_path), *args], check=True, capture_output=True)

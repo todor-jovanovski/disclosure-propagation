@@ -193,6 +193,31 @@ def test_control_firms_are_the_nearest_unlinked_industry_peers_without_events_of
     ]
     targets = pairs.filter(pl.col("role") != "control")
     assert sorted(targets.select("cik", "role").rows()) == [(2, "customer"), (3, "supplier")]
+    # Linked in a second role, the Target keeps the same candidates, each once.
+    twice = event_pairs(
+        events,
+        pl.concat(
+            [
+                PERIODS.filter(pl.col("link_id") == "s12"),
+                pl.DataFrame(
+                    [period("c12", "competition", 1, 2, at(2021), at(2023))], schema=LINKS_SCHEMA
+                ),
+            ]
+        ),
+        confirmed_delistings(FILINGS),
+        pl.DataFrame(schema=LINK_EVIDENCE_SCHEMA),
+        universe,
+        every_event,
+        filed,
+        headlines,
+        sessions,
+    )
+    ranked = twice.filter(pl.col("role") == "control").sort("rank")
+    assert ranked.select("cik", "rank").rows() == [(3, 1), (10, 2), (11, 3)]
+    assert sorted(twice.filter(pl.col("role") != "control").get_column("role")) == [
+        "competitor",
+        "customer",
+    ]
     assert not targets.get_column("own_event").any()
     news = {(cik, role): (filing, headline) for cik, role, filing, headline in pairs.select(
         "cik", "role", "own_filing", "own_headline"

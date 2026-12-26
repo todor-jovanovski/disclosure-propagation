@@ -5,8 +5,8 @@ return its own input with the least squared error (Hinton and Salakhutdinov 2006
 the training were fixed on feature rows alone (docs/thesis/notes.md, chapter 7).
 
 Training runs in a process of its own: PyTorch and LightGBM each bring an OpenMP runtime, and
-macOS ends a process that loads both. It runs on the CPU, where the same rows and seed give the
-same network whatever the number of threads, and needs the `autoencoder` extra
+macOS ends a process that loads both. It runs on the CPU, where the same rows and seed gave the
+same network to the bit with one, four or eight threads, and needs the `autoencoder` extra
 (`uv sync --extra autoencoder`). The trained layers are arrays, so using them needs neither.
 """
 

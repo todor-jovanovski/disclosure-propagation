@@ -264,6 +264,8 @@ def control_candidates(
         linked.select(
             "event_id", "source_cik", pl.col("cik").alias("matched_cik"), "day0", "sic3", "log_cap"
         )
+        # A Target linked in two roles gets one set of candidates.
+        .unique()
         .with_columns(pl.concat_list(bin_of - 1, bin_of, bin_of + 1).alias("bin"))
         .explode("bin")
     )

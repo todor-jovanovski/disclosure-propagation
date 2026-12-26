@@ -206,8 +206,11 @@ def test_the_pair_features_step_describes_every_linked_pair(forecast_runner: Run
     ).row(0, named=True)
     assert customer["cik"] == 6 and customer["supplier_dependency"] == "largest_customer"
     assert customer["revenue_share"] == 15.0 and customer["link_reports"] == 3
-    # Company 6 has a Supplier, a Customer and two Competitors, and names no large customer.
-    assert customer["target_links"] == 4 and customer["target_unnamed_share"] == 21.0
+    # Company 6 has a Supplier, a Customer who also competes, and two other Competitors, and
+    # reports two large customers without their names.
+    assert customer["target_links"] == 5 and customer["target_unnamed_share"] == 21.0
+    both = features.filter(pl.col("source_cik") == 6, pl.col("cik") == 7)
+    assert set(both.get_column("role")) == {"customer", "competitor"}
     assert customer["same_sic3"] is False and customer["product_peer"] is False
     assert customer["link_age_days"] > 365 * 2.9
 

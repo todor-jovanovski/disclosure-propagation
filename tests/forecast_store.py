@@ -1,9 +1,10 @@
 """A small pipeline store for the Predictive track's tests: 24 companies over 2016-2021.
 
 Company i supplies company i + 1, as its own annual report says each February, and competes with
-company i + 2, as both say. Each company releases its results four times a year after the close and
-files one Material Event a year two sessions after the fact. A release's Shock card says how demand
-moved; the made-up outcomes follow it, with the same sign for a Supplier or Customer and the
+company i + 2, as both say; every sixth company also competes with the one it supplies, which is
+then its Target in two roles. Each company releases its results four times a year after the close
+and files one Material Event a year two sessions after the fact. A release's Shock card says how
+demand moved; the made-up outcomes follow it, with the same sign for a Supplier or Customer and the
 opposite one for a Competitor, under noise as wide as the firm's own volatility. No outcome here
 comes from a price.
 """
@@ -174,6 +175,8 @@ def _link_records(reports: pl.DataFrame) -> pl.DataFrame:
     for report in reports.iter_rows(named=True):
         cik, year = report["cik"], report["accepted_at"].year
         related = [("customer", cik + 1), ("competitor", cik + 2), ("competitor", cik - 2)]
+        if cik % 6 == 0:
+            related.append(("competitor", cik + 1))
         for role, other in related:
             if other not in COMPANIES:
                 continue
@@ -240,10 +243,14 @@ def _outcomes(events: pl.DataFrame, pairs: pl.DataFrame, rng: np.random.Generato
     measured = [(event_id, event["cik"], "source") for event_id, event in windows.items()]
     measured += pairs.select("event_id", "cik", "role").rows()
     rows = []
-    for event_id, cik, role in measured:
+    moves: dict[tuple[str, int], tuple[float, np.ndarray]] = {}
+    for event_id, cik, role in sorted(measured):
         volatility = _volatility(cik)
-        moved = sign[role] * demand(event_id) * 0.012
-        noise = rng.standard_t(5, 4) * volatility
+        # A company in two roles moves once.
+        moved, noise = moves.setdefault(
+            (event_id, cik),
+            (sign[role] * demand(event_id) * 0.012, rng.standard_t(5, 4) * volatility),
+        )
         rows.append(
             {"event_id": event_id, "cik": cik, "role": role, "security": f"s{cik}",
              "close_before": 40.0, "traded_day0": True, "qualified": cik != 13,
