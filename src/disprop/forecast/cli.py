@@ -11,6 +11,7 @@ from disprop.forecast.forecasters import forecasters_of
 from disprop.forecast.report import NothingComparedError, comparison_report
 from disprop.forecast.tasks import TASKS, task_named
 from disprop.forecast.walkforward import HOLDOUT
+from disprop.pipeline import Runner
 from disprop.preregistration import (
     HoldoutClosedError,
     NotFrozenError,
@@ -24,7 +25,7 @@ app = typer.Typer(
     help="The Predictive track: LightGBM with and without an autoencoder, compared.",
 )
 
-# The tables the forecasts read, in order; the first three hold no outcome.
+# The tables the forecasts' rows are built from, in order; the first three hold no outcome.
 ROW_STEPS = ("event_pairs", "event_content", "pair_features", "outcomes", "past_outcomes")
 COMPARISON_STEPS = ("forecast_scores", "forecast_tests", "coverage_tests")
 
@@ -46,11 +47,16 @@ def compare(
         list[str] | None,
         typer.Option(help="Only this outcome, as release-transfer; every one without it."),
     ] = None,
+    rebuild: Annotated[
+        bool, typer.Option(help="Bring the forecasts' rows up to date with the store first.")
+    ] = False,
     holdout: Holdout = False,
 ) -> None:
     """Forecast and compare what is not yet current, outcome by outcome, then print the report.
 
-    A run stopped at any point goes on where it was.
+    A run stopped at any point goes on where it was. The rows it has built are kept even when the
+    store has moved on since, as it does every night, so that a refresh does not start the
+    evaluation over; --rebuild brings them, and with them every forecast, up to date.
     """
     from disprop.cli import _runner
 
@@ -65,7 +71,7 @@ def compare(
     runner = _runner()
     corpus = runner.context.settings.corpus
     for step in ROW_STEPS:
-        runner.run(step)
+        _build_rows(runner, step, rebuild)
     for name in task or known:
         span = Span(corpus, task_named(name), _span(holdout))
         forecasters = forecasters_of(span.task)
@@ -75,6 +81,21 @@ def compare(
         for step in COMPARISON_STEPS:
             runner.run(step, [span.partition])
     _print(holdout)
+
+
+def _build_rows(runner: Runner, name: str, rebuild: bool) -> None:
+    """Build what is missing of a table, or all that is not current, and say what is kept."""
+    step = runner.registry[name]
+    partitions = step.partitions(runner.context)
+    built = [one for one in partitions if runner.context.tables.exists(name, one)]
+    if rebuild or not built:
+        runner.run(name)
+        return
+    runner.run(name, [one for one in partitions if one not in built])
+    if any(runner.is_stale(step, one) for one in built):
+        typer.echo(
+            f"{name}: kept as built, although the store has changed since (--rebuild)", err=True
+        )
 
 
 @app.command()

@@ -354,8 +354,5 @@ def build(root: Path) -> Runner:
 
     runner.run("event_pairs")
     pairs = tables.read("event_pairs", [CORPUS])
-    outcomes = _outcomes(events, pairs.unique(["event_id", "cik", "role"]), rng)
-    # Under its step's own fingerprint, so that no run takes the made-up outcomes for stale.
-    step = runner.registry["outcomes"]
-    tables.write("outcomes", CORPUS, outcomes, runner.fingerprint(step, CORPUS))
+    write("outcomes", _outcomes(events, pairs.unique(["event_id", "cik", "role"]), rng))
     return runner

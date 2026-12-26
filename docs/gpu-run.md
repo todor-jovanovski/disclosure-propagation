@@ -150,8 +150,9 @@ uv run disprop forecast report > comparison.md            # the report again, at
 ```
 
 `compare` brings the outcomes and the forecasts' rows up to date, tunes and forecasts each test year from 2020 to October 2024 with every forecaster, scores and tests them, and prints the report.
-It skips whatever is current, so a run stopped at any point goes on where it was, and `disprop steps --stale` shows what is left.
+It skips whatever is current, so a run stopped at any point goes on where it was.
+It keeps the forecasts' rows as it first built them, since the live system changes the store every night and the evaluation would otherwise start over; `--rebuild` brings them up to date, and with them every forecast.
 Measured on the author's MacBook (M3, 16 GB) with 1.1 million stand-in rows of 493 columns, the last test year takes 12 minutes to tune on the features, 11 with the autoencoder and 4 with principal components, and the first 1, 8 and 1; from these the primary comparison takes about two and a half hours and all six outcomes about ten, the autoencoder's training half of it.
-A partition needs about 6 GB of memory, and twice the linked pairs would need twice that.
+A partition needs about 6 GB of memory and the Event pairs before them 9 GB, and twice the linked pairs would need twice that.
 It uses every core; on a machine shared with others, `OMP_NUM_THREADS=8` before the command leaves the rest free.
 The Final holdout stays out of all of it until the author opens it, once, with `git tag final-holdout` on the commit whose models are final; `uv run disprop forecast compare --holdout` then forecasts and compares it the same way.

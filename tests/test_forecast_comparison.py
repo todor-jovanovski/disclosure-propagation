@@ -227,6 +227,7 @@ def test_a_finished_run_is_current_and_a_forecaster_goes_stale_alone(compared: R
 def test_the_report_states_the_comparison(
     compared: Runner, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    listed = _runs("forecasts")
     whole = comparison_report(compared.context.tables, CORPUS, WALK_FORWARD_SPAN)
     report, manifest = whole.split("## Run manifest\n\n")
     test = _read(
@@ -260,11 +261,17 @@ def test_the_report_states_the_comparison(
     monkeypatch.setenv("DISPROP_CORPUS", CORPUS)
     shown = CliRunner().invoke(app, ["forecast", "report"])
     assert shown.exit_code == 0 and shown.stdout.startswith(report)
-    # Everything is current, so comparing again computes nothing and prints the same.
-    written = compared.context.tables.written_at("forecasts", _runs("forecasts")[0])
+    # Comparing again computes nothing and prints the same. The made-up outcomes do not come from
+    # their step, as if the store had moved on since: they are kept, and the command says so.
+    tables = compared.context.tables
+    written = [tables.written_at("outcomes", CORPUS), tables.written_at("forecasts", listed[0])]
     again = CliRunner().invoke(app, ["forecast", "compare", "--task", "release-transfer"])
     assert again.exit_code == 0 and again.stdout.startswith(report)
-    assert compared.context.tables.written_at("forecasts", _runs("forecasts")[0]) == written
+    assert "outcomes: kept as built" in again.stderr and "event_pairs" not in again.stderr
+    assert written == [
+        tables.written_at("outcomes", CORPUS),
+        tables.written_at("forecasts", listed[0]),
+    ]
     closed = CliRunner().invoke(app, ["forecast", "compare", "--holdout"])
     assert closed.exit_code == 1 and "final-holdout" in closed.output
     monkeypatch.setenv("DISPROP_CORPUS", "gold")
