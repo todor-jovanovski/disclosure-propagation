@@ -226,6 +226,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+autoencoder = [
+    { name = "torch" },
+]
 finbert = [
     { name = "torch" },
     { name = "transformers" },
@@ -257,12 +260,13 @@ requires-dist = [
     { name = "pydantic-settings", specifier = ">=2.16.4" },
     { name = "scipy", specifier = ">=1.18.1" },
     { name = "statsmodels", specifier = ">=0.15.0" },
+    { name = "torch", marker = "extra == 'autoencoder'", specifier = ">=2.16.0" },
     { name = "torch", marker = "extra == 'finbert'", specifier = ">=2.16.0" },
     { name = "transformers", marker = "extra == 'finbert'", specifier = ">=5.27.1" },
     { name = "typer", specifier = ">=0.29.3" },
     { name = "uvicorn", specifier = ">=0.56.0" },
 ]
-provides-extras = ["finbert"]
+provides-extras = ["autoencoder", "finbert"]
 
 [package.metadata.requires-dev]
 dev = [

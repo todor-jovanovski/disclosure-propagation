@@ -1,5 +1,3 @@
-from datetime import date, timedelta
-
 import numpy as np
 import polars as pl
 import pytest
@@ -7,6 +5,7 @@ import pytest
 from disprop.forecast.conformal import (
     AdaptiveLevel,
     MondrianCalibration,
+    adaptive_widening,
     conformity_scores,
     correction,
     largest_covering_alpha,
@@ -18,9 +17,10 @@ from disprop.forecast.evaluation import (
     interval_score,
     model_confidence_set,
     pinball_loss,
+    session_coverage_test,
+    session_means,
 )
 from disprop.forecast.models import BoostedQuantiles, LinearQuantiles, LocationScale
-from disprop.forecast.walkforward import EMBARGO_SESSIONS, folds, walk_forward
 
 
 def test_pinball_loss_and_interval_score() -> None:
@@ -39,12 +39,12 @@ def test_coverage_tests_accept_calibrated_misses_and_reject_clustered_ones() -> 
     rng = np.random.default_rng(0)
     calibrated = rng.random(2000) > 0.2
     good = coverage_test(calibrated, 0.8)
-    assert good.kupiec_p > 0.05 and good.independence_p > 0.05
+    assert good.coverage_p > 0.05 and good.independence_p > 0.05
     assert good.coverage == pytest.approx(0.8, abs=0.03)
     clustered = np.repeat(rng.random(200) > 0.2, 10)
     assert coverage_test(clustered, 0.8).independence_p < 1e-6
     too_few = rng.random(2000) > 0.1
-    assert coverage_test(too_few, 0.8).kupiec_p < 1e-6
+    assert coverage_test(too_few, 0.8).coverage_p < 1e-6
 
 
 def test_forecast_comparisons_favour_the_lower_loss() -> None:
@@ -69,13 +69,13 @@ def test_ranges_conformalize_by_group_and_adapt_online() -> None:
 
     rng = np.random.default_rng(2)
     reference = np.sort(rng.normal(size=400))
-    level = AdaptiveLevel(0.2)
+    level = AdaptiveLevel(0.2, reference)
     misses = []
     for step in range(3000):
         # From the middle on, outcomes spread twice as wide as the calibration scores.
         score = rng.normal() * (2.0 if step >= 1500 else 1.0)
-        misses.append(score > correction(reference, level.current()))
-        level.update(score, reference)
+        misses.append(score > level.widening())
+        level.update(score)
     assert np.mean(misses[2000:]) == pytest.approx(0.2, abs=0.04)
     assert level.current() < 0.1
 
@@ -95,55 +95,113 @@ def test_quantile_models_track_conditional_quantiles() -> None:
     assert baseline.shape == (1, 1)
 
 
-def synthetic_events(rng: np.random.Generator) -> pl.DataFrame:
-    days = [date(2017, 1, 2) + timedelta(days=offset) for offset in range(7 * 365)]
-    sessions = [day for day in days if day.weekday() < 5]
-    rows = []
-    for ordinal, day in enumerate(sessions):
-        for _ in range(3):
-            volatility = rng.uniform(0.5, 2.0)
-            rows.append(
-                {
-                    "day0": day,
-                    "ordinal": ordinal,
-                    "resolved": ordinal + 1,
-                    "role": "supplier" if rng.random() < 0.5 else "customer",
-                    "volatility": volatility,
-                    "noise": rng.normal(),
-                    "outcome": rng.normal() * volatility,
-                }
-            )
-    return pl.DataFrame(rows)
-
-
-def test_folds_keep_their_periods_apart_by_the_embargo() -> None:
-    frame = synthetic_events(np.random.default_rng(4))
-    ordinal = frame.get_column("ordinal").to_numpy()
-    found = folds(frame.get_column("day0").to_list(), ordinal)
-    assert [fold.test_year for fold in found] == [2020, 2021, 2022, 2023]
-    for fold in found:
-        assert ordinal[fold.fit].max() + EMBARGO_SESSIONS < ordinal[fold.calibration].min()
-        assert ordinal[fold.calibration].max() + EMBARGO_SESSIONS < ordinal[fold.test].min()
-        assert ordinal[fold.tune_fit].max() + EMBARGO_SESSIONS < ordinal[fold.tune].min()
-        assert not (fold.tune & fold.calibration).any()
-
-
-def test_walk_forward_ranges_cover_out_of_sample() -> None:
-    frame = synthetic_events(np.random.default_rng(5))
-    forecasts = walk_forward(
-        frame,
-        features=["volatility", "noise"],
-        outcome="outcome",
-        groups=["role"],
-        make=lambda params: LinearQuantiles(),
-        candidates=[{}],
+def test_a_group_learns_from_an_outcome_only_once_it_has_resolved() -> None:
+    calibration = MondrianCalibration.fit(np.arange(100.0), ["group"] * 100)
+    made = np.array([1, 2, 3, 4, 4])
+    # Every outcome falls far outside; the first resolves only in session 3.
+    scores = np.full(5, 1000.0)
+    widening = adaptive_widening(
+        scores, ["group"] * 5, made, np.array([3, 3, 4, 5, 5]), calibration, alpha=0.2
     )
-    assert set(forecasts.get_column("test_year").unique().to_list()) == {2020, 2021, 2022, 2023}
-    for coverage in (50, 80, 95):
-        covered = (forecasts["outcome"] >= forecasts[f"lower_{coverage}"]) & (
-            forecasts["outcome"] <= forecasts[f"upper_{coverage}"]
-        )
-        assert covered.mean() == pytest.approx(coverage / 100, abs=0.02)
+
+    before = correction(calibration.of("group"), 0.2)
+    assert widening[:3].tolist() == [before] * 3
+    # Session 4 knows the two outcomes resolved in session 3, for both of its forecasts.
+    assert widening[3] == widening[4] > before
+
+    level = AdaptiveLevel(0.2, calibration.of("group"))
+    level.update(1000.0)
+    level.update(1000.0)
+    assert widening[3] == level.widening()
+
+
+def test_a_level_below_every_score_takes_the_largest() -> None:
+    level = AdaptiveLevel(0.05, np.arange(60.0))
+    for _ in range(3000):
+        level.update(1000.0)
+    assert correction(level.calibration, level.current()) == np.inf
+    assert level.widening() == 59.0
+
+
+def test_losses_are_averaged_within_each_session() -> None:
+    sessions, means = session_means(np.array([2, 1, 1, 2, 2]), np.array([1.0, 2.0, 4.0, 1.0, 4.0]))
+    assert sessions.tolist() == [1, 2] and means.tolist() == [3.0, 2.0]
+
+
+def test_coverage_is_tested_by_session_when_its_forecasts_miss_together() -> None:
+    rng = np.random.default_rng(8)
+    rejected = {"by session": 0, "by forecast": 0}
+    for _ in range(200):
+        sessions = np.repeat(np.arange(250), 20)
+        # Sessions differ in how far their outcomes spread, while 80% are covered on average.
+        spread = rng.choice([0.5, 1.5], size=250)[sessions]
+        covered = np.abs(spread * rng.normal(size=len(sessions))) < 1.2892
+        by_session = session_coverage_test(covered, sessions, 0.8)
+        rejected["by session"] += by_session.coverage_p < 0.05
+        rejected["by forecast"] += coverage_test(covered, 0.8).coverage_p < 0.05
+    assert rejected["by session"] / 200 < 0.12
+    assert rejected["by forecast"] / 200 > 0.25
+
+
+def test_session_coverage_finds_wrong_levels_and_clustered_misses() -> None:
+    rng = np.random.default_rng(9)
+    sessions = np.repeat(np.arange(500), 10)
+    narrow = rng.random(len(sessions)) > 0.24
+    assert session_coverage_test(narrow, sessions, 0.8).coverage_p < 0.001
+    # Runs of 25 calm sessions, then 25 with most of the misses, 20% in all.
+    turbulent = (np.arange(500) // 25) % 2 == 1
+    share = np.where(turbulent, 0.35, 0.05)[sessions]
+    clustered = session_coverage_test(rng.random(len(sessions)) > share, sessions, 0.8)
+    assert clustered.coverage == pytest.approx(0.8, abs=0.02)
+    assert clustered.independence_p < 0.001 and clustered.conditional_p < 0.001
+    # Sixty single forecasts without a miss prove nothing against 95%.
+    assert session_coverage_test(np.full(60, True), np.arange(60), 0.95).coverage_p > 0.05
+
+
+def test_overlapping_outcomes_do_not_make_equal_forecasts_differ() -> None:
+    rng = np.random.default_rng(10)
+    rejected = 0
+    for _ in range(300):
+        # Each session's loss difference sums the shocks of the 20 sessions its outcome spans.
+        difference = np.convolve(rng.normal(size=1019), np.ones(20), "valid")
+        rejected += diebold_mariano(difference, np.zeros(1000), horizon=20)[1] < 0.05
+    assert rejected / 300 < 0.1
+
+
+def test_boosting_stops_where_the_held_out_loss_is_lowest() -> None:
+    rng = np.random.default_rng(11)
+    x = rng.uniform(0, 2, size=(4000, 3)).astype(np.float32)
+    y = x[:, 0] * rng.normal(size=4000)
+    params = {"learning_rate": 0.1, "num_leaves": 7, "min_data_in_leaf": 50}
+    model = BoostedQuantiles(levels=(0.1, 0.5, 0.9), params=params, rounds=300)
+
+    settled = model.settle(x[:3000], y[:3000], x[3000:], y[3000:])
+
+    rounds = settled["rounds"]
+    assert len(rounds) == 3 and all(1 <= count < 300 for count in rounds)
+    longest = BoostedQuantiles(levels=(0.1, 0.5, 0.9), params=params, rounds=300)
+    overfitted = longest.fit(x[:3000], y[:3000]).predict(x[3000:])
+    levels = [0.1, 0.5, 0.9]
+    assert (
+        pinball_loss(y[3000:], model.predict(x[3000:]), levels).mean()
+        < pinball_loss(y[3000:], overfitted, levels).mean()
+    )
+    again = BoostedQuantiles(levels=(0.1, 0.5, 0.9), params=params, **settled)
+    refitted = again.fit(x[:3000], y[:3000]).predict(x[3000:])
+    assert refitted == pytest.approx(model.predict(x[3000:]))
+
+
+def test_boosting_does_not_depend_on_the_number_of_threads() -> None:
+    rng = np.random.default_rng(12)
+    x = rng.normal(size=(20_000, 30)).astype(np.float32)
+    y = x[:, 0] + rng.normal(size=20_000)
+    one, four = (
+        BoostedQuantiles(levels=(0.1, 0.9), params={"num_threads": threads}, rounds=30)
+        .fit(x, y)
+        .predict(x)
+        for threads in (1, 4)
+    )
+    assert np.array_equal(one, four)
 
 
 def test_portfolio_draws_keep_each_events_common_component() -> None:

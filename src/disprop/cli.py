@@ -7,6 +7,7 @@ import typer
 
 from disprop.api.cli import app as api_app
 from disprop.config import Settings
+from disprop.forecast.cli import app as forecast_app
 from disprop.gold import cli as gold_cli
 from disprop.live.cli import app as live_app
 from disprop.model_cli import app as model_app
@@ -18,6 +19,7 @@ from disprop.tables import Tables
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 app.add_typer(api_app, name="api")
+app.add_typer(forecast_app, name="forecast")
 app.add_typer(gold_cli.app, name="gold")
 app.add_typer(live_app, name="live")
 app.add_typer(model_app, name="model")
