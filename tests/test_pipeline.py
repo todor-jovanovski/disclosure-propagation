@@ -372,3 +372,40 @@ def test_partitions_computed_at_once_build_a_shared_value_once(tmp_path: Path) -
 
     assert builds == [1]
     assert context.tables.read("s").get_column("v").to_list() == [42] * 4
+
+
+def test_a_slot_holds_only_the_latest_value(tmp_path: Path) -> None:
+    context = concurrent_context(tmp_path, 1)
+    held: list[int] = []
+
+    def build(value: int) -> int:
+        # What was in the slot is gone before the next value is built.
+        held.append(sum(name == "rows" for name, _ in context._common.slots.items()))
+        return value
+
+    def rows(name: str, value: int) -> int:
+        return context.shared(name, [], lambda: build(value), slot="rows")
+
+    assert rows("first", 1) == rows("first", 1) == 1
+    assert rows("second", 2) == 2
+    # The first is built again, since the second took its place; a value without a slot stays.
+    assert context.shared("other", [], lambda: 3) == 3
+    assert rows("first", 1) == 1 and context.shared("other", [], lambda: 4) == 3
+    assert held == [0, 0, 0]
+    assert sorted(name for name, _ in context._common.values) == ["first", "other"]
+
+
+def test_a_partitions_own_parameters_leave_the_others_current(tmp_path: Path) -> None:
+    context = make_context(tmp_path)
+    settings = {"a": 1, "b": 1}
+    step = Step(
+        "s",
+        "1",
+        lambda _, p: pl.DataFrame({"p": [p]}),
+        lambda _: ["a", "b"],
+        partition_parameters=lambda partition: {"setting": settings[partition]},
+    )
+    runner = Runner(Registry([step]), context)
+    assert runner.run("s").computed == ["a", "b"]
+    settings["b"] = 2
+    assert runner.run("s").computed == ["b"]

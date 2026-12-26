@@ -69,3 +69,13 @@ def knowledge_before(knowledge_time: str, prediction_moment: str) -> Check:
         return [f"lookahead: {leaked} rows with {knowledge_time} at or after {prediction_moment}"]
 
     return check
+
+
+def known_by(knowledge_time: str, moment: str) -> Check:
+    """The leakage test for inputs decided at a moment itself: none may become known after it."""
+
+    def check(frame: pl.DataFrame) -> list[str]:
+        leaked = frame.filter(pl.col(knowledge_time) > pl.col(moment)).height
+        return [f"lookahead: {leaked} rows with {knowledge_time} after {moment}"] if leaked else []
+
+    return check
