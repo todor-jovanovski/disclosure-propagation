@@ -7,7 +7,15 @@ import polars as pl
 import pytest
 
 from disprop.outcomes import outcomes
-from disprop.preregistration import TAG, NotFrozenError, is_frozen, require_frozen
+from disprop.preregistration import (
+    HOLDOUT_TAG,
+    TAG,
+    HoldoutClosedError,
+    NotFrozenError,
+    is_frozen,
+    require_frozen,
+    require_opened,
+)
 from disprop.steps.abnormal import FACTORS
 
 DAY0 = 320
@@ -121,9 +129,16 @@ def test_outcomes_wait_for_the_preregistration_tag(tmp_path: Path) -> None:
     assert not is_frozen(tmp_path)
     with pytest.raises(NotFrozenError):
         require_frozen(tmp_path)
+    with pytest.raises(NotFrozenError):
+        require_opened(tmp_path)
     git(*identity, "tag", "--no-sign", TAG)
     assert is_frozen(tmp_path)
     require_frozen(tmp_path)
+    # The Final holdout waits for a tag of its own.
+    with pytest.raises(HoldoutClosedError):
+        require_opened(tmp_path)
+    git(*identity, "tag", "--no-sign", HOLDOUT_TAG)
+    require_opened(tmp_path)
 
 
 def test_the_outcomes_step_refuses_to_run_before_the_tag(
