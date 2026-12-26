@@ -4,7 +4,7 @@ The steps package imports none of its modules itself, so a library module can im
 module without loading every other, which would import it back before it is defined.
 """
 
-from disprop.forecast import features
+from disprop.forecast import content, features, pair_features, past_outcomes
 from disprop.pipeline import Registry
 from disprop.steps import (
     abnormal,
@@ -85,6 +85,9 @@ def build_registry() -> Registry:
             *prefill.STEPS,
             *features.STEPS,
             *outcomes.STEPS,
+            *content.STEPS,
+            *pair_features.STEPS,
+            *past_outcomes.STEPS,
             *fundamentals.STEPS,
         ]
     )
