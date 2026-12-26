@@ -15,10 +15,10 @@ from disprop.gold import draw
 from disprop.gold.evaluate import evaluate
 from disprop.gold.guide import read_guide
 from disprop.gold.labels import LABELS
-from disprop.gold.manifest import run_manifest
 from disprop.gold.sampling import DEVELOPMENT, SEED, SPLITS
 from disprop.gold.store import GoldStore
 from disprop.gold.tool import Workbench, create_app
+from disprop.manifest import run_manifest
 from disprop.pipeline import Context
 from disprop.raw import RawStore
 from disprop.sources import RATE_LIMITS

@@ -52,6 +52,8 @@ FORECAST_TUNING_SCHEMA: dict[str, pl.DataType] = {
     # The mean over the tuning year's sessions of their mean pinball loss; the lowest is chosen.
     "loss": pl.Float64(),
     "chosen": pl.Boolean(),
+    # How many columns the model read, for a compression its number of values.
+    "columns": pl.Int32(),
     # The share of the tuning year's feature variance a compression keeps, per feature group and
     # in all; empty for a representation that loses none.
     "variance_kept": pl.List(pl.Struct({"group": pl.String(), "share": pl.Float64()})),
@@ -173,6 +175,7 @@ def _forecast_tuning(context: Context, partition: str) -> pl.DataFrame:
                 "settled": json.dumps(dict(result.settled)),
                 "loss": result.loss,
                 "chosen": number == chosen,
+                "columns": result.columns,
                 "variance_kept": [
                     {"group": group, "share": share}
                     for group, share in result.variance_kept.items()
@@ -219,7 +222,7 @@ FORECAST_TUNING = Step(
     partition_parameters=_configuration,
     checks=(
         checks.schema(FORECAST_TUNING_SCHEMA),
-        checks.not_null("trial", "loss", "chosen", "settled"),
+        checks.not_null("trial", "loss", "chosen", "settled", "columns"),
         checks.unique("trial"),
     ),
 )

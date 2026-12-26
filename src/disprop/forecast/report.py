@@ -1,11 +1,12 @@
 """The comparison of LightGBM with and without an autoencoder, as a Markdown report (ADR-0027).
 
 It reads only what the comparison steps wrote, so it reports whichever tasks have been compared,
-the primary one first.
+the primary one first, and ends with its Run manifest.
 """
 
 import json
 from collections.abc import Sequence
+from importlib.metadata import version
 
 import polars as pl
 
@@ -16,14 +17,12 @@ from disprop.forecast.forecasters import (
     FORECASTERS,
     PCA,
     VOLATILITY,
+    forecasters_of,
 )
 from disprop.forecast.tasks import PRIMARY, TASKS, ForecastTask, Moment
+from disprop.forecast.walkforward import HOLDOUT
+from disprop.manifest import run_manifest
 from disprop.tables import Tables
-
-
-class NothingComparedError(RuntimeError):
-    """No task's forecasts have been compared yet."""
-
 
 SIGNIFICANCE = 0.05
 CONFIDENCE_SET_SIZE = 0.1
@@ -47,10 +46,13 @@ _SPLITS = {
     "size_group": "Size tercile",
     "role": "Role",
 }
-
-
 # The forecasters that stand for themselves, not for another seed.
 _RIVALS = tuple(one for one in FORECASTERS.values() if one.follows is None)
+_COMPRESSIONS = {AUTOENCODER.name: "Autoencoder", PCA.name: "PCA"}
+
+
+class NothingComparedError(RuntimeError):
+    """No task's forecasts have been compared yet."""
 
 
 def task_title(task: ForecastTask) -> str:
@@ -127,17 +129,15 @@ def _losses(scores: pl.DataFrame, tests: pl.DataFrame) -> str:
     rows = []
     for forecaster in _RIVALS:
         score = _overall(scores, forecaster.name)
-        against = (
-            {"relative": None, "p_value": None}
-            if forecaster.name == FEATURES.name
-            else _test(tests, forecaster.name, FEATURES.name)
-        )
+        against = ["", ""]
+        if forecaster.name != FEATURES.name:
+            test = _test(tests, forecaster.name, FEATURES.name)
+            against = [_change(test["relative"]), _p(test["p_value"])]
         rows.append(
             [
                 forecaster.title,
                 _basis_points(score["pinball"]),
-                "" if against["relative"] is None else _change(against["relative"]),
-                "" if against["p_value"] is None else _p(against["p_value"]),
+                *against,
                 "yes" if confidence[forecaster.name] > CONFIDENCE_SET_SIZE else "no",
                 _basis_points(score["score_80"]),
                 f"{score['coverage_80']:.1%}",
@@ -186,26 +186,23 @@ def _splits(scores: pl.DataFrame) -> str:
 
 def _compression(tuning: pl.DataFrame) -> str:
     """The share of the features' variance each compression kept in the tuning years, by feature
-    group and number of latent values, averaged over the test periods."""
+    group and number of values, averaged over the test periods."""
     kept = (
-        tuning.filter(pl.col("forecaster").is_in([AUTOENCODER.name, PCA.name]))
-        .with_columns(
-            pl.col("representation").str.json_path_match("$.size").cast(pl.Int32).alias("size")
-        )
-        .unique(["forecaster", "period", "size"])
+        tuning.filter(pl.col("forecaster").is_in(list(_COMPRESSIONS)))
+        .unique(["forecaster", "period", "columns"])
         .explode("variance_kept")
         .unnest("variance_kept")
-        .group_by("forecaster", "size", "group")
+        .group_by("forecaster", "columns", "group")
         .agg(pl.col("share").mean())
     )
     groups = ["all", *sorted(set(kept.get_column("group").to_list()) - {"all"})]
     rows = []
-    for forecaster in (AUTOENCODER, PCA):
-        own = kept.filter(pl.col("forecaster") == forecaster.name)
-        for size in sorted(own.get_column("size").unique().to_list()):
-            shares = dict(own.filter(pl.col("size") == size).select("group", "share").iter_rows())
-            name = "Autoencoder" if forecaster is AUTOENCODER else "PCA"
-            rows.append([f"{name}, {size} values", *(f"{shares[group]:.0%}" for group in groups)])
+    for name, label in _COMPRESSIONS.items():
+        for (size,), shares in sorted(
+            kept.filter(pl.col("forecaster") == name).partition_by("columns", as_dict=True).items()
+        ):
+            of = dict(shares.select("group", "share").iter_rows())
+            rows.append([f"{label}, {size} values", *(f"{of[group]:.0%}" for group in groups)])
     return _table(["Compression", *(group.capitalize() for group in groups)], rows)
 
 
@@ -216,12 +213,11 @@ def _settings(tuning: pl.DataFrame) -> str:
         params = json.loads(chosen["model"]).get("params")
         if params is None:
             continue
-        size = json.loads(chosen["representation"]).get("size")
         rounds = json.loads(chosen["settled"])["rounds"]
         rows.append(
             [
                 f"{chosen['period']}, {FORECASTERS[chosen['forecaster']].title}",
-                "" if size is None else str(size),
+                str(chosen["columns"]),
                 str(params["num_leaves"]),
                 f"{params['min_data_in_leaf']:,}",
                 f"{params['feature_fraction']:.0%}",
@@ -231,7 +227,7 @@ def _settings(tuning: pl.DataFrame) -> str:
         )
     header = [
         "Test period and version",
-        "Latent values",
+        "Columns read",
         "Leaves",
         "Smallest leaf",
         "Columns a tree",
@@ -264,9 +260,9 @@ def comparison_report(tables: Tables, corpus: str, span: str) -> str:
         "# LightGBM with and without an autoencoder",
         "Both versions forecast the same outcomes of the same Events with the same model. One "
         "reads the features, the other the values into which an autoencoder, pretrained on earlier "
-        f"years' features alone, compresses them. Forecasts of {years[0]} to {years[-1]}, each "
-        "year's by models trained on the years before it. Losses are in basis points of return, "
-        "averaged within each session first; lower is better, and so is a negative change.",
+        f"years' features alone, compresses them. {_periods(span, years[0], years[-1])} Losses are "
+        "in basis points of return, averaged within each session first; lower is better, and so "
+        "is a negative change.",
         "## Every outcome",
         _table(
             ["Outcome", "Forecasts", "Features (bp)", "Autoencoder", "Test", "PCA", "Test"],
@@ -285,6 +281,8 @@ def comparison_report(tables: Tables, corpus: str, span: str) -> str:
             *([_other_seeds(tests)] if task == PRIMARY else []),
             _losses(scores, tests),
             "### By part",
+            "VIX terciles run from the calmest sessions up, size terciles from the smallest firms; "
+            "0 is unknown.",
             _splits(scores),
             "### What the compressed values keep of the features' variance",
             "Measured on each tuning year, which the compression had not seen; negative where it "
@@ -293,7 +291,44 @@ def comparison_report(tables: Tables, corpus: str, span: str) -> str:
             "### Settings chosen on each tuning year",
             _settings(tuning),
         ]
+    sections += [
+        "## Run manifest",
+        _manifest(tables, corpus, span, [task for task, *_ in compared]),
+    ]
     return "\n\n".join(sections) + "\n"
+
+
+def _periods(span: str, first: str, last: str) -> str:
+    if span == HOLDOUT.name:
+        return (
+            f"The Final holdout, from {HOLDOUT.start:%-d %B %Y}, forecast by models trained "
+            "before it."
+        )
+    return f"Forecasts of {first} to {last}, each year's by models trained on the years before it."
+
+
+def _manifest(tables: Tables, corpus: str, span: str, tasks: Sequence[ForecastTask]) -> str:
+    """The code, the data and the libraries behind the report, as JSON."""
+    spans = [Span(corpus, task, span) for task in tasks]
+    forecasts = [
+        run for one in spans for each in forecasters_of(one.task) for run in one.runs(each)
+    ]
+    compared = [one.partition for one in spans]
+    manifest = run_manifest(
+        tables,
+        {
+            **{dataset: [corpus] for dataset in ("events", "outcomes", "pair_features")},
+            "forecasts": forecasts,
+            "forecast_scores": compared,
+            "forecast_tests": compared,
+        },
+        corpus=corpus,
+        libraries={
+            library: version(library)
+            for library in sorted({"numpy", *(name for one in _RIVALS for name in one.libraries)})
+        },
+    )
+    return f"```json\n{json.dumps(manifest, indent=2)}\n```"
 
 
 def _summary(task: ForecastTask, scores: pl.DataFrame, tests: pl.DataFrame) -> list[str]:

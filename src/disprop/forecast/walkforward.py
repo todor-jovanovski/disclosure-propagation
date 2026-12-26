@@ -131,6 +131,8 @@ class TrialResult:
     loss: float
     # What the model settled on the tuning year, as parameters of the final fit.
     settled: Mapping[str, Any]
+    # How many columns the model read: the features, or a compression's values.
+    columns: int
     # The share of the tuning year's feature variance the representation keeps, by feature group.
     variance_kept: Mapping[str, float]
 
@@ -163,7 +165,7 @@ def tune(
             quantiles = rearrange(model.predict(held)) * units[fold.tune, None]
             losses = pinball_loss(outcomes[fold.tune], quantiles, levels)
             loss = float(session_means(sessions, losses)[1].mean())
-            results[number] = TrialResult(trial, loss, settled, kept)
+            results[number] = TrialResult(trial, loss, settled, learnt.shape[1], kept)
             elapsed = time.monotonic() - started
             log.info("%s trial %d: %.6f in %.0fs", forecaster.name, number, loss, elapsed)
     return [results[number] for number in range(len(forecaster.trials))]

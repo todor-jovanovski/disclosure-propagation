@@ -133,6 +133,8 @@ def test_every_trial_is_kept_and_the_lowest_loss_chosen(compared: Runner) -> Non
     boosted = tuning.filter(pl.col("forecaster") != "volatility")
     rounds = [json.loads(settled)["rounds"] for settled in boosted.get_column("settled")]
     assert all(len(counts) == len(LEVELS) and max(counts) <= 60 for counts in rounds)
+    read = dict(tuning.group_by("forecaster").agg(pl.col("columns").unique().sort()).iter_rows())
+    assert read["autoencoder"] == read["pca"] == [8, 24] and min(read["features"]) > 400
 
 
 def test_only_the_compressions_lose_variance(compared: Runner) -> None:
@@ -225,7 +227,8 @@ def test_a_finished_run_is_current_and_a_forecaster_goes_stale_alone(compared: R
 def test_the_report_states_the_comparison(
     compared: Runner, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    report = comparison_report(compared.context.tables, CORPUS, WALK_FORWARD_SPAN)
+    whole = comparison_report(compared.context.tables, CORPUS, WALK_FORWARD_SPAN)
+    report, manifest = whole.split("## Run manifest\n\n")
     test = _read(
         compared, "forecast_tests", task="release-transfer", loss="pinball",
         forecaster="autoencoder", against="features",
@@ -245,16 +248,22 @@ def test_the_report_states_the_comparison(
     lines = [line for line in report.splitlines() if line.startswith("|")]
     assert all(line.endswith("|") for line in lines) and "None" not in report
 
+    # The report names the code, the data and the libraries it rests on.
+    record = json.loads(manifest.removeprefix("```json\n").removesuffix("\n```\n"))
+    assert record["corpus"] == CORPUS and "lightgbm" not in record["inputs"]
+    assert {"events", "outcomes", "forecasts", "forecast_tests"} <= set(record["inputs"])
+    assert {"code_commit", "created_at", "libraries"} <= set(record)
+
     from disprop.cli import app
 
     monkeypatch.setenv("DISPROP_DATA_DIR", str(compared.context.settings.data_dir))
     monkeypatch.setenv("DISPROP_CORPUS", CORPUS)
     shown = CliRunner().invoke(app, ["forecast", "report"])
-    assert shown.exit_code == 0 and shown.stdout == report
+    assert shown.exit_code == 0 and shown.stdout.startswith(report)
     # Everything is current, so comparing again computes nothing and prints the same.
     written = compared.context.tables.written_at("forecasts", _runs("forecasts")[0])
     again = CliRunner().invoke(app, ["forecast", "compare", "--task", "release-transfer"])
-    assert again.exit_code == 0 and again.stdout == report
+    assert again.exit_code == 0 and again.stdout.startswith(report)
     assert compared.context.tables.written_at("forecasts", _runs("forecasts")[0]) == written
     closed = CliRunner().invoke(app, ["forecast", "compare", "--holdout"])
     assert closed.exit_code == 1 and "final-holdout" in closed.output

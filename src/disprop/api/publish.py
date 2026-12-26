@@ -12,7 +12,6 @@ news headlines, until they run.
 """
 
 import fcntl
-import subprocess
 import time
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
@@ -24,6 +23,7 @@ import duckdb
 import polars as pl
 
 from disprop.headlines import COMPANY_HEADLINES_SCHEMA
+from disprop.manifest import code_commit
 from disprop.network import LINK_EVIDENCE_SCHEMA
 from disprop.sources.alpaca import NEWS_SCHEMA
 from disprop.steps.cards import SHOCK_CARDS_SCHEMA
@@ -40,7 +40,6 @@ from disprop.tables import Tables
 
 # Raised whenever the serving tables change shape, so the API refuses a file it cannot read.
 SERVING_VERSION = 3
-REPOSITORY = Path(__file__).resolve().parents[3]
 
 # The pipeline tables that the Research model's steps feed, with their steps' schemas.
 MODEL_TABLES: dict[str, dict[str, pl.DataType]] = {
@@ -380,7 +379,7 @@ def _scan(con: duckdb.DuckDBPyConnection, tables: Tables, dataset: str) -> str:
 def _write_manifest(
     con: duckdb.DuckDBPyConnection, tables: Tables, digests: dict[str, str]
 ) -> None:
-    commit, dirty = _code_commit()
+    commit, dirty = code_commit()
     con.execute(
         """
         CREATE TABLE run (
@@ -398,17 +397,3 @@ def _write_manifest(
         "INSERT INTO inputs VALUES (?, ?, ?)",
         [[dataset, digest, len(tables.partitions(dataset))] for dataset, digest in digests.items()],
     )
-
-
-def _code_commit() -> tuple[str | None, bool]:
-    """The checked-out commit and whether tracked files differ from it, if this is a checkout."""
-
-    def git(*arguments: str) -> str:
-        return subprocess.run(
-            ["git", *arguments], cwd=REPOSITORY, capture_output=True, text=True, check=True
-        ).stdout.strip()
-
-    try:
-        return git("rev-parse", "HEAD"), bool(git("status", "--porcelain", "--untracked-files=no"))
-    except (OSError, subprocess.CalledProcessError):
-        return None, False
