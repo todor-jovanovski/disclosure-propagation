@@ -92,7 +92,7 @@ Computed by `disprop.fundamentals`: the `revenue_growth` and `h1_pairs` steps re
 - Feature representations swapped into the main model (H4d, `disprop.forecast.representations`): the features themselves; the Latent values of an autoencoder; as many principal components.
   Both compressions read every feature column scaled alike: the normal scores of its ranks among the fitting rows, to unit variance, held within five standard deviations, a missing value at the mean with an indicator column.
   They are fitted on the rows their LightGBM is fitted on, at most 300,000 drawn at random, and never on an outcome.
-- The autoencoder (`disprop.forecast.autoencoder`): fully connected layers of 512 and 256 units to the Latent values and mirrored back, GELU between them, least squared error, 6,000 updates of 1,024 rows by AdamW under a one-cycle schedule peaking at 0.008, seed 0; only its encoder is used afterwards, with its weights fixed.
+- The autoencoder (`disprop.forecast.autoencoder`): fully connected layers of 512 and 256 units to the Latent values and mirrored back, GELU and a dropout of a tenth of the units between them, least squared error, 6,000 updates of 1,024 rows by AdamW under a one-cycle schedule peaking at 0.008, seed 0; only its encoder is used afterwards, with its weights fixed.
 - Crossing quantiles are rearranged by sorting.
 
 ### Walk-forward evaluation

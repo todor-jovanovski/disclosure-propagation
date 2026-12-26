@@ -37,7 +37,9 @@ Grinsztajn, Oyallon and Varoquaux (2022) give a reason to expect a loss: trees g
 - One autoencoder trained once on all years: its latent values would carry later years' features into earlier tests.
 - Training the encoder together with the forecast: it would no longer be used solely for dimensionality reduction, and could overfit the outcome.
 - A fixed number of latent values: on 1.4 million stand-in rows the variance kept rises with every size tried, and the right size depends on content columns no one has seen yet, so the tuning year chooses it, within the same budget.
-- Input noise, as in denoising autoencoders: tried and dropped, since it lowered the variance kept and the bottleneck already prevents copying.
+- An autoencoder without regularization: an Event's features repeat for each of its Targets, so the first fold's year of rows holds only some 10,000 distinct Events, and a plain network learnt them by heart: of the next year's variance it kept next to nothing, less than principal components.
+  With a dropout of a tenth of the hidden units it keeps at least as much as they do in every fold and at every size tried, at a cost only for 64 values in the largest fold (55% of the variance instead of 64%).
+- Input noise, as in denoising autoencoders, and stopping on held-out sessions: both kept less than dropout.
 - Tests on every forecast instead of every session: forecasts made for one session share its news, so they are not independent observations; Gu, Kelly and Xiu (2020) average stocks' errors by period for the same reason.
 
 ## Consequences

@@ -31,7 +31,7 @@ The professor approved the project in December 2026 and added a question: does L
 For each test year:
 
 1. The autoencoder is pretrained on the earlier years' feature rows, without any outcome.
-   It scales each column by the normal scores of its ranks and learns to return its input through layers of 512 and 256 units and the Latent values.
+   It scales each column by the normal scores of its ranks and learns to return its input through layers of 512 and 256 units and the Latent values, with dropout so that it learns what later Events share rather than the ones it has seen.
 2. It is frozen, and its encoder compresses every row.
 3. LightGBM trains on the Latent values as it does on the features: the same rows, the same twelve settings to choose from on the last training year, the same early stopping, the same unit, each firm's own volatility before the Event.
 4. Both versions forecast the year, their ranges are calibrated alike, and each forecast is scored once its outcome is known.
