@@ -109,6 +109,21 @@ def verdict(scores: pl.DataFrame, tests: pl.DataFrame) -> str:
     )
 
 
+def _against_volatility(tests: pl.DataFrame) -> str:
+    """What either version gains on the forecast that learns nothing, without which the better of
+    two versions may still have learnt nothing."""
+    baseline = _test(tests, VOLATILITY.name, FEATURES.name)
+    latent = _test(tests, AUTOENCODER.name, VOLATILITY.name)
+    # The first test is of the baseline against the features; here it reads the other way round.
+    plain = 1 / (1 + baseline["relative"]) - 1
+    return (
+        "Against the firm's volatility alone, a forecast that learns nothing, LightGBM changes the "
+        f"loss by {_change(plain)} on the features ({_p(baseline['p_value'])}) and by "
+        f"{_change(latent['relative'])} on the autoencoder's values ({_p(latent['p_value'])}); a "
+        "version that does not lower it has learnt nothing of use."
+    )
+
+
 def _other_seeds(tests: pl.DataFrame) -> str:
     """How far the autoencoder's difference moves with its seed alone."""
     others = [one.name for one in FORECASTERS.values() if one.follows == AUTOENCODER.name]
@@ -278,6 +293,7 @@ def comparison_report(tables: Tables, corpus: str, span: str) -> str:
         sections += [
             f"## {task_title(task)}{primary}",
             verdict(scores, tests),
+            _against_volatility(tests),
             *([_other_seeds(tests)] if task == PRIMARY else []),
             _losses(scores, tests),
             "### By part",

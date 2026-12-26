@@ -8,9 +8,10 @@ mean of the sessions' (`evaluation`); coverage and width are shares and means of
 - `forecast_scores`: the pinball loss, and each range's interval score, width and coverage, over
   all forecasts and by year, VIX tercile, Event class, size tercile and role.
 - `forecast_tests`: Diebold and Mariano's test of every forecaster against LightGBM on the features,
-  and of the autoencoder against principal components, two-sided, on the pinball loss and on the
-  interval scores of the 80% and 95% ranges; and the Model Confidence Set over all but the
-  autoencoder's other seeds. The comparison is decided on the pinball loss of the primary task.
+  and of the autoencoder's against principal components and the volatility baseline, two-sided, on
+  the pinball loss and on the interval scores of the 80% and 95% ranges; and the Model Confidence
+  Set over all but the autoencoder's other seeds. The comparison is decided on the pinball loss of
+  the primary task.
 - `coverage_tests`: whether each range keeps its coverage, over all forecasts and in every
   Calibration group.
 """
@@ -35,6 +36,7 @@ from disprop.forecast.forecasters import (
     FEATURES,
     FORECASTERS,
     PCA,
+    VOLATILITY,
     Forecaster,
     forecasters_of,
 )
@@ -176,13 +178,14 @@ def scores(scored: pl.DataFrame) -> pl.DataFrame:
 
 
 def _pairs(forecasters: Sequence[str]) -> Iterator[tuple[str, str]]:
-    """Each forecaster against LightGBM on the features, and the two compressions with each
-    other."""
+    """Each forecaster against LightGBM on the features, and the autoencoder's also against
+    principal components and against the volatility baseline."""
     for name in forecasters:
         if name != FEATURES.name:
             yield name, FEATURES.name
-    if {AUTOENCODER.name, PCA.name} <= set(forecasters):
-        yield AUTOENCODER.name, PCA.name
+    for other in (PCA.name, VOLATILITY.name):
+        if {AUTOENCODER.name, other} <= set(forecasters):
+            yield AUTOENCODER.name, other
 
 
 def comparisons(losses: dict[str, dict[str, np.ndarray]], horizon: int) -> pl.DataFrame:

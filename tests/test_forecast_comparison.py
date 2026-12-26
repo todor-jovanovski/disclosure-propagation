@@ -195,6 +195,7 @@ def test_learning_from_content_beats_the_volatility_alone(compared: Runner) -> N
         ("volatility", "features"),
         ("autoencoder_seed_1", "features"),
         ("autoencoder", "pca"),
+        ("autoencoder", "volatility"),
     }
     confidence = dict(
         tests.filter(test="confidence_set").select("forecaster", "p_value").iter_rows()
@@ -241,6 +242,12 @@ def test_the_report_states_the_comparison(
         f"{abs(test['relative']):.2%} {'lower' if test['difference'] < 0 else 'higher'}" in report
     )
     assert "Forecasts of 2020 to 2021" in report
+    # Learning from the content lowers the baseline's loss, which the report says of both versions.
+    own = _read(compared, "forecast_scores", task="release-transfer", split="all")
+    loss = dict(own.select("forecaster", "pinball").iter_rows())
+    for version, where in (("features", "features"), ("autoencoder", "autoencoder's values")):
+        gained = loss[version] / loss["volatility"] - 1
+        assert gained < 0 and f"by {gained:+.2%} on the {where} (p" in report
     assert report.count("Trained with 2 different seeds") == 1 and "seed 1" not in report
     # The tasks not compared yet are left out.
     assert "Drift over 5 sessions at Post-reaction" in report
