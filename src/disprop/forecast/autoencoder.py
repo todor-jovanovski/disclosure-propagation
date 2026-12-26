@@ -11,11 +11,12 @@ same network to the bit with one, four or eight threads, and needs the `autoenco
 """
 
 import importlib
+import pickle
+import subprocess
+import sys
 from collections.abc import Sequence
-from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from itertools import pairwise
-from multiprocessing import get_context
 from typing import Any
 
 import numpy as np
@@ -74,9 +75,18 @@ def train(rows: np.ndarray, size: int, network: Network, seed: int) -> tuple[Lay
 
 
 def train_apart(rows: np.ndarray, size: int, network: Network, seed: int) -> tuple[Layers, Layers]:
-    """`train` in a new process that ends with it."""
-    with ProcessPoolExecutor(max_workers=1, mp_context=get_context("spawn")) as pool:
-        return pool.submit(train, rows, size, network, seed).result()
+    """`train` in a Python process of its own, which this module is the program of."""
+    done = subprocess.run(
+        [sys.executable, "-m", __name__],
+        input=pickle.dumps((rows, size, network, seed), pickle.HIGHEST_PROTOCOL),
+        capture_output=True,
+        check=False,
+    )
+    if done.returncode:
+        said = done.stderr.decode(errors="replace").strip().splitlines()
+        reason = said[-1] if said else f"exit code {done.returncode}"
+        raise RuntimeError(f"the autoencoder's training failed: {reason}")
+    return pickle.loads(done.stdout)
 
 
 def run(layers: Layers, rows: np.ndarray) -> np.ndarray:
@@ -87,3 +97,7 @@ def run(layers: Layers, rows: np.ndarray) -> np.ndarray:
         # The GELU between the layers: each value times the normal probability below it.
         rows = values * ndtr(values)
     return rows @ weights.T + biases
+
+
+if __name__ == "__main__":
+    sys.stdout.buffer.write(pickle.dumps(train(*pickle.loads(sys.stdin.buffer.read()))))

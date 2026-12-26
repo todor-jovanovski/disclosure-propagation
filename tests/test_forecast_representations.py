@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from disprop.forecast import representations
-from disprop.forecast.autoencoder import Network, run
+from disprop.forecast.autoencoder import Network, run, train_apart
 from disprop.forecast.forecasters import FORECASTERS, LATENT_SIZES, SMALLEST_LEAVES
 from disprop.forecast.representations import (
     MAX_SCORE,
@@ -135,15 +135,20 @@ from disprop.forecast.autoencoder import Network
 from disprop.forecast.models import BoostedQuantiles
 from disprop.forecast.representations import Autoencoder
 
-if __name__ == "__main__":
-    rows = np.random.default_rng(0).normal(size=(500, 6)).astype(np.float32)
-    small = Network(hidden=(8,), updates=5, batch=32)
-    latent = Autoencoder(size=2, network=small).fit(rows).transform(rows)
-    BoostedQuantiles(levels=(0.5,), rounds=2).fit(latent, rows[:, 0])
-    print("torch" in sys.modules)
+rows = np.random.default_rng(0).normal(size=(500, 6)).astype(np.float32)
+small = Network(hidden=(8,), updates=5, batch=32)
+latent = Autoencoder(size=2, network=small).fit(rows).transform(rows)
+BoostedQuantiles(levels=(0.5,), rounds=2).fit(latent, rows[:, 0])
+print("torch" in sys.modules)
 """
     found = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert found.stdout.strip() == "False"
+
+
+def test_a_failed_training_says_why() -> None:
+    # Rows without a column make no network, with PyTorch or without it.
+    with pytest.raises(RuntimeError, match=r"the autoencoder's training failed: .*Error"):
+        train_apart(np.zeros((5, 0), np.float32), 1, Network(updates=-1), 0)
 
 
 def test_layers_run_as_the_network_they_come_from() -> None:
