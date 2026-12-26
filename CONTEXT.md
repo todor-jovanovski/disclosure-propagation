@@ -271,6 +271,18 @@ _Avoid_: Inference model, econometric model
 The quantile models that produce forecasts at each Prediction moment and are compared against baselines on out-of-sample loss.
 _Avoid_: ML model, forecasting model
 
+**Feature representation**:
+The form in which a Predictive-track model reads a forecast's features: the features themselves, an autoencoder's Latent values, or principal components.
+_Avoid_: Content representation, which is what describes a disclosure; encoding, embedding
+
+**Latent values**:
+The few numbers into which an autoencoder, pretrained on earlier feature rows without outcomes, compresses one forecast's features.
+_Avoid_: Code, embedding
+
+**Forecaster**:
+A Feature representation joined to a quantile model, with its tuning budget; forecasters are compared on the same forecasts.
+_Avoid_: Pipeline, variant
+
 **Training cutoff**:
 The latest training-data date among all language models whose outputs feed features or results.
 _Avoid_: Knowledge cutoff, model date

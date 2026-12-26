@@ -17,14 +17,15 @@ Hypotheses that belonged to deferred parts of the design (Market nodes, two-hop 
 | H3c | RQ3 | Content explains Transfer beyond the Source's own reaction, and adds predictive power for Drift at Post-reaction | Nested models: joint Wald tests and walk-forward gain |
 | H3d | RQ3 | Transfer increases with Dependency, and with Input specificity for Supply shocks reaching Customers | Interaction terms |
 | H3e | RQ3, secondary | Content-conditioned Drift exists | Explanatory track; calendar-time portfolios after spread-based costs as the economic-significance check |
-| H4a | RQ4 | Impact ranges reach nominal coverage in every Calibration group, including 2020, 2022 and the Final holdout | Kupiec and Christoffersen tests |
+| H4a | RQ4 | Impact ranges reach nominal coverage in every Calibration group, including 2020, 2022 and the Final holdout | Coverage and independence tests by session, after Kupiec and Christoffersen |
 | H4b | RQ4 | The extracted network and the taxonomy beat the baselines on interval score and pinball loss | Diebold-Mariano tests and the Model Confidence Set |
 | H4c | RQ4 | Portfolio Impact ranges reach coverage on synthetic portfolio families | Coverage tests per family |
+| H4d | RQ4 | LightGBM forecasts Transfer at the Release moment differently well from an autoencoder's Latent values than from the features themselves; no direction is predicted ([ADR-0027](adr/0027-autoencoder-comparison.md)) | Two-sided Diebold-Mariano test on the pinball loss |
 | HL | Lookahead | Effects in the Final holdout are not significantly smaller than before the Training cutoff | Equality tests |
 
 ## Sample
 
-- Events are the Universe's Earnings Events and Material Events with Day 0 from 2017-01-01 (spec 4.1, 4.2), as the `events` table builds them; the Final holdout holds those with Day 0 from 2024-11-01 and is opened exactly once, with frozen models.
+- Events are the Universe's Earnings Events and Material Events with Day 0 from 2017-01-01 (spec 4.1, 4.2), as the `events` table builds them; the Final holdout holds those with Day 0 from 2024-11-01 and is opened exactly once, with frozen models, by the tag `final-holdout`, without which the Predictive track's steps leave its Events out.
 - A filing several registrants file together counts once, for the one in the Universe when it was accepted, the largest by market capitalization if several were.
 - An Event's Targets are the Listed firms linked to its Source by a Link open at its first acceptance as known then: renewal periods from the evidence and reports filed by then, and a firm's delisting ending its Links only once its deregistration was filed by then (`disprop.pairs`).
 - A Target's role is its relation to the Source: Supplier, Customer or Competitor; its Link attributes are the strongest of the two sides' latest evidence filed by then.
@@ -75,16 +76,46 @@ Computed by `disprop.fundamentals`: the `revenue_growth` and `h1_pairs` steps re
 
 ## Predictive track
 
-- Targets: the 5, 10, 25, 50, 75, 90 and 95% quantiles of each outcome at each Prediction moment (spec 4.4).
-- Models: LightGBM quantile regression, one booster per level (main); linear quantile regression on the theory's interactions (twin); baselines: a volatility-scaled zero-mean distribution, the Source reaction times return correlation, and the average Transfer to industry peers, each with its training residuals' quantiles (`disprop.forecast.models`).
+### Forecasts
+
+- Targets: the 5, 10, 25, 50, 75, 90 and 95% quantiles of each outcome at each Prediction moment (spec 4.4): the Source reaction and Transfer before the Event and at the Release moment, and Drift over 5 and 20 sessions at Post-reaction.
+- Rows (`disprop.forecast.rows`): one per Event for the Source reaction and one per Event, Target and role for Transfer and Drift, each with its outcome and a qualified firm; Targets with an Event of their own in the window are left out of Transfer and flagged for Drift; Pre-event forecasts exist for scheduled releases, and only for Links evidenced before the cutoff, and Release forecasts for Events with Filing lag zero.
+- A forecast is dated by the session it is made for: Day 0, or at Post-reaction the last session of the Announcement window.
+- Features: the groups of spec 11.2 that the Prediction moment knows, numbers as they are, categories as one indicator per value, ordered Link attributes as ranks, missing values as missing; content as the components of the signed intensities, net statements per Channel, Scope and timing by magnitude and by novel or reiterated, with counts, Tone per Channel, SUE, revenue surprise and guidance changes (`disprop.forecast.content`).
+- Past reactions and past Transfer are means over the last eight earlier Events whose Announcement window closed before the cutoff (`disprop.forecast.past_outcomes`).
+
+### Models
+
+- Every model forecasts its outcome in units of the forecast firm's 60-session idiosyncratic volatility before the Event, or the fitting rows' median where it is unknown, and is scored in returns.
+- LightGBM quantile regression, one booster per level (main); linear quantile regression on the theory's interactions (twin); baselines: a volatility-scaled zero-mean distribution, the Source reaction times return correlation, and the average Transfer to industry peers, each with its training residuals' quantiles (`disprop.forecast.models`).
 - Content representations swapped into the main model: none, FinBERT sentiment, the taxonomy; baseline networks swapped likewise.
-- Walk-forward: each year from 2020 forecast by models trained on earlier Events in expanding windows of at least three years; within a fold the model is fitted on the years before the last, its hyperparameters chosen by pinball loss on the last year fitted from a fixed budget of candidates, and the training period's last 12 months calibrate the ranges; 20 sessions separate fitting, calibration and test (`disprop.forecast.walkforward`).
+- Feature representations swapped into the main model (H4d, `disprop.forecast.representations`): the features themselves; the Latent values of an autoencoder; as many principal components.
+  Both compressions read every feature column scaled alike: the normal scores of its ranks among the fitting rows, to unit variance, held within five standard deviations, a missing value at the mean with an indicator column.
+  They are fitted on the rows their LightGBM is fitted on, at most 300,000 drawn at random, and never on an outcome.
+- The autoencoder (`disprop.forecast.autoencoder`): fully connected layers of 512 and 256 units to the Latent values and mirrored back, GELU between them, least squared error, 6,000 updates of 1,024 rows by AdamW under a one-cycle schedule peaking at 0.008, seed 0; only its encoder is used afterwards, with its weights fixed.
 - Crossing quantiles are rearranged by sorting.
-- Calibration: conformalized quantile regression of the 50, 80, 90 and 95% ranges (from the 25-75, 10-90 and 5-95% quantile ranges), separately per Calibration group, the cross of VIX tercile, Event class, size tercile and Target role; a group with fewer than 50 calibration scores takes the pooled correction.
-- Online adaptation: dynamically tuned adaptive conformal inference per group (Gibbs and Candès 2024, Algorithm 2), step sizes 0.001 to 0.128 doubling, mixing 1/1000 and learning rate set for intervals of 500 forecasts, each forecast learnt from only once its outcome has resolved.
+
+### Walk-forward evaluation
+
+- Each year from 2020, 2024 through October, is forecast by models trained on earlier Events in expanding windows of at least three years (`disprop.forecast.walkforward`); the Final holdout is forecast the same way, by models trained before November 2024.
+- Within a fold the training period's last 12 months calibrate the ranges, the model is fitted on everything before them, and its settings are chosen by the pinball loss of the returns, averaged over the seven levels and within each session first, on the last year fitted, after fitting on the years before that; 20 sessions separate fitting, tuning, calibration and test.
+- Tuning budget: twelve trials for every LightGBM forecaster, the same twelve settings; a compressed one's trials also draw the number of Latent values or components, three trials each of 8, 16, 32 and 64, but at most half the scaled columns.
+  In each trial every level's boosting stops after 50 rounds without a lower loss, in units of volatility, on the tuning year, at most 1,000, and the final fit keeps the numbers of rounds found.
+
+### Calibration
+
+- Conformalized quantile regression of the 50, 80, 90 and 95% ranges (from the 25-75, 10-90 and 5-95% quantile ranges), in the model's units of volatility, separately per Calibration group, the cross of VIX tercile, Event class, size tercile and role; VIX terciles are those of the sessions the fold's model was fitted on; a group with fewer than 50 calibration scores takes the pooled correction.
+- Online adaptation: dynamically tuned adaptive conformal inference per group (Gibbs and Candès 2024, Algorithm 2), step sizes 0.001 to 0.128 doubling, mixing 1/1000 and learning rate set for intervals of 500 forecasts, each forecast learnt from only once its outcome has resolved in an earlier session; a level that would widen a range without bound takes the largest calibration score.
+
+### Scores and tests
+
 - Scores: pinball loss, interval width, interval score (Gneiting and Raftery 2007) and coverage at 50, 80, 90 and 95% per Calibration group and year.
-- Tests: Kupiec's proportion of failures and Christoffersen's independence and conditional coverage per group (H4a); Diebold-Mariano with the Harvey-Leybourne-Newbold correction against each baseline, and the Model Confidence Set at 90% with a stationary bootstrap of 1,000 draws (H4b); portfolio coverage per synthetic family (H4c).
-- The product uses the model with the lowest walk-forward pinball loss, confirmed once on the Final holdout.
+- The unit of every test is a session, not a forecast, since forecasts made for one session share its news: a loss is averaged within each session first, as Gu, Kelly and Xiu (2020) average stocks' errors, and a mean loss is the mean over sessions (`disprop.forecast.comparison`).
+- Forecast comparisons (H4b, H4d): Diebold-Mariano with the Harvey-Leybourne-Newbold correction, two-sided, the variance counting the autocovariances of outcomes that overlap (1 session for the Source reaction and Transfer, 5 and 20 for Drift), and the Model Confidence Set at 90% with a stationary bootstrap of 1,000 draws whose mean block is the square root of the number of sessions.
+- H4d is decided on the pinball loss of Transfer at the Release moment over the walk-forward years, the autoencoder's forecaster against the one on the features, at the 5% level; the other outcomes and moments, the interval scores of the 80% and 95% ranges, principal components, the volatility baseline and four other seeds of the autoencoder (1 to 4, the primary task only, with the settings already chosen) are reported beside it and decide nothing.
+- Coverage (H4a): the misses beyond the nominal share, summed by session, against their long-run standard error, never below that of independent forecasts; independence as whether a session's share of misses follows that of the latest session whose outcomes were known by then; and both together (`disprop.forecast.evaluation.session_coverage_test`), per Calibration group.
+  Kupiec's and Christoffersen's own tests, for series of single forecasts, serve the portfolio coverage per synthetic family (H4c), one range a day.
+- The product uses the model with the lowest walk-forward pinball loss among those that read the features themselves, whose attributions name them, confirmed once on the Final holdout.
 
 ## Sign matrix
 
@@ -123,6 +154,10 @@ Spec section 21 holds every parameter fixed before the freeze; these are the one
 |---|---|
 | Quantile levels | 5, 10, 25, 50, 75, 90, 95% |
 | Walk-forward | First test year 2020; at least three training years; 20-session embargo; 12 calibration months |
+| LightGBM's twelve settings | Learning rate 0.05; 7 or 31 leaves; at least 200, 1,000 or 5,000 rows a leaf; half or all of the columns a tree |
+| Boosting rounds | Per level by early stopping on the tuning year, at most 1,000, patience 50 |
+| Latent values and principal components | 8, 16, 32 or 64, three trials each, every number with every leaf size once |
+| Past reactions and Transfer | The last eight Events |
 | Minimum calibration scores per group | 50, else the pooled scores |
 | Control pair candidates | Five ranked, the first three that qualify used |
 | False-discovery rate | 5% (Benjamini-Hochberg) |
@@ -133,7 +168,7 @@ Spec section 21 holds every parameter fixed before the freeze; these are the one
 ## To settle before the freeze
 
 - The ordinal Dependency mapping (spec 21: a numeric scale per level, set on the development split), in percent of revenue for the Supplier's Dependency, since H1 reads the revenue share where the evidence states one.
-- The hyperparameter candidates and their number for LightGBM and the tuning of the twin.
+- The tuning of the linear twin; LightGBM's settings above are proposed with ADR-0027 and stand unless changed before the tag.
 - The replacement return for a performance-related delisting without a final return (spec 3.2 follows Shumway 1997, but the free prices carry no trades after a delisting from which to estimate it).
 - The full corpus's scope (every Event, or Events of linked Sources with a random sample of the rest) and the main Research model, which the Gold set's development split decides (spec 21).
 - Any field coarsened after the ambiguity checks of the Gold set (spec 9.1).

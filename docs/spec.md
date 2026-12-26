@@ -342,8 +342,9 @@ Destocking by the Source's customers is typed as Demand down from the Source's p
 
 - For each Channel, Scope and timing combination, the net signed intensity is the sum over its statements of the quantity-direction sign times a magnitude weight times a Novelty weight.
 - The Explanatory track uses fixed weights set before the freeze (section 21).
-- The Predictive track receives the raw components and learns their weights within each training window.
-- Statement counts per combination and direct counterparty mentions per counterparty are also features.
+- The Predictive track receives the raw components and learns their weights within each training window: for every combination, the statements saying up less those saying down, apart by magnitude and by whether they are novel (new or changed) or reiterated.
+  Corporate control, by subtype, Reporting integrity and Idiosyncratic have no quantity direction, so they count their statements instead.
+- Statement counts per combination, net Tone per Channel and direct counterparty mentions per counterparty are also features.
 - The product's readable Shock card is rendered from the typed statements and their quotes, never from free-text summaries.
 
 ### 6.6 Event classification
@@ -471,22 +472,28 @@ Quantiles at 5, 10, 25, 50, 75, 90 and 95% of the outcome predicted at each Pred
 - Sector is the Fama-French 12 industry of the SIC code known then, unknown where the code is learnt only from a later filing.
 - Events per week counts the Universe's Events with Day 0 in the five sessions through the row's, as known by its Knowledge time; it reads 8-K items alone, so 6-K releases and officer changes, which need classification, are left out.
 - Calendar effects are Day 0's weekday, month and whether a market holiday follows it.
-- Past reaction magnitudes, past Transfer and the Post-reaction prices are outcomes, so they join only after the Pre-registration tag; Shock card, Link and pair features wait for the Research model's outputs.
+- Content is a table per Event and moment that knows it: at the Release moment from the disclosures accepted by the first acceptance, at Post-reaction from all of them; a surprise measure is the first known disclosure's that has one, and an item's guidance change the mean over its horizons.
+- A pair's Target state follows the Source's rule, the latest rows known strictly before the cutoff, and its Link features come from the evidence filed by the Event's first acceptance, at which the Targets are decided; evidence count and Link age run from the first report that stated the Link, the Link count is of open Links with other Listed firms, and the Unnamed dependency share is the largest share of revenue that the Target's latest report attributes to one unnamed customer.
+- Baseline-connection indicators are the same SIC three-digit code, the pair's trailing return correlation as of Day −21 with whether the Target is among the Source's top 20 by it, and whether the two were product-similarity peers in the latest month closed.
+- Past reaction magnitudes and past Transfer are means over the last eight earlier Events whose Announcement window closed before the cutoff.
+  They and the Post-reaction prices are outcomes, so they join only after the Pre-registration tag; the content and pair tables hold none and wait only for the Research model's outputs.
 
 ### 11.3 Models
 
 - Baselines are a volatility-scaled zero-mean distribution, the Source reaction times return correlation, and the average Transfer to industry peers.
-- The main model is gradient-boosted quantile regression (LightGBM, pinball loss).
+- The main model is gradient-boosted quantile regression (LightGBM, pinball loss), which forecasts in units of the firm's own volatility before the Event, so it starts from the volatility baseline.
 - The linear quantile twin uses the same features with only the theory's interactions and is preferred if it matches the main model.
 - Baseline networks and content representations (none, FinBERT sentiment, the taxonomy) are swappable inputs to the main model.
-- Hyperparameters are tuned on the last training year of each fold with a fixed search budget, and crossing quantiles are rearranged (Chernozhukov, Fernández-Val and Galichon 2010).
-- The product uses the model with the lowest walk-forward pinball loss, confirmed once on the Final holdout.
+- Feature representations are swappable too ([ADR-0027](adr/0027-autoencoder-comparison.md)): the main model reads the features themselves, the Latent values into which an autoencoder compresses them, or as many principal components.
+  The autoencoder is pretrained in each fold on the rows its model is fitted on, without outcomes, then frozen, and used for nothing but the compression; whether the main model forecasts better with it or without it is H4d.
+- Hyperparameters are tuned on the last training year of each fold with a fixed search budget, equal for every representation, and crossing quantiles are rearranged (Chernozhukov, Fernández-Val and Galichon 2010).
+- The product uses the model with the lowest walk-forward pinball loss among those that read the features themselves, whose attributions name them, confirmed once on the Final holdout.
 - Every forecast carries TreeSHAP attributions for the tree models.
 
 ## 12. Calibration and portfolio impact
 
-- Quantiles are calibrated with conformalized quantile regression on the most recent 12 months of resolved forecasts within each fold's training period ([ADR-0014](adr/0014-calibrated-risk.md)).
-- Calibration is separate per Calibration group: VIX tercile, Event class, size tercile and Target role.
+- Quantiles are calibrated with conformalized quantile regression on the most recent 12 months of resolved forecasts within each fold's training period, in the units of volatility they are forecast in, so a volatile firm's range widens by more than a calm one's ([ADR-0014](adr/0014-calibrated-risk.md)).
+- Calibration is separate per Calibration group: VIX tercile, by the breakpoints of the sessions the model was fitted on, Event class, size tercile and Target role.
 - Adaptive conformal inference updates the miscoverage level online through each walk-forward year in its dynamically tuned form (Gibbs and Candès 2024), which weights a grid of step sizes by their recent loss, so no step size is fixed in advance (section 21).
 - The product shows the Expected impact with 80% Impact ranges and 95% stress ranges.
 - Research reports coverage at 50, 80, 90 and 95% per group, interval width, the interval score and pinball loss.
@@ -499,9 +506,10 @@ Quantiles at 5, 10, 25, 50, 75, 90 and 95% of the outcome predicted at each Pred
 ## 13. Evaluation protocol
 
 - Walk-forward evaluation predicts each year from 2020 with expanding training windows of at least three years and a 20-trading-day embargo.
-- The Final holdout covers Events from November 2024 onward and is opened exactly once with frozen models.
+- The Final holdout covers Events from November 2024 onward and is opened exactly once with frozen models, by the git tag `final-holdout`; until then the walk-forward leaves its Events out ([ADR-0015](adr/0015-preregistration.md)).
 - Forecast comparisons use Diebold-Mariano tests and the Model Confidence Set (Hansen, Lunde and Nason 2011).
-- Coverage uses Kupiec (1995) and Christoffersen (1998) tests per Calibration group.
+- Coverage and the independence of misses are tested per Calibration group, after Kupiec (1995) and Christoffersen (1998).
+- Forecasts made for one session share its news, so every test takes a session, not a forecast, as its unit: losses are averaged within each session first (Gu, Kelly and Xiu 2020), and misses are summed by it.
 - The hypotheses are in [docs/preregistration.md](preregistration.md), frozen by a tagged commit after the network and Shock cards are built and intrinsically validated, and before any outcome is joined to Events ([ADR-0015](adr/0015-preregistration.md)).
 - Every pre-registered hypothesis is reported, and anything added after the freeze is labeled post hoc.
 - Live forecasts in the Prospective forecast log are evaluated for coverage as a prospective test.
@@ -509,7 +517,7 @@ Quantiles at 5, 10, 25, 50, 75, 90 and 95% of the outcome predicted at each Pred
 ## 14. Data engineering
 
 - Raw files are immutable and content-addressed, documents kept compressed under the address of their content; derived tables are Parquet datasets computed with DuckDB and Polars; the API reads a DuckDB file published from the results ([ADR-0016](adr/0016-data-storage.md)).
-- Pipeline steps are plain Python functions in one registry, partitioned per filing for extraction, per corpus for Events and their features, and per year for company features and walk-forward; a small runner recomputes only stale partitions, and the live pipeline calls the same steps ([ADR-0017](adr/0017-pipeline-and-reproducibility.md)).
+- Pipeline steps are plain Python functions in one registry, partitioned per filing for extraction, per corpus for Events and their features, per year for company features, and per outcome, test year and forecaster for the walk-forward evaluation; a small runner recomputes only stale partitions, and the live pipeline calls the same steps ([ADR-0017](adr/0017-pipeline-and-reproducibility.md)).
 - A partition's fingerprint covers what it reads as known at its Knowledge time: its own filing's row, its Source's rows known by then, or a whole table as known then, with ends learnt later read as open, so a new snapshot leaves earlier partitions current unless something known before them changed.
 - While a step computes, it can read nothing that its partition's fingerprint does not cover, so an incremental build equals a fresh one; a whole table declared as known at a moment is the one exception, which a lookup built once, such as the Resolver, reads whole and filters to that moment itself.
 - Checks cover schema, value ranges, coverage (price sanity, ticker-map coverage, Link record fields) and leakage, and failures block downstream steps.
@@ -531,7 +539,7 @@ The architecture keeps every deferred item addable without restructuring:
 - **Data providers**: interfaces for prices, headlines, option quotes and calendars, so paid or display-licensed feeds replace free ones without touching research code.
 - **Language-model tasks**: each is a versioned prompt, an output schema and a validator, so a verifier, an identification step or a new extraction is a new task.
 - **Pipeline**: new analyses are new steps over existing tables, and the steps can become Dagster assets.
-- **Predictive models**: one registry with a common quantile interface.
+- **Predictive models**: one registry of forecasters, each a Feature representation and a model behind common interfaces, with its tuning trials.
 - **API and clients**: a versioned API and a shared TypeScript package, ready for a web app.
 
 ## 15. Live system
@@ -611,6 +619,7 @@ Work that depends on no earlier phase runs in parallel with it: the app on its o
 9. Context-aware delivery and its field study (Ambient Intelligence), built alongside phase 6; the field study runs in the first earnings season once it and the app's live polling work.
 10. Predictive track walk-forward, calibration and portfolio aggregation (Applied Machine Learning); the app switches to Impact ranges and the Prospective forecast log starts.
     Its feature tables hold no outcomes, so they are built alongside phase 6; its models wait for phase 8, since outcomes join Events only after the Pre-registration.
+    Its code, from the feature tables to the comparison with and without an autoencoder, is written and tested before the freeze, on synthetic data.
 11. Final holdout opened once; thesis written.
 
 ## 19. Thesis outline
@@ -658,6 +667,7 @@ Notes for writing accumulate in [docs/thesis/notes.md](thesis/notes.md).
 | Control pair size tolerance | Within 0.5 in log market capitalization |
 | Equivalence margin | One tenth of the mean absolute estimate across predicted-nonzero cells of the same role |
 | Conformal calibration window | The most recent 12 months of resolved forecasts in the training period |
+| Predictive track's tuning, autoencoder and tests | Listed in the [Pre-registration](preregistration.md#predictive-track) |
 | Adaptive conformal step sizes | The grid 0.001, 0.002, 0.004, ..., 0.128, with weights and mixing set for intervals of 500 forecasts per Calibration group, as in Gibbs and Candès (2024) |
 | Baseline range volatility half-life | 20 sessions: the lowest QLIKE loss of next-day variance forecasts among 10 to 120 sessions on the development sample's days without Events, 2021-2023 |
 | Notification defaults (product only) | Holding Expected impact of at least 1% or 80% range width of at least 4%; portfolio Expected impact of at least 0.25% |

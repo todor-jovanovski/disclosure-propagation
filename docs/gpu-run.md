@@ -41,6 +41,7 @@ The critical path runs through the author's labels, not through the GPU: the mai
 3. Run both candidates on the gold corpus, then `disprop gold evaluate --split development` once the development split is labeled; the decision rule picks the model.
 4. Fetch the full corpus's documents (about 1.8 million requests at SEC's ten a second, two to three days, on the machine that will hold the store: about 45 GB of compressed raw documents and 30 GB of tables).
 5. Run the full corpus with the chosen model, in the order below.
+6. Freeze the Pre-registration and run the forecasts and their comparison, which need no GPU ([below](#after-the-freeze-the-predictive-track)).
 
 ## Serving
 
@@ -103,13 +104,14 @@ The steps in dependency order, each resuming from the cache when restarted:
 for step in brand_names disclosure_classes events release_kinds reported_figures guidance \
     figure_checks surprise_measures guidance_changes shock_statements unmasked_quotes novelty \
     statement_counterparties shock_cards link_records unnamed_dependencies resolved_link_records \
-    link_evidence links event_features; do
+    link_evidence links event_features event_pairs event_content pair_features; do
   uv run disprop run "$step" || break
 done
 uv run disprop api publish
 ```
 
 Never add `--upstream`: it would fetch a new SEC snapshot and rebuild the tables built on it.
+The last three build the forecasts' rows without any outcome, so on the development corpus they show early whether the models' outputs become features as intended.
 For the Gold set, `DISPROP_CORPUS=gold` runs the same steps for a candidate, and `prefill_passages`, `prefill_classes` and `prefill_cards` with `DISPROP_PREFILL_*` for the pre-fill.
 `uv run disprop steps --stale` shows what is missing or stale before and after.
 
@@ -126,3 +128,30 @@ Before it starts, the author decides its scope, since the estimate above is seve
 - Shock cards for every Event, or for Events whose Source has a Link and a random sample of the rest, which keeps RQ2's Source reactions and RQ3's Transfer while cutting about a fifth of the GPU time.
 - Whether the main model must also fit the compute: Gemma 3 27B would take months for the full corpus on these cards, while the decision rule weighs only accuracy.
 - Both cards for the full corpus, as one server with `--data-parallel-size 2`: two replicas behind one endpoint, halving the time.
+
+## After the freeze: the Predictive track
+
+The forecasts, and the comparison of LightGBM with and without an autoencoder ([ADR-0027](adr/0027-autoencoder-comparison.md)), run on any CPU from the full corpus's tables.
+They need, in this order:
+
+1. The full corpus's steps above, `event_pairs`, `event_content` and `pair_features` among them.
+2. The labels, and with them the choice of the Research model.
+3. The items under "To settle before the freeze" in [preregistration.md](preregistration.md), then the author's tag on its commit: `git tag preregistration`.
+   Every step below refuses to run without it.
+4. PyTorch, for the autoencoder: `uv sync --extra autoencoder`.
+
+Then:
+
+```sh
+export DISPROP_CORPUS=full
+uv run disprop forecast compare --task release-transfer   # the primary comparison, H4d
+uv run disprop forecast compare                           # every other outcome and moment
+uv run disprop forecast report > comparison.md            # the report again, at any time
+```
+
+`compare` brings the outcomes and the forecasts' rows up to date, tunes and forecasts each test year from 2020 to October 2024 with every forecaster, scores and tests them, and prints the report.
+It skips whatever is current, so a run stopped at any point goes on where it was, and `disprop steps --stale` shows what is left.
+Measured on the author's MacBook (M3, 16 GB) with 1.1 million stand-in rows of 493 columns, the last test year takes 12 minutes to tune on the features, 11 with the autoencoder and 4 with principal components, and the first 1, 8 and 1; from these the primary comparison takes about two and a half hours and all six outcomes about ten, the autoencoder's training half of it.
+A partition needs about 6 GB of memory, and twice the linked pairs would need twice that.
+It uses every core; on a machine shared with others, `OMP_NUM_THREADS=8` before the command leaves the rest free.
+The Final holdout stays out of all of it until the author opens it, once, with `git tag final-holdout` on the commit whose models are final; `uv run disprop forecast compare --holdout` then forecasts and compares it the same way.

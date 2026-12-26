@@ -16,9 +16,10 @@ Phase 3 (network and Shock cards on the development sample) is in progress: the 
 FinBERT, the sentiment baseline, has rated the development corpus's 789 Event disclosures (`uv sync --extra finbert`).
 The language-model steps are written and wait for the in-house GPU: Link extraction and entity resolution, the 6-K Earnings Event and CEO or CFO classifications, and the Shock card tasks (brand names for Masking, Reported figures with the Release kind, Shock statements, Novelty and statement counterparties); so are the CPU steps around them: Links with Validity periods, Events merged from classified disclosures, Masking, the XBRL check of Reported figures, the surprise measures (SUE, revenue surprise and guidance change), the Shock card assembly and the quotes read back as filed for the app.
 They compute their partitions at once against a batching server, and [docs/gpu-run.md](docs/gpu-run.md) gives the serving, the server check (`disprop model check`), the order of the runs and their measured cost: hours for the development and gold corpora, three to five weeks of one RTX 3090 for the full corpus.
-The analysis that follows the Pre-registration is written and tested on synthetic data, and refuses to run on the store before the `preregistration` tag: Event pairs with Control pairs, outcomes, the Explanatory track's estimators and placebos, H1's quarterly Supply pairs and regression on revenue growth from XBRL, and the Predictive track's models, walk-forward evaluation, conformal calibration, coverage and comparison tests and portfolio ranges; [docs/preregistration.md](docs/preregistration.md) is drafted in full for the freeze.
+The analysis that follows the Pre-registration is written and tested on synthetic data, and refuses to run on the store before the `preregistration` tag: Event pairs with Control pairs, outcomes, the Explanatory track's estimators and placebos, H1's quarterly Supply pairs and regression on revenue growth from XBRL, and the Predictive track from its content, Link and pair features through walk-forward forecasts, conformal calibration, coverage and comparison tests to portfolio ranges; [docs/preregistration.md](docs/preregistration.md) is drafted in full for the freeze.
+The Predictive track compares LightGBM on the features with LightGBM on the values a pretrained autoencoder compresses them into, as the Applied Machine Learning course asked ([ADR-0027](docs/adr/0027-autoencoder-comparison.md)); once the full corpus has run and the Pre-registration is tagged, `disprop forecast compare` runs it on a CPU ([docs/gpu-run.md](docs/gpu-run.md#after-the-freeze-the-predictive-track)).
 Customer concentration facts from SEC's Financial Statement and Notes Data Sets, the external check of Supply links, are fetched for the development sample's years.
-The forecasting feature tables that hold no outcome, built alongside phase 6 for the Predictive track (phase 10), are done: company and market regime features by session, each row with its Knowledge time, and the Event features step, which runs once Events exist.
+The forecasting feature tables that hold no outcome, built alongside phase 6 for the Predictive track (phase 10), are done: company and market regime features by session, each row with its Knowledge time, and the Event, content and pair features steps, which run once Events, Shock cards and Links exist.
 Phase 4 (the API and the mobile app) runs on the tables that exist: the app replays any past moment with only what was known then, and the model steps' tables fill its Links and Shock cards once their GPU run lands; Exposure and the Track record wait for the Predictive track (phase 10).
 Context-aware delivery (the Ambient Intelligence component, phase 9) is built on the device: sensing, Interruptibility rules, the rule and learned delivery policies with their decision log, the Digest and the home-screen widget, from a Baseline Urgency the API gives each update.
 The live system's first stage is built ([ADR-0025](docs/adr/0025-live-filings-and-silent-push.md)): a loop reads new filings from EDGAR's Latest Filings feed and daily index after the last bulk file kept, publishes them, wakes the app with silent pushes through Expo, fetches news headlines every half hour and refreshes prices nightly; it waits for its deployment on the GPU machine and the accounts remote push needs, and the field study for an earnings season.
@@ -31,6 +32,7 @@ Phase 5 (the Gold set) has begun: its sample is drawn into `gold/` ([ADR-0012](d
 - A contact for SEC's EDGAR, which needs no key: SEC's fair-access policy asks every client to declare a User-Agent with a name and an email, set as `DISPROP_SEC_USER_AGENT`, and the client keeps to its request rate.
 - An [Alpaca](https://alpaca.markets) account, where a free paper-trading account's API keys give the daily prices, corporate actions, the asset list and the news headlines the app shows (`DISPROP_ALPACA_KEY_ID`, `DISPROP_ALPACA_SECRET_KEY`).
 - For the FinBERT baseline only: the `finbert` extra (`uv sync --extra finbert`), which adds PyTorch and Transformers and downloads the model from Hugging Face on first use; it runs on a CPU, Apple's GPU or CUDA.
+- For the comparison with an autoencoder only: the `autoencoder` extra (`uv sync --extra autoencoder`), which adds PyTorch; it trains on a CPU.
 - For the language-model steps only: an OpenAI-compatible server, such as vLLM on a GPU, serving the Research model `openai/gpt-oss-20b` with a context of at least 16,384 tokens (`DISPROP_LLM_*`); every other step runs on a laptop, and [docs/gpu-run.md](docs/gpu-run.md) says how to serve, check and run the models and how long each run takes.
 - For the app: Node.js 24.3 or later, pnpm in the version `package.json` names, and Xcode or the Android SDK for a local build, the latter with `ANDROID_HOME` set to it.
 - For the app on an iPhone: the paid Apple Developer Program's team in Xcode, or a free Personal Team, whose development build leaves out remote push and Time Sensitive notifications.
@@ -67,6 +69,13 @@ DISPROP_CORPUS=gold uv run disprop run prefill_passages    # the Qwen3 pre-fill 
 uv run disprop gold evaluate --split development           # measure the Research model's outputs
 ```
 
+The Predictive track's forecasts wait for the Pre-registration tag; one command brings them up to date and compares LightGBM with and without an autoencoder:
+
+```sh
+DISPROP_CORPUS=full uv run disprop forecast compare  # or --task release-transfer: the primary comparison alone
+DISPROP_CORPUS=full uv run disprop forecast report   # the report again, as Markdown
+```
+
 ## Running the API and the app
 
 ```sh
@@ -85,7 +94,7 @@ pnpm check                   # types, lint, formatting, tests, generated files c
 ## Repository layout
 
 - `src/disprop/`: the Python package: storage, the step runner and checks (`pipeline.py`, `tables.py`, `raw.py`, `checks.py`), document text, sectioning, the passage filter and entity-resolution candidates (`documents.py`, `sectioning.py`, `passages.py`, `entities.py`, with term lists in `terms/`), the Research model's client and tasks (`llm.py`, `research_model.py`, `extraction.py`, `resolution.py`, `classification.py`, `masking.py`, `figures.py`, `statements.py`, `novelty.py`), surprise measures (`surprises.py`), Links and baselines (`network.py`, `baseline_networks.py`, `baseline_ranges.py`), Fama-French 12 sectors (`sectors.py`), data source clients (`sources/`) and pipeline steps (`steps/`).
-- `src/disprop/forecast/`: the Predictive track (Applied Machine Learning): its feature tables so far.
+- `src/disprop/forecast/`: the Predictive track (Applied Machine Learning): its feature tables (`features.py`, `content.py`, `pair_features.py`, `past_outcomes.py`), the rows and tasks forecast (`rows.py`, `tasks.py`), representations, models and forecasters (`representations.py`, `autoencoder.py`, `models.py`, `forecasters.py`), walk-forward forecasts with calibrated ranges (`walkforward.py`, `conformal.py`, `forecasts.py`), the comparison and its report (`evaluation.py`, `comparison.py`, `report.py`) and portfolio ranges (`portfolio.py`).
 - `src/disprop/gold/`: the Gold set: its draw, the gold corpus, the labels, the labeling tool and the evaluation.
 - `gold/`: the drawn Gold set sample and the author's labels, the one exception to keeping data out of git ([ADR-0023](docs/adr/0023-gold-set-in-git.md)).
 - `tests/`: unit tests for every module.
