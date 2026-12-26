@@ -123,6 +123,26 @@ def test_the_autoencoder_keeps_what_no_straight_line_can() -> None:
 
 
 @needs_torch
+def test_the_autoencoder_holds_for_events_it_has_not_seen() -> None:
+    # Fewer Events than the network has hidden units, each repeated for its Targets: what their
+    # twenty columns share is learnt, what each of them is by chance is not.
+    def rows_of(events: int, seed: int) -> np.ndarray:
+        rng = np.random.default_rng(seed)
+        shared = rng.normal(size=(events, 4)) @ np.random.default_rng(9).normal(size=(4, 20))
+        content = shared + 2 * rng.normal(size=(events, 20))
+        return np.repeat(content, 10, axis=0).astype(np.float32)
+
+    seen, unseen = rows_of(150, 1), rows_of(300, 2)
+    groups = ["content"] * 20
+    kept = {}
+    for dropout in (0.0, 0.3):
+        network = Network(hidden=(256, 128), dropout=dropout, updates=1_500, batch=256)
+        fitted = Autoencoder(size=4, network=network).fit(seen)
+        kept[dropout] = fitted.variance_kept(unseen, groups)["all"]
+    assert kept[0.3] > kept[0.0] + 0.05
+
+
+@needs_torch
 def test_training_leaves_pytorch_out_of_the_process() -> None:
     import subprocess
     import sys

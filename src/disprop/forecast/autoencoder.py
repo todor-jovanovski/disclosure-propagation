@@ -1,8 +1,11 @@
 """The autoencoder's network: trained with PyTorch, then run as plain matrices (ADR-0027).
 
 It narrows its input through hidden layers to a few latent values and widens them back, trained to
-return its own input with the least squared error (Hinton and Salakhutdinov 2006). The shape and
-the training were fixed on feature rows alone (docs/thesis/notes.md, chapter 7).
+return its own input with the least squared error (Hinton and Salakhutdinov 2006). An Event's
+features repeat for each of its Targets, so a year of rows holds far fewer distinct ones than it
+seems, and a network this wide would learn them by heart: dropout keeps what it learns true of the
+next year's Events. The shape and the training were fixed on feature rows alone
+(docs/thesis/notes.md, chapter 7).
 
 Training runs in a process of its own: PyTorch and LightGBM each bring an OpenMP runtime, and
 macOS ends a process that loads both. It runs on the CPU, where the same rows and seed gave the
@@ -32,6 +35,8 @@ class Network:
     long and fast they train."""
 
     hidden: tuple[int, ...] = (512, 256)
+    # The share of each hidden layer's units left out of every update (Srivastava et al. 2014).
+    dropout: float = 0.1
     updates: int = 6_000
     batch: int = 1_024
     # The peak learning rate of a one-cycle schedule (Smith and Topin 2019), under AdamW.
@@ -47,9 +52,13 @@ def train(rows: np.ndarray, size: int, network: Network, seed: int) -> tuple[Lay
     torch.manual_seed(seed)
 
     def build(widths: Sequence[int]) -> Any:
-        layers = [torch.nn.Linear(wide, narrow) for wide, narrow in pairwise(widths)]
-        between = [module for layer in layers for module in (layer, torch.nn.GELU())]
-        return torch.nn.Sequential(*between[:-1])
+        *hidden, last = [torch.nn.Linear(wide, narrow) for wide, narrow in pairwise(widths)]
+        modules = [
+            module
+            for layer in hidden
+            for module in (layer, torch.nn.GELU(), torch.nn.Dropout(network.dropout))
+        ]
+        return torch.nn.Sequential(*modules, last)
 
     widths = [rows.shape[1], *network.hidden, size]
     encoder, decoder = build(widths), build(widths[::-1])
