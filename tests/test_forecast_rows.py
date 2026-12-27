@@ -11,10 +11,11 @@ from disprop.forecast.content import content_partition
 from disprop.forecast.past_outcomes import PAST_OUTCOMES_SCHEMA
 from disprop.forecast.rows import (
     ForecastRows,
+    Sample,
     content_moment,
-    evaluated_events,
     forecast_rows,
     load_rows,
+    sampled_events,
 )
 from disprop.forecast.tasks import TASKS, task_named
 from disprop.forecast.walkforward import (
@@ -133,26 +134,37 @@ def test_nothing_is_loaded_before_its_tag(
     context, task = forecast_runner.context, TASKS[0]
     monkeypatch.setattr(preregistration, "_has_tag", lambda repository, tag: False)
     with pytest.raises(NotFrozenError):
-        load_rows(context, CORPUS, task, holdout=False)
+        load_rows(context, CORPUS, task, Sample.WALK_FORWARD)
     monkeypatch.setattr(
         preregistration, "_has_tag", lambda repository, tag: tag == preregistration.TAG
     )
-    with pytest.raises(HoldoutClosedError):
-        load_rows(context, CORPUS, task, holdout=True)
+    for sample in (Sample.HOLDOUT, Sample.EVERYTHING):
+        with pytest.raises(HoldoutClosedError):
+            load_rows(context, CORPUS, task, sample)
 
 
-def test_the_final_holdout_stays_out_until_it_is_evaluated() -> None:
+def test_each_sample_ends_where_it_should() -> None:
+    windows = {
+        "before": (date(2024, 10, 30), date(2024, 10, 31)),
+        "straddling its start": (date(2024, 10, 31), date(2024, 11, 4)),
+        "first": (date(2024, 11, 1), date(2024, 11, 1)),
+        "last": (date(2026, 10, 30), date(2026, 11, 3)),
+        "after": (date(2026, 11, 2), date(2026, 11, 2)),
+    }
     events = pl.DataFrame(
         {
-            "event_id": ["before", "straddling", "inside"],
-            "day0": [date(2024, 10, 30), date(2024, 10, 31), date(2024, 11, 1)],
-            "window_end": [date(2024, 10, 31), date(2024, 11, 4), date(2024, 11, 1)],
+            "event_id": list(windows),
+            "day0": [day0 for day0, _ in windows.values()],
+            "window_end": [end for _, end in windows.values()],
         }
     )
-    walked = evaluated_events(events, holdout=False)
-    assert walked.get_column("event_id").to_list() == ["before", "straddling"]
-    held = evaluated_events(events, holdout=True)
-    assert held.get_column("event_id").to_list() == ["before", "inside"]
+
+    def held(sample: Sample) -> list[str]:
+        return sampled_events(events, sample).get_column("event_id").to_list()
+
+    assert held(Sample.WALK_FORWARD) == ["before", "straddling its start"]
+    assert held(Sample.HOLDOUT) == ["before", "first", "last"]
+    assert held(Sample.EVERYTHING) == list(windows)
 
 
 def weekdays(first: date, last: date) -> list[date]:

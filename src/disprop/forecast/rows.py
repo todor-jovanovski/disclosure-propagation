@@ -10,11 +10,12 @@ categories as one indicator per value, ordered levels as their rank, and a missi
 The sample follows the Pre-registration. A forecast needs its outcome and a qualified firm, a
 Target with an Event of its own in the window is left out of Transfer, Pre-event forecasts exist for
 scheduled releases and Release forecasts for Events with Filing lag zero. Events of the Final
-holdout are left out until it is opened.
+holdout are left out until it is opened, and those after it are only for the product's models.
 """
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from enum import StrEnum, auto
 
 import numpy as np
 import polars as pl
@@ -28,7 +29,12 @@ from disprop.forecast.content import (
 from disprop.forecast.tasks import SOURCE_ROLE, TARGET_ROLES, ForecastTask, Moment
 from disprop.network import LEVELS
 from disprop.pipeline import Context, Read
-from disprop.preregistration import FINAL_HOLDOUT_START, require_frozen, require_opened
+from disprop.preregistration import (
+    FINAL_HOLDOUT_END,
+    FINAL_HOLDOUT_START,
+    require_frozen,
+    require_opened,
+)
 from disprop.sectors import SECTORS
 from disprop.sessions import with_ordinals
 from disprop.steps.events import MATERIAL_ITEMS
@@ -354,15 +360,30 @@ def _extras(rows: pl.DataFrame, tones: pl.DataFrame) -> dict[str, np.ndarray]:
     return {name: found.get_column(name).to_numpy() for name in found.columns}
 
 
-def evaluated_events(events: pl.DataFrame, *, holdout: bool) -> pl.DataFrame:
-    """The Events a walk-forward evaluation may use, or, for the Final holdout, those before it
-    and its own, without the few whose Announcement window straddles its start: their Drift
-    belongs to the walk-forward years, although it starts in the holdout."""
-    if not holdout:
-        return events.filter(pl.col("day0") < FINAL_HOLDOUT_START)
-    return events.filter(
-        (pl.col("day0") >= FINAL_HOLDOUT_START) | (pl.col("window_end") < FINAL_HOLDOUT_START)
-    )
+class Sample(StrEnum):
+    """Whose Events a task's rows hold."""
+
+    # Those before the Final holdout.
+    WALK_FORWARD = auto()
+    # Those and the Final holdout's own, once it is opened.
+    HOLDOUT = auto()
+    # Every Event, those after the holdout too, once it is opened: what the product learns from.
+    EVERYTHING = auto()
+
+
+def sampled_events(events: pl.DataFrame, sample: Sample) -> pl.DataFrame:
+    """The sample's Events. The Final holdout's leaves out the few whose Announcement window
+    straddles its start: their Drift belongs to the walk-forward years, although it starts in the
+    holdout."""
+    day0 = pl.col("day0")
+    if sample is Sample.WALK_FORWARD:
+        return events.filter(day0 < FINAL_HOLDOUT_START)
+    if sample is Sample.HOLDOUT:
+        return events.filter(
+            day0.is_between(FINAL_HOLDOUT_START, FINAL_HOLDOUT_END)
+            | (pl.col("window_end") < FINAL_HOLDOUT_START)
+        )
+    return events
 
 
 def content_moment(moment: Moment) -> Moment:
@@ -381,13 +402,13 @@ def row_reads(corpus: str, task: ForecastTask) -> dict[str, Read]:
     }
 
 
-def load_rows(context: Context, corpus: str, task: ForecastTask, *, holdout: bool) -> ForecastRows:
+def load_rows(context: Context, corpus: str, task: ForecastTask, sample: Sample) -> ForecastRows:
     """A corpus's rows for a task, with the Final holdout's Events only where it is opened.
 
     The latest task's rows are kept for the partitions that read them next.
     """
     require_frozen()
-    if holdout:
+    if sample is not Sample.WALK_FORWARD:
         require_opened()
 
     def build() -> ForecastRows:
@@ -401,7 +422,7 @@ def load_rows(context: Context, corpus: str, task: ForecastTask, *, holdout: boo
         return forecast_rows(
             task,
             tables.read("outcomes", [corpus]),
-            evaluated_events(tables.read("events", [corpus]), holdout=holdout),
+            sampled_events(tables.read("events", [corpus]), sample),
             tables.read("event_features", [corpus]),
             tables.read("event_content", [content_partition(corpus, moment)], columns),
             tables.read("pair_features", [corpus]),
@@ -411,5 +432,5 @@ def load_rows(context: Context, corpus: str, task: ForecastTask, *, holdout: boo
         )
 
     return context.shared(
-        f"forecast rows/{corpus}/{task.name}/{holdout}", ROW_INPUTS, build, slot="forecast rows"
+        f"forecast rows/{corpus}/{task.name}/{sample}", ROW_INPUTS, build, slot="forecast rows"
     )

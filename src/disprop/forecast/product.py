@@ -49,6 +49,7 @@ from disprop.forecast.past_outcomes import past_inputs, past_outcomes
 from disprop.forecast.rows import (
     ROW_INPUTS,
     ForecastRows,
+    Sample,
     content_moment,
     forecast_rows,
     load_rows,
@@ -469,7 +470,7 @@ def _model_parts(partition: str) -> tuple[str, ForecastTask, date]:
 def _product_models(context: Context, partition: str) -> pl.DataFrame:
     corpus, task, trained_on = _model_parts(partition)
     require_opened()
-    rows = load_rows(context, corpus, task, holdout=True)
+    rows = load_rows(context, corpus, task, Sample.EVERYTHING)
     model = None if rows.frame.is_empty() else train(rows, trained_on)
     return pl.DataFrame(model.rows() if model else [], schema=PRODUCT_MODELS_SCHEMA)
 

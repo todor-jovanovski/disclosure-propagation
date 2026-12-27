@@ -22,6 +22,7 @@ from disprop.forecast.forecasters import (
 from disprop.forecast.tasks import PRIMARY, ForecastTask, Moment
 from disprop.forecast.walkforward import HOLDOUT
 from disprop.manifest import run_manifest
+from disprop.preregistration import FINAL_HOLDOUT_END, FINAL_HOLDOUT_START
 from disprop.tables import Tables
 
 SIGNIFICANCE = 0.05
@@ -313,8 +314,8 @@ def comparison_report(tables: Tables, spans: Sequence[Span]) -> str:
 def periods_covered(span: str, first: str, last: str) -> str:
     if span == HOLDOUT.name:
         return (
-            f"The Final holdout, from {HOLDOUT.start:%-d %B %Y}, forecast by models trained "
-            "before it."
+            f"The Final holdout, {FINAL_HOLDOUT_START:%-d %B %Y} to {FINAL_HOLDOUT_END:%-d %B %Y},"
+            " forecast by models trained before it."
         )
     return f"Forecasts of {first} to {last}, each year's by models trained on the years before it."
 

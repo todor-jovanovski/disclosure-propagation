@@ -308,7 +308,7 @@ The record of hypotheses, the Sign matrix, metrics and decision rules, frozen by
 _Avoid_: Analysis plan, protocol
 
 **Final holdout**:
-The Events after the Training cutoff plus a safety margin, evaluated exactly once with frozen models.
+The two years of Events after the Training cutoff plus a safety margin, November 2024 through October 2026, evaluated exactly once with frozen models.
 _Avoid_: Test set, out-of-sample period
 
 **Lookahead**:

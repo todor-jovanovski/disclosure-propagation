@@ -41,7 +41,7 @@ The reasons behind the design are in [ADR-0027](../adr/0027-autoencoder-comparis
 
 ## Evaluation
 
-- Walk-forward by year from 2020, and a single-use Final holdout from November 2024, which stays closed until the tag `final-holdout` opens it.
+- Walk-forward by year from 2020, and a single-use Final holdout from November 2024 through October 2026, which stays closed until the tag `final-holdout` opens it.
 - Pinball loss, interval score, and coverage per Calibration group with tests by session; Diebold-Mariano tests and the Model Confidence Set.
 
 ## Running it

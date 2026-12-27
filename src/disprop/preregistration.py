@@ -18,9 +18,11 @@ from pathlib import Path
 TAG = "preregistration"
 # The tag of the commit whose frozen models open the Final holdout.
 HOLDOUT_TAG = "final-holdout"
-# The Final holdout starts three months after the latest Research model cutoff (spec 8, 13): it
-# holds the Events with Day 0 from this day on.
+# The Final holdout holds the Events with Day 0 from the first of these days through the last: it
+# starts three months after the latest Research model cutoff (spec 8, 13), and its end is fixed so
+# that its Events do not depend on when it is opened. Two years count every calendar month twice.
 FINAL_HOLDOUT_START = date(2024, 11, 1)
+FINAL_HOLDOUT_END = date(2026, 10, 31)
 
 
 class NotFrozenError(RuntimeError):

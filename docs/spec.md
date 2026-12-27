@@ -511,7 +511,7 @@ Quantiles at 5, 10, 25, 50, 75, 90 and 95% of the outcome predicted at each Pred
 ## 13. Evaluation protocol
 
 - Walk-forward evaluation predicts each year from 2020 with expanding training windows of at least three years and a 20-trading-day embargo.
-- The Final holdout covers Events from November 2024 onward and is opened exactly once with frozen models, by the git tag `final-holdout`; until then the walk-forward leaves its Events out ([ADR-0015](adr/0015-preregistration.md)).
+- The Final holdout covers Events from November 2024 through October 2026 and is opened exactly once with frozen models, by the git tag `final-holdout`; until then the walk-forward leaves its Events out ([ADR-0015](adr/0015-preregistration.md)).
 - Forecast comparisons use Diebold-Mariano tests and the Model Confidence Set (Hansen, Lunde and Nason 2011).
 - Coverage and the independence of misses are tested per Calibration group, after Kupiec (1995) and Christoffersen (1998).
 - Forecasts made for one session share its news, so every test takes a session, not a forecast, as its unit: losses are averaged within each session first (Gu, Kelly and Xiu 2020), and misses are summed by it.

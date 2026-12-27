@@ -69,7 +69,8 @@ class Period:
 
 
 HOLDOUT = Period("holdout", FINAL_HOLDOUT_START)
-# The Events of the Final holdout are left out of the rows, so the last year needs no end.
+# The rows end with their sample's last Event (`rows.Sample`), so neither the Final holdout nor the
+# last year, whose rows leave the holdout's Events out, needs an end.
 WALK_FORWARD: tuple[Period, ...] = tuple(
     Period(str(year), date(year, 1, 1), date(year + 1, 1, 1) if year < HOLDOUT.start.year else None)
     for year in range(FIRST_TEST_YEAR, HOLDOUT.start.year + 1)

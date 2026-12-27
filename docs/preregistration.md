@@ -25,7 +25,7 @@ Hypotheses that belonged to deferred parts of the design (Market nodes, two-hop 
 
 ## Sample
 
-- Events are the Universe's Earnings Events and Material Events with Day 0 from 2017-01-01 (spec 4.1, 4.2), as the `events` table builds them; the Final holdout holds those with Day 0 from 2024-11-01 and is opened exactly once, with frozen models, by the tag `final-holdout`, without which the Predictive track's steps leave its Events out.
+- Events are the Universe's Earnings Events and Material Events with Day 0 from 2017-01-01 (spec 4.1, 4.2), as the `events` table builds them; the Final holdout holds those with Day 0 from 2024-11-01 through 2026-10-31, two full years, and is opened exactly once, with frozen models, by the tag `final-holdout`, without which the Predictive track's steps leave its Events out.
 - A filing several registrants file together counts once, for the one in the Universe when it was accepted, the largest by market capitalization if several were.
 - An Event's Targets are the Listed firms linked to its Source by a Link open at its first acceptance as known then: renewal periods from the evidence and reports filed by then, except while either firm was known to be delisted: no trade of its shares for five sessions with a delisting notice from thirty days before the last one on, or for sixty without a notice (`disprop.pairs`, `disprop.delistings`).
 - A Target's role is its relation to the Source: Supplier, Customer or Competitor; its Link attributes are the strongest of the two sides' latest evidence filed by then within the Link's current Validity period.
@@ -185,7 +185,6 @@ Spec section 21 holds every parameter fixed before the freeze; these are the one
 
 - The settings proposed with ADR-0027 and ADR-0028, the twelve LightGBM settings and the twin's penalties among them, which stand unless changed before the tag.
 - The unit the Predictive track's models forecast in: the 60-session standard deviation stated above, or the stock's typical move, its mean absolute abnormal return weighted with a half-life of 20 sessions, which lost less on real returns without Events; and whether the main model needs a unit at all once it reads that move (thesis notes, chapter 7).
-- The Final holdout's last day, which nothing states yet, so that its Events do not depend on when it is opened; 31 October 2026 would give it two full years.
 - The full corpus's scope (every Event, or Events of linked Sources with a random sample of the rest) and the main Research model, which the Gold set's development split decides (spec 21).
 - Any field coarsened after the ambiguity checks of the Gold set (spec 9.1).
 

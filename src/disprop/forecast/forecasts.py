@@ -20,7 +20,7 @@ import polars as pl
 from disprop import checks
 from disprop.forecast.forecasters import FORECASTERS, Forecaster, Trial, forecasters_of
 from disprop.forecast.models import LEVELS
-from disprop.forecast.rows import ROW_INPUTS, ForecastRows, load_rows, row_reads
+from disprop.forecast.rows import ROW_INPUTS, ForecastRows, Sample, load_rows, row_reads
 from disprop.forecast.tasks import TASKS, ForecastTask, task_named
 from disprop.forecast.walkforward import (
     HOLDOUT,
@@ -152,7 +152,8 @@ def tuning_partitions(context: Context) -> list[str]:
 
 def load_fold(context: Context, run: Run) -> tuple[ForecastRows, Fold | None]:
     """The rows a run learns from and forecasts, and how they split."""
-    rows = load_rows(context, run.corpus, run.task, holdout=run.period == HOLDOUT)
+    sample = Sample.HOLDOUT if run.period == HOLDOUT else Sample.WALK_FORWARD
+    rows = load_rows(context, run.corpus, run.task, sample)
     if rows.frame.is_empty():
         return rows, None
     sessions = rows.frame.get_column("session").to_list()

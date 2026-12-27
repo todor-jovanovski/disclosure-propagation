@@ -30,7 +30,7 @@ from disprop.forecast.product import (
     served,
 )
 from disprop.forecast.prospective import ForecastLog, LogChangedError, commit
-from disprop.forecast.rows import load_rows
+from disprop.forecast.rows import Sample, load_rows
 from disprop.forecast.tasks import PRIMARY, task_named
 from disprop.forecast.walkforward import WALK_FORWARD
 from disprop.live import forecasts as live
@@ -192,7 +192,7 @@ def test_an_expected_release_is_forecast_before_it_happens(trained: Runner) -> N
     assert made.item(0, "session") == event["day0"]
     # It reads what the evaluated forecast of the Event read.
     live = pre_event_rows(trained.context, CORPUS, PRE_EVENT, now)
-    past = load_rows(trained.context, CORPUS, PRE_EVENT, holdout=True)
+    past = load_rows(trained.context, CORPUS, PRE_EVENT, Sample.EVERYTHING)
     assert live is not None and live.names == past.names
     same = past.frame.with_row_index("_row").filter(event_id=event["event_id"])
     firms = live.frame.with_row_index("_live").join(

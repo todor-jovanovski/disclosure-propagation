@@ -2,7 +2,7 @@
 
 - `effective_spreads`: every security's spread by month, from prices alone.
 - `explanatory_panel`: the Events' Targets and control firms with their outcomes. The span `main`
-  holds the Events before the Final holdout; `holdout` holds all of them, once it is opened.
+  holds the Events before the Final holdout; `holdout` holds the holdout's too, once it is opened.
 - `source_panel`: the Events with their Source's reaction and what is known of it.
 - `hypothesis_tests`: every test of H2, H3 and, on the span `holdout`, HL.
 - `placebo_tests`: the content tests on Rewired placebos, one partition a seed, and on
@@ -51,6 +51,7 @@ from disprop.outcomes import outcomes
 from disprop.pairs import event_pairs, own_events, while_listed
 from disprop.pipeline import Context, Read, Step
 from disprop.preregistration import (
+    FINAL_HOLDOUT_END,
     FINAL_HOLDOUT_START,
     is_opened,
     require_frozen,
@@ -102,7 +103,9 @@ def _events(context: Context, corpus: str, span: str) -> pl.DataFrame:
     events = tables.read("events", [corpus]).join(
         tables.read("event_features", [corpus], ["event_id", "cutoff"]), on="event_id"
     )
-    return events if span == HOLDOUT_SPAN else events.filter(pl.col("day0") < FINAL_HOLDOUT_START)
+    if span == HOLDOUT_SPAN:
+        return events.filter(pl.col("day0") <= FINAL_HOLDOUT_END)
+    return events.filter(pl.col("day0") < FINAL_HOLDOUT_START)
 
 
 def _with_state(context: Context, firms: pl.DataFrame, columns: Sequence[str]) -> pl.DataFrame:
