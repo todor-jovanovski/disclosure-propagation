@@ -440,6 +440,9 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   On the store: 250,722 company-quarters of 9,278 companies (87% from tagged quarters, 13% derived fourth quarters), about two thirds of the Universe's companies in every quarter (65.4% in the first quarter of 2016, 66.1% in 2022, 62.3% in 2026), since foreign private issuers tag only their years and banks rarely tag revenue.
   Checked against the companies' releases: Apple's fiscal quarter to 24 September 2022 (derived) is $90.146 billion against $83.360 billion a year earlier, and NVIDIA's quarters, which end late in January, April, July and October, fall in the calendar quarters they end in, as $7.643 billion for the one to 30 January 2022.
   Growth has long tails (1st and 99th percentiles -2.47 and +3.04, from milestone payments and first product sales), so the pre-registered regression winsorizes both growth variables at their 1st and 99th percentiles.
+- 2026-12-27: The customers that filers tag by name in XBRL concentration facts are resolved in a table of their own (`concentration_pairs`): 10,892 mentions of Supplier and Customer pairs in filings of 2015-2026, 4,565 with a share of the year's revenue (median 15%).
+  Tickers and first words are left out of the matching, since "Ford" is Forward Industries' ticker.
+  `disprop hypotheses network` compares the extracted Links with them and with the three baseline networks at each year's end.
 
 ## 5. Typing disclosure content (RQ2)
 
@@ -526,6 +529,11 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   In the annual figures of 15,304 annual reports with customer concentration facts (10-K, 20-F and 40-F, 2015-2026), a filer's largest tagged customer brings a median 23% of revenue (interquartile range 14-42%), its other tagged customers 13% (10-18%), and customers tagged below 10%, the threshold at which one must be reported (ASC 280-10-50-42), 6% (4-8%).
   So the largest customer counts as 23, a significant one as 13 and one merely mentioned as 6 percent where no share is stated.
   It reads no outcome and no label, so it could be fixed before either exists.
+- 2026-12-27: Decision: the Explanatory track's specification (ADR-0028): one row per Event and firm, each Sign matrix row alone and by role, terms stated by fewer than 30 Events left out, one aligned shock per role for Dependency, Drift and Lookahead.
+  Two defects of the estimator showed only when the whole chain ran on a synthetic store: terms without any variation got estimates from rounding, one of them "significant", because the pseudo-inverse kept directions a millionth of a billionth the size of the largest; and a test of novelty ran where nothing was reiterated.
+  Terms are now left out by rule, and collinear directions cut at a billionth.
+- 2026-12-27: The regression absorbs its fixed effect and sums its clustered covariance in chunks, so 5 million rows of 110 terms take 24 seconds and 5.2 GB on the MacBook.
+- 2026-12-27: Effective spreads from daily highs, lows and closes (Abdi and Ranaldo 2017), 731,358 security-months: the median by size quintile falls from 2.0% for the smallest firms to 0.19% for the largest in the monthly form, while the two-day form gives the largest 0.64%, far above quoted spreads, so the monthly form prices the calendar-time portfolios.
 
 ## 7. Forecasting calibrated impact (RQ4)
 
@@ -592,6 +600,10 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   Counting them in full, as Diebold and Mariano (1995) do and as Harvey, Leybourne and Newbold's correction assumes, brings that to 5 to 6%.
 - 2026-12-26: Fixed: the online calibration sorted the calibration scores at every update and rebuilt its list of unresolved forecasts at every row, hours of work for every test year of 200,000 forecasts and every forecaster; it now keeps the scores sorted and learns session by session.
   Outcomes are learnt in the order they resolve, and a level that would widen a range without bound takes the largest calibration score, so that interval scores stay finite.
+- 2026-12-27: Fixed before any use: a portfolio's range drew its holdings' errors with replacement within a past day, so two holdings could take the same error and move as one, and 80% ranges covered 90 to 93% on the synthetic store.
+  Drawn without replacement, and from another day where one runs out, 80% and 95% ranges cover within 3.5 points of nominal over 1,000 synthetic sessions, whether the errors of a day share a component (correlation 0.36) or not.
+- 2026-12-27: The linear twin's smoothed quantile regression (He et al. 2023) fits seven levels on 300,000 rows of 190 columns in 4 seconds, where exact quantile regression needs a linear program; on 20,000 rows its forecasts differ from statsmodels' by less than 0.03 on average, against outcomes with a spread above 1.
+- 2026-12-27: TreeSHAP over three quantile levels takes about 90 seconds for 200,000 forecasts of 493 features.
 
 ## 8. Lookahead and robustness
 
@@ -639,6 +651,7 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
 - 2026-12-21: Decision: the robustness run against same-day news reads each firm's own filings for every Event, since Benzinga's archive is gone and fiscal.ai's headlines start on 29 April 2026 (ADR-0026): a pair is removed when its firm, Target or control, filed an 8-K or 6-K of any item that the market could first react to inside the Source's Announcement window (`own_filing`), and, in a second version, when a headline about it was published from the close before the window through its close (`own_headline`), known only for windows from 29 April 2026 and null before.
   The own-filings version catches the news firms file themselves, results, guidance, agreements and Regulation FD releases, but not news others report about a firm; 5.5% of the Universe's company-sessions of 2017-2025 have a firm's own 8-K or 6-K reaching the market that session, so a one-session window removes about one pair in eighteen.
   FNSPID (Dong, Fan and Wang 2024), free news for S&P 500 firms through 2023, was rejected: it ends before the Final holdout, covers mostly large firms and dates many records only by day, too coarse for windows that start at a close.
+- 2026-12-27: Decision: construct-validity checks against the Source's own reaction before the freeze are dropped (ADR-0028), so no outcome is read before the tag at all.
 
 ## 9. The system
 
@@ -748,6 +761,11 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   The estimate of 5 December, a billion input tokens and a few days, counted neither the instructions repeated in every window, nor Novelty, entity resolution and statement counterparties, nor the 6-Ks' long interim reports (a median of 47,600 characters of narrative among screened 6-Ks).
   Gemma 3 27B, the candidate from another family, activates all 27 billion parameters a token against gpt-oss-20b's 3.6 billion, so its full-corpus run would take several times longer on these cards, which the Research model's decision rule (accuracy alone) does not weigh.
 - 2026-12-20: Raw documents are kept compressed with zlib under the SHA-256 of their content: filed HTML shrinks 11.8-fold at 159 MB/s (300 random documents of the raw store), so the full corpus's documents, about 296 GB of annual reports (4.6 MB a filing) and 216 GB of disclosures (0.36 MB), would take about 43 GB, and compressing the raw store already held freed 11.7 GB of its 19 GB; archives, which steps open in place, stay as they came.
+- 2026-12-27: The Baseline ranges' own Track record, over windows without the company's Events, 2016-2026: the 80% ranges held 79.7% of the time over one day and 79.8% over five, the 95% ranges 94.8% both (`baseline_coverage`), which the app now shows by size and over time.
+- 2026-12-27: Fixed before any Link was served: the extraction states shares of revenue in percent and the API read them as fractions, so every stated share above 0.3% would have given a Link its full weight, and the app would have shown 6,500% of revenue.
+  The serving database now turns them into fractions once.
+- 2026-12-27: The Implied move is the price of the at-the-money straddle that expires first after the release, over the stock's price, from Alpaca's free indicative quotes: Apple's for 31 December 2026 read 1.8% on 27 December.
+- 2026-12-27: Decision: live forecasts run in a loop of their own on a corpus of the last 800 days, and the Prospective forecast log chains each day's hash to the day before (ADR-0028).
 
 ## 10. Discussion, limitations and future work
 
@@ -771,6 +789,8 @@ Filled in during implementation.
 - Universe size: 4,601 (June 2016) to 5,377 (June 2023) companies a day, 5,061 on 7 December 2026; without market capitalization on 1 June 2023: 249.
 - Baseline range coverage 2017-2026 on days without Events: 79.9% (80% range) and 94.9% (95% range), one and five days (79.8% for the five-day 80% range since 2026-12-18); by size tercile 79.8-80.0%.
 - Forecasting feature tables: 13.7 million company-days and 2,748 sessions, 2016-2026; Events per week up to 1,506 (2022), 99.3% of them Earnings Events.
+- Performance delistings given a replacement return: 733 (454 on Nasdaq, 279 on NYSE and NYSE American; 299 after a bankruptcy).
+- Customers tagged by name in XBRL: 10,892 mentions, 4,565 with a share of revenue.
 - Daily returns corrected for corporate actions listed under the symbol a security had just left: 53 of 16.4 million; then for unconfirmed, misdated, duplicated and misattributed share changes, spin-offs recorded as splits and splits from restated XBRL facts: 1,167; share changes applied 3,635 (17 from restated facts), sessions suspect 616; unflagged in-Universe moves above +200% or below -75%: 1,093 (from 1,237), 1,039 of them on at least twice the usual volume.
 - Company-days of a company carrying another's trades, removed from the Universe: 18,284 (62 security pairs).
 - SEC snapshot checks: the 5 December 2026 submissions file matches EDGAR's full index on all 1,538,616 filings, the Financial Statement Data Sets on all 317,191 shared acceptance times, and the XBRL feed on 763,750 of 763,823 to the second (the other 73, of 24 October 2019, are the feed's errors); the faulty 11 December file listed 52,298 filings EDGAR never disseminated and moved 4,174 acceptance times of filings the project uses (29 filers), SEC's rebuild of 12 December still moved 2,953 and listed 52,672 phantoms, that of 15 December moved 2,726 and listed 52,298, that of 16 December still moved 2,259, that of 17 December 2,252, that of 18 December 1,964, and that of 19 December 1,870; all 3,438 index pages in the raw store state the 5 December file's header fields.

@@ -62,18 +62,27 @@ Computed by `disprop.fundamentals`: the `revenue_growth` and `h1_pairs` steps re
 
 ## Explanatory track
 
-- Unit: an Event and a qualifying Target or control firm (Control pairs carry the role `control`).
-- Regressors: the signed intensity of each Channel, Scope and timing combination (spec 6.5), with magnitude weights 1, 2 and 3 for minor, moderate and major and Novelty weights 1 for new or changed and 0.25 for reiterated statements, interacted with the Target's role, Dependency and, for Supply shocks reaching Customers, Input specificity.
-- Controls: the Source reaction interacted with role, baseline-connection indicators (same SIC three-digit code, return-correlation partner, product-similarity peer), and the Target's log market capitalization, Dimson beta and Amihud illiquidity before Day 0.
+- Unit: an Event and a qualifying Target or control firm, once each: a firm linked in two roles is one row with both, and a control firm of several Targets is one row (`disprop.hypotheses`, [ADR-0028](adr/0028-explanatory-specification-and-live-forecasts.md)).
+- Events: those before the Final holdout; HL alone also reads the holdout's.
+- Regressors: the signed intensity of each Sign matrix row, realized and forward-looking statements together, with magnitude weights 1, 2 and 3 for minor, moderate and major and Novelty weights 1 for new or changed and 0.25 for reiterated statements, once alone, which the control firms carry too, and once times each role; the shocks without a prediction (economy-wide statements, divestitures, spin-offs, acquisitions of others than a Competitor) enter the same way.
+  An acquisition is of a Competitor if the statement names it as one or it has an open Competition link with the Source.
+- A term stated by fewer than 30 Events in its role is left out and reported as not estimated.
+- Controls: the Source reaction alone and by role, the roles, baseline-connection indicators (same SIC three-digit code, return-correlation partner, product-similarity peer), and the firm's log market capitalization, Dimson beta and Amihud illiquidity before Day 0; for Drift also the firm's own Transfer and whether it had an Event of its own.
 - Fixed effects: the Target's SIC three-digit industry by Day 0, absorbed; groups with a single row are dropped.
 - Standard errors: clustered by Day 0 and by Target (Cameron, Gelbach and Miller 2011), with R fixest's adjustments: no parameters for the nested fixed effect, every term scaled by G/(G-1) of the dimension with fewer clusters, whose count less one gives the degrees of freedom (`disprop.explanatory.fe_ols`).
 - Sign matrix cells with a predicted sign: one-sided t tests, with the Benjamini-Hochberg procedure across all such cells at a false-discovery rate of 5%.
 - Cells predicting no effect: two one-sided tests with a margin of one tenth of the mean absolute estimate of the same role's predicted-nonzero cells.
 - Cells without a prediction: two-sided tests, reported as exploratory.
 - Headline claims: t above 3 (Harvey, Liu and Zhu 2016).
-- Nested content test (H3c): the joint Wald F test of all content terms, against the model with the Source reaction alone; for Drift at Post-reaction also the walk-forward gain in pinball loss.
-- Placebos: 100 Rewired placebos (each Link's `b` end exchanged with another of its type, every firm keeping its number of Links of each type and side, ten swaps a Link, seeds 1 to 100), the Control pairs themselves, and one Pseudo-Event per Event (a random session of its year at least 10 sessions from any of its Source's Events, the window's length kept, seed 20261220); the content effects must vanish on each.
-- Robustness: Transfer over Day 0 and +1; size terciles; stocks below $5 included; Targets and control firms with news of their own in the Announcement window removed, an 8-K or 6-K of any item the market could first react to inside it (`own_filing`), and, for windows from 29 April 2026, a headline about them (`own_headline`, ADR-0026); four-digit SIC industries.
+- H3a: the joint Wald F test that the Source reaction by role is zero, in the model without content.
+- Nested content test (H3c): the joint Wald F test of all content terms by role, in the model with the Source reaction; for Drift at Post-reaction also the walk-forward gain in pinball loss of the main model over the one without Shock statements.
+- H3d and H3e: for each role, the aligned shock, the sum of the Event's shocks with the sign the matrix predicts for that role; H3d tests one-sided that Transfer along it grows with the Supplier's Dependency (percent of revenue), with the Customer's (0.25 to 1), and, for Supply shocks reaching Customers, with specific inputs; H3e tests one-sided that Drift follows it.
+- H3e's economic check: equally weighted calendar-time portfolios, long the Targets whose aligned shocks sum above zero and short those below, held from the session after the Announcement window for 5 and 20 sessions, on days with at least five positions a side; the intercept on the five factors and momentum with Newey-West errors, before and after half the effective spread at each end of a position (Abdi and Ranaldo 2017, monthly, the month before; `disprop.drift_portfolios`).
+- H2a and H2b: the Source reaction on its shocks, SUE, the revenue surprise, guidance changes (each winsorized at 1% and 99%, with an indicator where unknown), size, beta and volatility, with the Source's SIC three-digit industry by quarter absorbed and errors clustered by Day 0 and by Source; H2a is the joint Wald test of the shocks, H2b a one-sided test, on the size of the reaction, that new and changed statements weigh more than reiterated ones (log of one plus their summed magnitude weights).
+- HL: the interaction of each role's aligned shock with the Final holdout, one-sided for a weaker effect, and jointly.
+- Re-identification: the same interaction with whether the Research model named the Source of the masked disclosure, on a fixed tenth of the Event disclosures (`reidentifications`).
+- Placebos, each compared by the joint content test: 100 Rewired placebos (each Link's `b` end exchanged with another of its type, every firm keeping its number of Links of each type and side, ten swaps a Link, seeds 1 to 100), the shocks alone, which the Control pairs carry, and one Pseudo-Event per Event (a random session of its year at least 10 sessions from any of its Source's Events, the window's length kept, seed 20261220); the content effects must vanish on each.
+- Robustness: Transfer over Day 0 and +1; size terciles; stocks below $5 included; Targets and control firms with news of their own in the Announcement window removed, an 8-K or 6-K of any item the market could first react to inside it (`own_filing`), and, for windows from 29 April 2026, a headline about them (`own_headline`, ADR-0026); four-digit SIC industries; realized and forward-looking statements alone; each shock as its sign alone.
 
 ## Predictive track
 
@@ -88,8 +97,11 @@ Computed by `disprop.fundamentals`: the `revenue_growth` and `h1_pairs` steps re
 ### Models
 
 - Every model forecasts its outcome in units of the forecast firm's 60-session idiosyncratic volatility before the Event, or the fitting rows' median where it is unknown, and is scored in returns.
-- LightGBM quantile regression, one booster per level (main); linear quantile regression on the theory's interactions (twin); baselines: a volatility-scaled zero-mean distribution, the Source reaction times return correlation, and the average Transfer to industry peers, each with its training residuals' quantiles (`disprop.forecast.models`).
-- Content representations swapped into the main model: none, FinBERT sentiment, the taxonomy; baseline networks swapped likewise.
+- LightGBM quantile regression, one booster per level (main).
+- Linear twin: quantile regression with a smoothed pinball loss (He et al. 2023) and a ridge penalty, on the firms' state, the regime, the Link, the surprise measures and the theory's interactions alone: each Sign matrix shock by role, by each side's Dependency and, for Supply shocks reaching Customers, by specific inputs; on at most 300,000 rows drawn at random.
+- Baselines, each with its training residuals' quantiles: zero in units of the firm's volatility; for Transfer, the mean Transfer from the Source to the Target's SIC three-digit industry over its last eight Events there; for Drift, the Source reaction times the two firms' return correlation (`disprop.forecast.models`, `disprop.forecast.readings`).
+- Content representations swapped into the main model on the same rows: none, or FinBERT's tone in place of the Shock statements; both keep SUE, the revenue surprise and guidance changes.
+- Baseline networks swapped into the main model on the same rows, in place of everything that only the extracted Links know (role, attributes, evidence, mentions, the Target's Links and past Transfer): the industry code, product similarity, return correlation, and all three.
 - Feature representations swapped into the main model (H4d, `disprop.forecast.representations`): the features themselves; the Latent values of an autoencoder; as many principal components.
   Both compressions read every feature column scaled alike: the normal scores of its ranks among the fitting rows, to unit variance, held within five standard deviations, a missing value at the mean with an indicator column.
   They are fitted on the rows their LightGBM is fitted on, at most 300,000 drawn at random, and never on an outcome.
@@ -100,7 +112,7 @@ Computed by `disprop.fundamentals`: the `revenue_growth` and `h1_pairs` steps re
 
 - Each year from 2020, 2024 through October, is forecast by models trained on earlier Events in expanding windows of at least three years (`disprop.forecast.walkforward`); the Final holdout is forecast the same way, by models trained before November 2024.
 - Within a fold the training period's last 12 months calibrate the ranges, the model is fitted on everything before them, and its settings are chosen by the pinball loss of the returns, averaged over the seven levels and within each session first, on the last year fitted, after fitting on the years before that; 20 sessions separate fitting, tuning, calibration and test.
-- Tuning budget: twelve trials for every LightGBM forecaster, the same twelve settings; a compressed one's trials also draw the number of Latent values or components, three trials each of 8, 16, 32 and 64, but at most half the scaled columns.
+- Tuning budget: twelve trials for every LightGBM forecaster, the same twelve settings, and for the linear twin twelve ridge penalties from 0.00001 to 3.2 in equal steps of their logarithm; a compressed one's trials also draw the number of Latent values or components, three trials each of 8, 16, 32 and 64, but at most half the scaled columns.
   In each trial every level's boosting stops after 50 rounds without a lower loss, in units of volatility, on the tuning year, at most 1,000, and the final fit keeps the numbers of rounds found.
 
 ### Calibration
@@ -115,7 +127,7 @@ Computed by `disprop.fundamentals`: the `revenue_growth` and `h1_pairs` steps re
 - Forecast comparisons (H4b, H4d): Diebold-Mariano with the Harvey-Leybourne-Newbold correction, two-sided, the variance counting the autocovariances of outcomes that overlap (1 session for the Source reaction and Transfer, 5 and 20 for Drift), and the Model Confidence Set at 90% with a stationary bootstrap of 1,000 draws whose mean block is the square root of the number of sessions.
 - H4d is decided on the pinball loss of Transfer at the Release moment over the walk-forward years, the autoencoder's forecaster against the one on the features, at the 5% level; the other outcomes and moments, the interval scores of the 80% and 95% ranges, principal components, the volatility baseline and four other seeds of the autoencoder (1 to 4, the primary task only, with the settings already chosen) are reported beside it and decide nothing.
 - Coverage (H4a): the misses beyond the nominal share, summed by session, against their long-run standard error, never below that of independent forecasts; independence as whether a session's share of misses follows that of the latest session whose outcomes were known by then; and both together (`disprop.forecast.evaluation.session_coverage_test`), per Calibration group.
-  Kupiec's and Christoffersen's own tests, for series of single forecasts, serve the portfolio coverage per synthetic family (H4c), one range a day.
+- Portfolio coverage (H4c): from the second test year on, each session's range of the day's Event impact on 100 random, 100 single-sector and one index-like portfolio a year, from the main model's Release forecasts and 1,000 draws of whole earlier days' errors in the same VIX tercile, a different firm's for each holding (`disprop.forecast.portfolio_coverage`); tested per family by session, with the share of portfolios that Kupiec's and Christoffersen's joint test rejects on their own beside it.
 - The product uses the model with the lowest walk-forward pinball loss among those that read the features themselves, whose attributions name them, confirmed once on the Final holdout.
 
 ## Sign matrix
@@ -163,12 +175,15 @@ Spec section 21 holds every parameter fixed before the freeze; these are the one
 | Control pair candidates | Five ranked, the first three that qualify used |
 | False-discovery rate | 5% (Benjamini-Hochberg) |
 | Rewired placebos | 100, ten swaps a Link |
+| Fewest Events stating a term | 30 |
+| Linear twin's penalties | Twelve, 0.00001 to 3.2 |
+| Portfolio draws | 1,000 a portfolio and session |
 | Pseudo-Events | One per Event, at least 10 sessions from its Source's Events |
 | Model Confidence Set | 90%, stationary bootstrap, 1,000 draws |
 
 ## To settle before the freeze
 
-- The tuning of the linear twin; LightGBM's settings above are proposed with ADR-0027 and stand unless changed before the tag.
+- The settings proposed with ADR-0027 and ADR-0028, the twelve LightGBM settings and the twin's penalties among them, which stand unless changed before the tag.
 - The full corpus's scope (every Event, or Events of linked Sources with a random sample of the rest) and the main Research model, which the Gold set's development split decides (spec 21).
 - Any field coarsened after the ambiguity checks of the Gold set (spec 9.1).
 

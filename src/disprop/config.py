@@ -14,14 +14,19 @@ class Settings(BaseSettings):
     # The drawn Gold set sample and the author's labels, kept in git (ADR-0023).
     gold_dir: Path = Path("gold")
     # The filings that document steps cover: the development sample's (spec 14), the Gold set's
-    # (spec 9.1) or every Listed firm's. Each filing is its own partition, so the full corpus
-    # reuses the other two corpora's work.
-    corpus: Literal["development", "gold", "full"] = "development"
+    # (spec 9.1), every Listed firm's, or its recent ones, live filings included, which the live
+    # forecasts' loop reads (`disprop.live.forecasts`). Each filing is its own partition, so the
+    # full corpus reuses the other two corpora's work.
+    corpus: Literal["development", "gold", "full", "live"] = "development"
     # SEC fair access requires a User-Agent naming the requester and a contact email.
     sec_user_agent: str = ""
     # Alpaca's free market data plan.
     alpaca_key_id: SecretStr | None = None
     alpaca_secret_key: SecretStr | None = None
+    # The free calendar feeds (ADR-0003): either one gives earnings dates with consensus, and
+    # without both the app shows dates estimated from each company's history.
+    finnhub_key: SecretStr | None = None
+    alpha_vantage_key: SecretStr | None = None
     # The Research model's OpenAI-compatible server (spec 8): the served model, the identity of its
     # weights, the runtime and its version, and extra request fields such as reasoning_effort.
     llm_base_url: str = ""
@@ -46,6 +51,11 @@ class Settings(BaseSettings):
     @property
     def tables_dir(self) -> Path:
         return self.data_dir / "tables"
+
+    @property
+    def forecast_log_dir(self) -> Path:
+        """The Prospective forecast log, a file for each day (`disprop.forecast.prospective`)."""
+        return self.data_dir / "forecast-log"
 
     @property
     def llm_cache(self) -> Path:

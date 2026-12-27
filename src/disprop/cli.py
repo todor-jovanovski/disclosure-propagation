@@ -1,6 +1,7 @@
 """Command line: `uv run disprop --help`."""
 
 import logging
+from pathlib import Path
 from typing import Annotated
 
 import typer
@@ -36,6 +37,20 @@ def _runner() -> Runner:
         rate_limits=RATE_LIMITS,
     )
     return Runner(build_registry(), context)
+
+
+@app.command()
+def backup(
+    destination: Annotated[Path, typer.Argument(help="A folder on storage of your own.")],
+    tables: Annotated[
+        bool, typer.Option(help="Also the tables and the serving database, which can be rebuilt.")
+    ] = True,
+) -> None:
+    """Copy the store: the forecast log, the app's state, the models' outputs, the raw files."""
+    from disprop.api.settings import ApiSettings
+    from disprop.backup import backup as copy
+
+    copy(ApiSettings(), destination, typer.echo, tables=tables)
 
 
 @app.command()

@@ -13,6 +13,7 @@ from disprop.forecast import (
     pair_features,
     past_outcomes,
     portfolio_coverage,
+    product,
 )
 from disprop.pipeline import Registry
 from disprop.steps import (
@@ -24,6 +25,7 @@ from disprop.steps import (
     cards,
     classification,
     concentration,
+    context_feeds,
     coverage,
     delistings,
     depositary,
@@ -98,6 +100,7 @@ def build_registry() -> Registry:
             *networks.STEPS,
             *network_quality.STEPS,
             *headlines.STEPS,
+            *context_feeds.STEPS,
             *prefill.STEPS,
             *features.STEPS,
             *outcomes.STEPS,
@@ -108,6 +111,7 @@ def build_registry() -> Registry:
             *comparison.STEPS,
             *attributions.STEPS,
             *portfolio_coverage.STEPS,
+            *product.STEPS,
             *fundamentals.STEPS,
             *hypotheses.STEPS,
         ]

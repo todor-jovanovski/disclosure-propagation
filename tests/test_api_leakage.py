@@ -42,7 +42,9 @@ MOMENTS = [
     at(date(2022, 7, 28), 11),
     at(date(2022, 7, 28), 12),
     at(date(2022, 9, 15), 12),
+    at(date(2022, 10, 21), 12),
     at(date(2022, 10, 27), 21, 5),
+    at(date(2022, 11, 15), 12),
     at(date(2022, 11, 15), 15),
 ]
 
@@ -78,6 +80,14 @@ def known_at(tables: Tables, moment: datetime, root: Path) -> Tables:
         "company_headlines": tables.read("company_headlines").filter(
             pl.col("created_at") <= moment
         ),
+        "earnings_dates": tables.read("earnings_dates").filter(pl.col("known_at") <= moment),
+        "option_moves": tables.read("option_moves").filter(pl.col("known_at") <= moment),
+        "baseline_coverage": tables.read("baseline_coverage").filter(
+            pl.col("resolved").is_in(closed.implode())
+        ),
+        "impact_forecasts": tables.read("impact_forecasts")
+        .filter(pl.col("known_at") <= moment)
+        .with_columns(pl.when(pl.col("resolved_at") <= moment).then(pl.col("realized"))),
     }
     copy = Tables(root)
     for dataset, frame in frames.items():
@@ -146,6 +156,8 @@ def answers(client: TestClient, moment: datetime) -> dict[str, Any]:
         f"/v1/events/{ALPHA_JULY_RELEASE}",
         f"/v1/events/{GAMMA_SIX_K}",
         "/v1/updates?since=2021-01-01T00:00:00Z",
+        "/v1/exposure",
+        "/v1/track-record",
     ]
     result = {}
     for path in paths:
@@ -158,7 +170,7 @@ def answers(client: TestClient, moment: datetime) -> dict[str, Any]:
 @pytest.fixture(scope="module")
 def store(tmp_path_factory: pytest.TempPathFactory) -> tuple[Tables, TestClient]:
     root = tmp_path_factory.mktemp("full")
-    tables = serving_store.build(root / "tables")
+    tables = serving_store.build(root / "tables", forecasts=True)
     return tables, client_for(tables, root)
 
 

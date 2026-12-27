@@ -41,7 +41,7 @@ The critical path runs through the author's labels, not through the GPU: the mai
 3. Run both candidates on the gold corpus, then `disprop gold evaluate --split development` once the development split is labeled; the decision rule picks the model.
 4. Fetch the full corpus's documents (about 1.8 million requests at SEC's ten a second, two to three days, on the machine that will hold the store: about 45 GB of compressed raw documents and 30 GB of tables).
 5. Run the full corpus with the chosen model, in the order below.
-6. Freeze the Pre-registration and run the forecasts and their comparison, which need no GPU ([below](#after-the-freeze-the-predictive-track)).
+6. Freeze the Pre-registration, then test the hypotheses and run the forecasts, which need no GPU ([below](#after-the-freeze-the-hypotheses-and-the-forecasts)).
 
 ## Serving
 
@@ -98,27 +98,29 @@ uv run disprop run shock_statements -p 0001628280-22-027992       # Spirit AeroS
 
 ## The development and gold corpora
 
-The steps in dependency order, each resuming from the cache when restarted:
+One command runs every step in dependency order (`disprop.stages`) and prints a line for each; stopped at any point, it goes on where it was:
 
 ```sh
-for step in brand_names disclosure_classes events release_kinds reported_figures guidance \
-    figure_checks surprise_measures guidance_changes shock_statements unmasked_quotes novelty \
-    statement_counterparties shock_cards link_records unnamed_dependencies resolved_link_records \
-    link_evidence links event_features event_pairs event_content pair_features; do
-  uv run disprop run "$step" || break
-done
+uv run disprop model run
 uv run disprop api publish
 ```
 
+A filing the model cannot finish does not hold back the others: failed partitions are tried again once, a step goes on past them if they are fewer than two in a thousand, and the end of the run names them.
 Never add `--upstream`: it would fetch a new SEC snapshot and rebuild the tables built on it.
-The last three build the forecasts' rows without any outcome, so on the development corpus they show early whether the models' outputs become features as intended.
+The last steps build the forecasts' and the hypotheses' rows without any outcome, so on the development corpus they show early whether the models' outputs become features as intended.
 For the Gold set, `DISPROP_CORPUS=gold` runs the same steps for a candidate, and `prefill_passages`, `prefill_classes` and `prefill_cards` with `DISPROP_PREFILL_*` for the pre-fill.
 `uv run disprop steps --stale` shows what is missing or stale before and after.
+
+Three checks follow, none of which reads an outcome:
+
+- `uv run disprop hypotheses network` compares the Links with the customers filers tag in XBRL and with the baseline networks (RQ1); the 10,892 tagged mentions that name a company are resolved already.
+- `uv run disprop model stability` reads 50 disclosures again under a reworded prompt and prints how often each field stays the same.
+- `disprop model run` also asks, for one Event disclosure in ten, which company it thinks filed the masked text (`reidentifications`).
 
 ## The full corpus
 
 `DISPROP_CORPUS=full` covers every Listed firm's annual reports since 2015 and its 8-K Events and 6-Ks; a filing several registrants file together counts once, for the one in the Universe when it was accepted.
-Fetch the documents first (`annual_report_documents`, `disclosure_documents`, then the screens, blocks and passages), which needs no GPU, then the model steps in the order above; the 4,847 10-Ks of 2022 are fetched already.
+Fetch the documents first (`annual_report_documents`, `disclosure_documents`, then the screens, blocks and passages), which needs no GPU, which `disprop model run --documents` does before the model steps; the 4,847 10-Ks of 2022 are fetched already.
 Two baselines need no language model and run beside the model steps:
 
 - `business_words` then `product_similarity`, the product-similarity network by month, take minutes once the 10-Ks' blocks exist (a year of months in about 20 seconds on the Mac).
@@ -129,30 +131,58 @@ Before it starts, the author decides its scope, since the estimate above is seve
 - Whether the main model must also fit the compute: Gemma 3 27B would take months for the full corpus on these cards, while the decision rule weighs only accuracy.
 - Both cards for the full corpus, as one server with `--data-parallel-size 2`: two replicas behind one endpoint, halving the time.
 
-## After the freeze: the Predictive track
+## After the freeze: the hypotheses and the forecasts
 
-The forecasts, and the comparison of LightGBM with and without an autoencoder ([ADR-0027](adr/0027-autoencoder-comparison.md)), run on any CPU from the full corpus's tables.
-They need, in this order:
+Everything here runs on any CPU from the full corpus's tables.
+It needs, in this order:
 
-1. The full corpus's steps above, `event_pairs`, `event_content` and `pair_features` among them.
+1. The full corpus's steps above.
 2. The labels, and with them the choice of the Research model.
 3. The items under "To settle before the freeze" in [preregistration.md](preregistration.md), then the author's tag on its commit: `git tag preregistration`.
    Every step below refuses to run without it in the checkout it runs from, so a machine other than the author's fetches it first (`git fetch --tags`).
 4. PyTorch, for the autoencoder: `uv sync --extra autoencoder`.
 
-Then:
+### The Explanatory track
 
 ```sh
 export DISPROP_CORPUS=full
-uv run disprop forecast compare --task release-transfer   # the primary comparison, H4d
-uv run disprop forecast compare                           # every other outcome and moment
-uv run disprop forecast report > comparison.md            # the report again, at any time
+uv run disprop hypotheses run        # H1, H2, H3 with their robustness runs and Pseudo-Events
+uv run disprop hypotheses placebos   # the hundred Rewired placebos, one partition a seed
+uv run disprop hypotheses report > hypotheses.md
 ```
 
-`compare` brings the outcomes and the forecasts' rows up to date, tunes and forecasts each test year from 2020 to October 2024 with every forecaster, scores and tests them, and prints the report.
-It skips whatever is current, so a run stopped at any point goes on where it was.
+A regression of five million rows on 110 terms takes about 25 seconds and 5 GB; each Rewired placebo rebuilds the Event pairs and their outcomes, some four minutes at full scale, so all of them take a night and a half and resume where they stopped.
+
+### The Predictive track
+
+```sh
+uv run disprop forecast compare --task release-transfer   # the autoencoder's primary comparison, H4d
+uv run disprop forecast compare                           # every other outcome and moment
+uv run disprop forecast ablate                            # H4a to H4c: ablations, twin, baselines, portfolios
+uv run disprop forecast report > comparison.md            # either report again, at any time
+uv run disprop forecast report --ablations > ablations.md
+```
+
+Each command brings the outcomes and the forecasts' rows up to date, tunes and forecasts each test year from 2020 to October 2024 with every forecaster of its suite, scores and tests them, and prints its report.
+It skips whatever is current, so a run stopped at any point goes on where it was, and the second command reuses the main model of the first.
 It keeps the forecasts' rows as it first built them, since the live system changes the store every night and the evaluation would otherwise start over; `--rebuild` brings them up to date, and with them every forecast.
 Measured on the author's MacBook (M3, 16 GB) with 1.1 million stand-in rows of 493 columns, the last test year takes 12 minutes to tune on the features, 11 with the autoencoder and 4 with principal components, and the first 1, 8 and 1; from these the primary comparison takes about two and a half hours and all six outcomes about ten, the autoencoder's training half of it.
-A partition needs about 6 GB of memory and the Event pairs before them 9 GB, and twice the linked pairs would need twice that; the forecasts take some 3 GB of disk.
-It uses every core; on a machine shared with others, `OMP_NUM_THREADS=8` before the command leaves the rest free.
-The Final holdout stays out of all of it until the author opens it, once, with `git tag final-holdout` on the commit whose models are final; `uv run disprop forecast compare --holdout` then forecasts and compares it the same way.
+The ablations are LightGBM on fewer columns, so each costs at most what the features do, and the linear twin about a minute a year.
+A partition needs about 6 GB of memory and the Event pairs before them 9 GB, and twice the linked pairs would need twice that; the forecasts take some 3 GB of disk a suite.
+They use every core; on a machine shared with others, `OMP_NUM_THREADS=8` before the command leaves the rest free.
+
+### The Final holdout and the live system
+
+The Final holdout stays out of all of it until the author opens it, once, with `git tag final-holdout` on the commit whose models are final.
+Then:
+
+```sh
+uv run disprop forecast compare --holdout
+uv run disprop forecast ablate --holdout
+uv run disprop hypotheses run --holdout     # HL
+uv run disprop forecast train               # the product's models, on everything resolved by today
+uv run disprop forecast serve-history       # the evaluated forecasts in the app's shape
+uv run disprop api publish
+```
+
+The live system then runs from [deploy](../deploy/README.md): `disprop live forecast` forecasts each new Event, logs it before its outcome exists and publishes, and the app switches to Impact ranges by itself.

@@ -514,6 +514,114 @@
         }
       }
     },
+    "/v1/exposure": {
+      "get": {
+        "summary": "Get Exposure",
+        "operationId": "get_exposure",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "as_of",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The moment to answer as of, by default now; without a zone, UTC.",
+              "title": "As Of"
+            },
+            "description": "The moment to answer as of, by default now; without a zone, UTC."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Exposure"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/track-record": {
+      "get": {
+        "summary": "Get Track Record",
+        "operationId": "get_track_record",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "as_of",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The moment to answer as of, by default now; without a zone, UTC.",
+              "title": "As Of"
+            },
+            "description": "The moment to answer as of, by default now; without a zone, UTC."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackRecord"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/events": {
       "get": {
         "summary": "List Events",
@@ -850,6 +958,27 @@
               }
             ],
             "title": "Role"
+          },
+          "forecast": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Forecast"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "portfolio_impact": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Portfolio Impact"
           }
         },
         "type": "object",
@@ -857,7 +986,9 @@
           "event",
           "relation",
           "via",
-          "role"
+          "role",
+          "forecast",
+          "portfolio_impact"
         ],
         "title": "CalendarEntry"
       },
@@ -974,6 +1105,13 @@
               }
             ]
           },
+          "track_record": {
+            "items": {
+              "$ref": "#/components/schemas/Coverage"
+            },
+            "type": "array",
+            "title": "Track Record"
+          },
           "moves_with": {
             "items": {
               "$ref": "#/components/schemas/Partner"
@@ -1000,6 +1138,7 @@
           "next_event",
           "recent_events",
           "network",
+          "track_record",
           "moves_with",
           "headlines"
         ],
@@ -1041,6 +1180,133 @@
           "linked_events"
         ],
         "title": "CompanyNetwork"
+      },
+      "Consensus": {
+        "properties": {
+          "eps": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eps"
+          },
+          "revenue": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revenue"
+          },
+          "feed": {
+            "type": "string",
+            "title": "Feed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "eps",
+          "revenue",
+          "feed"
+        ],
+        "title": "Consensus",
+        "description": "Analysts' estimates of a coming release, a Context feed."
+      },
+      "Coverage": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "baseline",
+              "impact"
+            ],
+            "title": "Kind"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "source_reaction",
+                  "transfer",
+                  "drift_5",
+                  "drift_20"
+                ]
+              },
+              {
+                "type": "string",
+                "const": "return"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "horizon_days": {
+            "type": "integer",
+            "title": "Horizon Days"
+          },
+          "nominal": {
+            "type": "number",
+            "title": "Nominal"
+          },
+          "group": {
+            "type": "string",
+            "title": "Group"
+          },
+          "ranges": {
+            "type": "integer",
+            "title": "Ranges"
+          },
+          "coverage": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coverage"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "outcome",
+          "horizon_days",
+          "nominal",
+          "group",
+          "ranges",
+          "coverage"
+        ],
+        "title": "Coverage",
+        "description": "How often the ranges of a Calibration group held (the Track record)."
+      },
+      "CoveragePoint": {
+        "properties": {
+          "month": {
+            "type": "string",
+            "format": "date",
+            "title": "Month"
+          },
+          "coverage": {
+            "type": "number",
+            "title": "Coverage"
+          }
+        },
+        "type": "object",
+        "required": [
+          "month",
+          "coverage"
+        ],
+        "title": "CoveragePoint",
+        "description": "The share of ranges that held over the year to a month's end."
       },
       "Device": {
         "properties": {
@@ -1103,6 +1369,55 @@
           "url"
         ],
         "title": "Disclosure"
+      },
+      "Driver": {
+        "properties": {
+          "feature": {
+            "type": "string",
+            "title": "Feature"
+          },
+          "group": {
+            "type": "string",
+            "enum": [
+              "regime",
+              "source",
+              "content",
+              "target",
+              "link",
+              "prices"
+            ],
+            "title": "Group"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "impact": {
+            "type": "number",
+            "title": "Impact"
+          },
+          "width": {
+            "type": "number",
+            "title": "Width"
+          }
+        },
+        "type": "object",
+        "required": [
+          "feature",
+          "group",
+          "value",
+          "impact",
+          "width"
+        ],
+        "title": "Driver",
+        "description": "One feature's share of a forecast (TreeSHAP), in return."
       },
       "Event": {
         "properties": {
@@ -1190,6 +1505,23 @@
               }
             ]
           },
+          "consensus": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Consensus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "forecasts": {
+            "items": {
+              "$ref": "#/components/schemas/Forecast"
+            },
+            "type": "array",
+            "title": "Forecasts"
+          },
           "targets": {
             "anyOf": [
               {
@@ -1224,11 +1556,318 @@
           "as_of",
           "event",
           "shock_card",
+          "consensus",
+          "forecasts",
           "targets",
           "moves_with",
           "headlines"
         ],
         "title": "EventDetail"
+      },
+      "Exposure": {
+        "properties": {
+          "as_of": {
+            "type": "string",
+            "format": "date-time",
+            "title": "As Of"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "baseline",
+              "impact"
+            ],
+            "title": "Kind"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/ExposureSource"
+            },
+            "type": "array",
+            "title": "Sources"
+          },
+          "channels": {
+            "items": {
+              "$ref": "#/components/schemas/ExposureChannel"
+            },
+            "type": "array",
+            "title": "Channels"
+          },
+          "favorable": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Favorable"
+          },
+          "unfavorable": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unfavorable"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "as_of",
+          "kind",
+          "sources",
+          "channels",
+          "favorable",
+          "unfavorable",
+          "note"
+        ],
+        "title": "Exposure",
+        "description": "Hidden exposure: what reaches the portfolio through companies it does not hold."
+      },
+      "ExposureChannel": {
+        "properties": {
+          "channel": {
+            "type": "string",
+            "enum": [
+              "demand",
+              "supply",
+              "input_cost",
+              "pricing",
+              "inventory",
+              "investment",
+              "financial_condition",
+              "corporate_control",
+              "reporting_integrity",
+              "regulation",
+              "idiosyncratic"
+            ],
+            "title": "Channel"
+          },
+          "favorable": {
+            "type": "number",
+            "title": "Favorable"
+          },
+          "unfavorable": {
+            "type": "number",
+            "title": "Unfavorable"
+          }
+        },
+        "type": "object",
+        "required": [
+          "channel",
+          "favorable",
+          "unfavorable"
+        ],
+        "title": "ExposureChannel",
+        "description": "The forecast effect of the Shock statements of one Channel at companies not held."
+      },
+      "ExposurePath": {
+        "properties": {
+          "holding": {
+            "$ref": "#/components/schemas/Company"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "customer",
+              "supplier",
+              "competitor"
+            ],
+            "title": "Role"
+          },
+          "weight": {
+            "type": "number",
+            "title": "Weight"
+          }
+        },
+        "type": "object",
+        "required": [
+          "holding",
+          "role",
+          "weight"
+        ],
+        "title": "ExposurePath",
+        "description": "A holding a Source reaches, and through which Link."
+      },
+      "ExposureSource": {
+        "properties": {
+          "company": {
+            "$ref": "#/components/schemas/Company"
+          },
+          "reach": {
+            "type": "number",
+            "title": "Reach"
+          },
+          "paths": {
+            "items": {
+              "$ref": "#/components/schemas/ExposurePath"
+            },
+            "type": "array",
+            "title": "Paths"
+          },
+          "next_event": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UpcomingEvent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expected": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected"
+          }
+        },
+        "type": "object",
+        "required": [
+          "company",
+          "reach",
+          "paths",
+          "next_event",
+          "expected"
+        ],
+        "title": "ExposureSource",
+        "description": "A company the user does not hold that reaches the portfolio through its Links."
+      },
+      "Forecast": {
+        "properties": {
+          "moment": {
+            "type": "string",
+            "enum": [
+              "pre_event",
+              "release",
+              "post_reaction"
+            ],
+            "title": "Moment"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "source_reaction",
+              "transfer",
+              "drift_5",
+              "drift_20"
+            ],
+            "title": "Outcome"
+          },
+          "made_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Made At"
+          },
+          "session": {
+            "type": "string",
+            "format": "date",
+            "title": "Session"
+          },
+          "resolves_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Resolves At"
+          },
+          "expected": {
+            "type": "number",
+            "title": "Expected"
+          },
+          "lower_80": {
+            "type": "number",
+            "title": "Lower 80"
+          },
+          "upper_80": {
+            "type": "number",
+            "title": "Upper 80"
+          },
+          "lower_95": {
+            "type": "number",
+            "title": "Lower 95"
+          },
+          "upper_95": {
+            "type": "number",
+            "title": "Upper 95"
+          },
+          "drivers": {
+            "items": {
+              "$ref": "#/components/schemas/Driver"
+            },
+            "type": "array",
+            "title": "Drivers"
+          },
+          "realized": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Realized"
+          },
+          "group_forecasts": {
+            "type": "integer",
+            "title": "Group Forecasts"
+          },
+          "group_coverage": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Coverage"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          }
+        },
+        "type": "object",
+        "required": [
+          "moment",
+          "outcome",
+          "made_at",
+          "session",
+          "resolves_at",
+          "expected",
+          "lower_80",
+          "upper_80",
+          "lower_95",
+          "upper_95",
+          "drivers",
+          "realized",
+          "group_forecasts",
+          "group_coverage",
+          "model"
+        ],
+        "title": "Forecast",
+        "description": "A forecast of the Predictive track for one firm at one Prediction moment."
       },
       "Guidance": {
         "properties": {
@@ -1453,6 +2092,32 @@
         ],
         "title": "Holdings",
         "description": "The user's holdings with share counts and the watched companies."
+      },
+      "ImpliedMove": {
+        "properties": {
+          "move": {
+            "type": "number",
+            "title": "Move"
+          },
+          "expiry": {
+            "type": "string",
+            "format": "date",
+            "title": "Expiry"
+          },
+          "quoted_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Quoted At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "move",
+          "expiry",
+          "quoted_at"
+        ],
+        "title": "ImpliedMove",
+        "description": "How far option prices expect a stock to move over its release, a Context feed."
       },
       "Link": {
         "properties": {
@@ -2418,6 +3083,13 @@
               }
             ]
           },
+          "alerts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Alerts"
+          },
           "notes": {
             "items": {
               "type": "string"
@@ -2433,6 +3105,7 @@
           "prices_through",
           "filings_through",
           "live",
+          "alerts",
           "notes"
         ],
         "title": "Status"
@@ -2459,16 +3132,86 @@
               }
             ],
             "title": "Range Note"
+          },
+          "forecasts": {
+            "items": {
+              "$ref": "#/components/schemas/Forecast"
+            },
+            "type": "array",
+            "title": "Forecasts"
           }
         },
         "type": "object",
         "required": [
           "link",
           "ranges",
-          "range_note"
+          "range_note",
+          "forecasts"
         ],
         "title": "Target",
         "description": "A firm linked to an Event's Source that traded at the latest session, by its role toward\nthe Source."
+      },
+      "TrackRecord": {
+        "properties": {
+          "as_of": {
+            "type": "string",
+            "format": "date-time",
+            "title": "As Of"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "baseline",
+              "impact"
+            ],
+            "title": "Kind"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/Coverage"
+            },
+            "type": "array",
+            "title": "Groups"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/CoveragePoint"
+            },
+            "type": "array",
+            "title": "History"
+          },
+          "logged": {
+            "type": "integer",
+            "title": "Logged"
+          },
+          "resolved": {
+            "type": "integer",
+            "title": "Resolved"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "as_of",
+          "kind",
+          "groups",
+          "history",
+          "logged",
+          "resolved",
+          "note"
+        ],
+        "title": "TrackRecord",
+        "description": "How the ranges the app shows have held up to the moment, over the past year."
       },
       "UnnamedDependency": {
         "properties": {
@@ -2551,13 +3294,52 @@
           "estimated": {
             "type": "boolean",
             "title": "Estimated"
+          },
+          "time_of_day": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "before_open",
+                  "during_session",
+                  "after_close"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Of Day"
+          },
+          "consensus": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Consensus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "implied_move": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImpliedMove"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
         "required": [
           "company",
           "release_date",
-          "estimated"
+          "estimated",
+          "time_of_day",
+          "consensus",
+          "implied_move"
         ],
         "title": "UpcomingEvent",
         "description": "A Source's next Earnings Event."
@@ -2660,7 +3442,10 @@
         "properties": {
           "kind": {
             "type": "string",
-            "const": "baseline",
+            "enum": [
+              "baseline",
+              "impact"
+            ],
             "title": "Kind"
           },
           "value": {
@@ -2691,7 +3476,7 @@
           "hours_to_session"
         ],
         "title": "Urgency",
-        "description": "How much an update matters to the user now (spec 16.2). Until the Predictive track is\nfrozen it is a Baseline Urgency: the share of the portfolio's 1-day Baseline range that the\nupdate's company can move, halved for every 12 hours until the next session opens."
+        "description": "How much an update matters to the user now (spec 16.2). Until the Predictive track is\nfrozen it is a Baseline Urgency: the share of the portfolio's 1-day Baseline range that the\nupdate's company can move. Once the update's Event is forecast, it is the change the Event\nmakes to the portfolio's Expected impact, or a quarter of what it adds to the portfolio's\nrange if that is more, over the half-width of the portfolio's 1-day range. Either is halved\nfor every 12 hours until the next session opens."
       },
       "ValidationError": {
         "properties": {

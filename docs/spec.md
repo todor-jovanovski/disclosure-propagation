@@ -419,24 +419,24 @@ Economy-wide statements carry no Link-specific prediction, because the market mo
 - The rules for every field are in the [annotation guide](annotation-guide.md), which the tool shows next to each field.
 - The drawn sample and the labels are kept in git under `gold/` ([ADR-0023](adr/0023-gold-set-in-git.md)).
 - Reported figures are checked automatically against XBRL facts.
-- Blind-versus-pre-filled agreement, test-retest stability under prompt perturbation and construct-validity checks serve as ambiguity signals, and ambiguous fields are coarsened before the full corpus runs.
-- Construct-validity checks during taxonomy design use only development-split Events, which are then excluded from H2b, so no outcome data from the analysis sample is seen before the freeze.
+- Blind-versus-pre-filled agreement and test-retest stability under a reworded prompt (`disprop model stability`) serve as ambiguity signals, and ambiguous fields are coarsened before the full corpus runs; no outcome is read for it ([ADR-0028](adr/0028-explanatory-specification-and-live-forecasts.md)).
+- Events of the development split, whose labels shape the prompts, are excluded from H2b.
 
 ### 9.2 Evaluation layers
 
 | Layer | Measures |
 |---|---|
 | Intrinsic accuracy | Precision, recall and F1 of Link records and Links by type, direction and counterparty; Dependency and entity accuracy; filter and screen recall; weighted to the corpus by each item's chance of being drawn, per stratum, with intervals from a bootstrap over firms (`disprop gold evaluate`) |
-| External agreement | Supply links against customers named in XBRL concentration facts; Competition links against product similarity |
+| External agreement | Supply links against customers named in XBRL concentration facts; Competition links against product similarity (`disprop hypotheses network`) |
 | Unique coverage | Share of Links absent from each baseline network; overlap statistics |
 | Fundamental co-movement (H1) | Supplier sales growth regressed on Customer sales growth in the same quarter, with industry-by-quarter fixed effects, against Control pairs, with a Dependency interaction |
 
 ## 10. Explanatory track
 
-- The unit is a Source Event and Target pair, covering Links by role and Control pairs.
+- The unit is a Source Event and a measured firm, a Target with its roles or a control firm, once each ([ADR-0028](adr/0028-explanatory-specification-and-live-forecasts.md)).
 - Each linked pair gets up to three Control pairs: firms in the Target's SIC three-digit industry on Day 0, with no Link to the Source, passing the Target filters, without their own Event in the window, nearest in log market capitalization within the tolerance in section 21.
 - The outcome is Transfer or Drift.
-- Regressors are signed intensities for each Channel, Scope and timing interacted with Target role, Dependency and, for Supply shocks reaching Customers, Input specificity.
+- Regressors are the signed intensities of the Sign matrix's rows, alone and by Target role; Dependency and, for Supply shocks reaching Customers, Input specificity moderate the shocks summed with their predicted signs.
 - Controls are the Source's own reaction interacted with role, baseline-connection indicators, and Target size, beta and liquidity.
 - Industry-by-Day-0 fixed effects absorb industry-wide movement, so effects are identified against Control pairs.
 - Standard errors are clustered by Day 0 date and by Target (Petersen 2009).
@@ -480,10 +480,10 @@ Quantiles at 5, 10, 25, 50, 75, 90 and 95% of the outcome predicted at each Pred
 
 ### 11.3 Models
 
-- Baselines are a volatility-scaled zero-mean distribution, the Source reaction times return correlation, and the average Transfer to industry peers.
+- Baselines are a volatility-scaled zero-mean distribution, the Source reaction times return correlation for Drift, and the average Transfer to the Target's industry for Transfer.
 - The main model is gradient-boosted quantile regression (LightGBM, pinball loss), which forecasts in units of the firm's own volatility before the Event, so it starts from the volatility baseline.
 - The linear quantile twin uses the same features with only the theory's interactions and is preferred if it matches the main model.
-- Baseline networks and content representations (none, FinBERT sentiment, the taxonomy) are swappable inputs to the main model.
+- Baseline networks and content representations (none, FinBERT sentiment, the taxonomy) are swappable inputs to the main model, compared on the same rows ([ADR-0028](adr/0028-explanatory-specification-and-live-forecasts.md)).
 - Feature representations are swappable too ([ADR-0027](adr/0027-autoencoder-comparison.md)): the main model reads the features themselves, the Latent values into which an autoencoder compresses them, or as many principal components.
   The autoencoder is pretrained in each fold on the rows its model is fitted on, without outcomes, then frozen, and used for nothing but the compression; whether the main model forecasts better with it or without it is H4d.
 - Hyperparameters are tuned on the last training year of each fold with a fixed search budget, equal for every representation, and crossing quantiles are rearranged (Chernozhukov, Fernández-Val and Galichon 2010).
@@ -498,8 +498,8 @@ Quantiles at 5, 10, 25, 50, 75, 90 and 95% of the outcome predicted at each Pred
 - The product shows the Expected impact with 80% Impact ranges and 95% stress ranges.
 - Research reports coverage at 50, 80, 90 and 95% per group, interval width, the interval score and pinball loss.
 - Baseline ranges for each holding and the portfolio over the next 1 and 5 trading days come from an exponentially weighted volatility model, conformally calibrated on days without Events: the multiplier of the horizon's volatility is the conformal quantile of standardized absolute returns resolved in the 12 months before each month, per size tercile.
-- Portfolio Impact ranges add a joint bootstrap of whole-Event residual vectors across Targets, drawn from historical Events of the same class, Source size tercile and regime.
-- The Network event calendar sums Pre-event forecasts over the coming five trading days on top of the Baseline range and resamples whole Day 0 dates' residual matrices to keep same-day correlation.
+- Portfolio Impact ranges resample whole past Day 0 dates of the same regime: each holding takes the standardized error of a different firm of that date, a Source's or a Target's as the holding is, so same-day correlation is kept without a model of it.
+- The Network event calendar adds the forecasts of the coming five trading days' releases to the Baseline range in the same way.
 - Portfolio coverage is evaluated on random, sector-concentrated and index-like synthetic portfolios.
 - Every forecast shows the Track record of its Calibration group.
 
@@ -551,10 +551,10 @@ The architecture keeps every deferred item addable without restructuring:
 - The same pipeline steps process them, with the Research models on the in-house GPU machine; filings accepted while it is unavailable wait until it returns.
 - Release-moment outputs target 15 minutes from acceptance at the 95th percentile.
 - End-of-day prices come from Alpaca nightly between 01:00 Eastern, when the last session's bars are final, and 06:00, when EDGAR opens, starting by 05:00 and fetching only the sessions after each security's latest bar, and the bars traded under each symbol itself since the last night, which date ticker changes; intraday prices shown in the app are delayed by 15 minutes.
-- Upcoming earnings dates come from the Alpha Vantage and Finnhub free tiers, with a history-based fallback labeled as estimated.
+- Upcoming earnings dates and consensus come nightly from the Alpha Vantage and Finnhub free tiers where a key is set, with a history-based fallback labeled as estimated, and Implied moves of the coming week's releases from Alpaca's indicative option quotes.
 - New annual reports update Links in a nightly batch, which also refreshes Baseline ranges; headlines are fetched every half hour, as fiscal.ai publishes them in batches at about :01 and :31 past the hour.
 - Deployed models stay frozen with online recalibration; retraining creates a logged model version shown in the app.
-- Every live forecast is written to the Prospective forecast log before its outcome exists, with a daily hash committed to git.
+- A second loop types new Events and forecasts them (`disprop live forecast`), and every live forecast is written to the Prospective forecast log before its outcome exists, with a daily hash committed to git ([ADR-0028](adr/0028-explanatory-specification-and-live-forecasts.md)).
 - Monitoring covers pipeline failures, filings missing against the EDGAR daily index, coverage drift per Calibration group and latency; each live filing records when the system first read it and whether the feed listed it or only the daily index did, and the feed's listings when it first did, and the API's status reports the loop's latest poll, push and failure, and why the latest push reached no device if it did.
 
 ## 16. Product
@@ -578,7 +578,7 @@ This section and 16.3 are the Smart Mobile Applications course component.
 This section is the Ambient Intelligence course component.
 
 - The app senses the user's context on the device: motion activity, semantic place learned from its own location samples, calendar availability, charging, app use in place of screen state, which iOS does not expose, and time of day with quiet hours ([ADR-0024](adr/0024-delivery-on-the-device.md)).
-- Each update gets an Urgency from the thesis outputs, computed by the API; until the Predictive track is frozen it is a Baseline Urgency: the share of the portfolio's 1-day Baseline range that the update's company can move, halved for every 12 hours until the next session opens.
+- Each update gets an Urgency from the thesis outputs, computed by the API; until the Predictive track is frozen it is a Baseline Urgency: the share of the portfolio's 1-day Baseline range that the update's company can move; once an update's Event is forecast, it is the change the Event makes to the portfolio's Expected impact, or a quarter of the width it adds if that is more, over the half-width of the portfolio's 1-day range; both are halved for every 12 hours until the next session opens.
 - Interruptibility comes from rules on the sensed context, and a delivery policy weighs Urgency against it and chooses a Delivery mode: notify now, add to the next Digest, or update only the home-screen widget, which shows the portfolio's state at a glance.
 - The policy starts from rules and adapts to the user's responses with a contextual bandit (linear Thompson sampling); an update of Urgency 0.5 or more always notifies, with a Time Sensitive notification that passes through Focus, and raw context and learning stay on the device.
 - The app decides when the live pipeline's silent push wakes it, when the user opens it, or when the system runs its background check, and each decision logs which, since decision moments that follow the user's own phone use would sample the very context the policy learns about ([ADR-0025](adr/0025-live-filings-and-silent-push.md)).
@@ -595,8 +595,8 @@ This section is the Ambient Intelligence course component.
 
 ## 17. Deployment
 
-- The pipeline, the serving database and the API run under a process manager on the in-house GPU machine, and the author's Mac serves only development ([ADR-0021](adr/0021-deployment.md)).
-- Raw data and the serving database are backed up to storage the author controls.
+- The pipeline, the serving database and the API run as systemd user services on the in-house GPU machine ([deploy](../deploy/README.md)), and the author's Mac serves only development ([ADR-0021](adr/0021-deployment.md)).
+- The forecast log, the app's state, the models' outputs, the raw data and the tables are backed up nightly to storage the author controls (`disprop backup`).
 - The API is reachable only over a Tailscale private network with a device token.
 - Pushes are silent and carry only when they were sent; the notifications the app shows carry only the Event and its Expected impact.
 - The app is installed as local builds on iOS and Android; iOS builds are signed by the paid Apple Developer Program, which remote push and Time Sensitive notifications need, and a development build without both can be signed by a free Personal Team ([ADR-0025](adr/0025-live-filings-and-silent-push.md)).
@@ -615,11 +615,11 @@ Work that depends on no earlier phase runs in parallel with it: the app on its o
 5. Gold set tooling and labels; Research model comparison.
 6. Full-corpus network and Shock cards; surprise measures; intrinsic RQ1 and RQ2 evaluation.
 7. Pre-registration completed and frozen.
-8. Outcomes joined to Events; H1 and the Explanatory track.
+8. Outcomes joined to Events; H1 and the Explanatory track, whose code is written and tested before the freeze (`disprop hypotheses`).
 9. Context-aware delivery and its field study (Ambient Intelligence), built alongside phase 6; the field study runs in the first earnings season once it and the app's live polling work.
 10. Predictive track walk-forward, calibration and portfolio aggregation (Applied Machine Learning); the app switches to Impact ranges and the Prospective forecast log starts.
     Its feature tables hold no outcomes, so they are built alongside phase 6; its models wait for phase 8, since outcomes join Events only after the Pre-registration.
-    Its code, from the feature tables to the comparison with and without an autoencoder, is written and tested before the freeze, on synthetic data.
+    Its code, from the feature tables to the comparisons, the portfolio ranges, the live forecasts and the app's Exposure and Track record, is written and tested before the freeze, on synthetic data.
 11. Final holdout opened once; thesis written.
 
 ## 19. Thesis outline

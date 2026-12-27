@@ -49,6 +49,29 @@ def run(
 
 
 @app.command()
+def forecast(
+    cycles: Annotated[
+        int | None, typer.Option(help="Stop after this many cycles; by default, never.")
+    ] = None,
+) -> None:
+    """Read new Events with the Research model, forecast them and log each forecast, beside
+    `run`."""
+    from disprop.api.settings import ApiSettings
+    from disprop.live.forecasts import ForecastLoop
+    from disprop.live.loop import LoopRunningError
+    from disprop.preregistration import HoldoutClosedError, NotFrozenError, require_opened
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    try:
+        require_opened()
+        ForecastLoop(ApiSettings()).run(cycles)
+    except (LoopRunningError, NotFrozenError, HoldoutClosedError) as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(1) from None
+
+
+@app.command()
 def push() -> None:
     """Wake every registered device now, to check that pushes reach them."""
     from disprop.api.settings import ApiSettings
@@ -68,6 +91,27 @@ def push() -> None:
     for device, ticket in zip(devices, tickets, strict=True):
         outcome = f"ticket {ticket.ticket_id}" if ticket.ticket_id else f"refused: {ticket.error}"
         typer.echo(f"{device.platform:<8} {outcome}")
+
+
+@app.command()
+def check() -> None:
+    """Print what the live system should be looked at for, and fail if there is anything."""
+    from disprop.api.alerts import alerts
+    from disprop.api.serving import Serving
+    from disprop.api.settings import ApiSettings
+    from disprop.api.state import LiveState
+
+    settings = ApiSettings()
+    view = Serving(settings.serving_path).view()
+    try:
+        found = alerts(view, LiveState(settings.state_path).status(), view.moment)
+    finally:
+        view.close()
+    for alert in found:
+        typer.echo(alert)
+    if found:
+        raise typer.Exit(1)
+    typer.echo("all well")
 
 
 @app.command()

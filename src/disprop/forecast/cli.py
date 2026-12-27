@@ -1,6 +1,7 @@
 """Command line for the Predictive track: `uv run disprop forecast --help`."""
 
 import logging
+from datetime import UTC, date, datetime
 from typing import Annotated
 
 import typer
@@ -120,6 +121,61 @@ def _build_rows(runner: Runner, name: str, rebuild: bool) -> None:
         typer.echo(
             f"{name}: kept as built, although the store has changed since (--rebuild)", err=True
         )
+
+
+@app.command()
+def train(
+    on: Annotated[
+        str | None, typer.Option(help="The training day, as 2027-03-01; today without it.")
+    ] = None,
+) -> None:
+    """Fit the product's models on every outcome resolved by a day, as a new version that the
+    live forecasts use from then on; the app names the version of each forecast."""
+    from disprop.cli import _runner
+    from disprop.forecast.product import model_partition
+
+    try:
+        require_opened()
+    except (NotFrozenError, HoldoutClosedError) as error:
+        raise _stop(error) from error
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+    day = date.fromisoformat(on) if on else datetime.now(UTC).date()
+    runner = _runner()
+    corpus = runner.context.settings.corpus
+    for step in ROW_STEPS:
+        _build_rows(runner, step, rebuild=False)
+    runner.run("product_models", [model_partition(corpus, task, day) for task in TASKS])
+
+
+@app.command()
+def serve_history() -> None:
+    """Give the walk-forward forecasts and their attributions the shape the app reads; `disprop
+    api publish` then serves them."""
+    from disprop.cli import _runner
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+    runner = _runner()
+    ready = [
+        one
+        for one in runner.registry["impact_forecasts"].partitions(runner.context)
+        if runner.context.tables.exists("forecast_attributions", one)
+    ]
+    runner.run("impact_forecasts", ready)
+
+
+@app.command()
+def verify_log() -> None:
+    """Check the Prospective forecast log against the hashes recorded in git."""
+    from disprop.api.settings import ApiSettings
+    from disprop.forecast.prospective import HASHES, ForecastLog, LogChangedError
+    from disprop.preregistration import checkout
+
+    log = ForecastLog(ApiSettings().forecast_log_dir, checkout() / HASHES)
+    try:
+        count = log.verify()
+    except LogChangedError as error:
+        raise _stop(error) from error
+    typer.echo(f"{len(log.recorded())} closed days with {count} forecasts, none changed")
 
 
 @app.command()

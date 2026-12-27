@@ -197,6 +197,10 @@ _Avoid_: Risk range, confidence interval, expected move, band
 An Impact range for a holding or a portfolio over the coming trading days that comes from its price history alone, before any Event's contribution.
 _Avoid_: Volatility band, value at risk
 
+**Aligned shock**:
+The sum of an Event's shocks, each with the sign the Sign matrix predicts for a Target's role.
+_Avoid_: Signal, score
+
 **Calibration group**:
 A subset of forecasts calibrated separately so that coverage holds within it: market regime, Event class, size tercile and Target role.
 _Avoid_: Bucket, segment
@@ -280,8 +284,12 @@ The few numbers into which an autoencoder, pretrained on earlier feature rows wi
 _Avoid_: Code, embedding
 
 **Forecaster**:
-A Feature representation joined to a quantile model, with its tuning budget; forecasters are compared on the same forecasts.
+What a model reads, in which Feature representation, joined to a quantile model with its tuning budget; forecasters are compared on the same forecasts.
 _Avoid_: Pipeline, variant
+
+**Attribution**:
+The share of a forecast that one feature contributes, by TreeSHAP; a forecast's attributions add up to it.
+_Avoid_: Explanation, reason
 
 **Training cutoff**:
 The latest training-data date among all language models whose outputs feed features or results.

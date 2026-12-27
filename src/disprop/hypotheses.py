@@ -581,7 +581,7 @@ SOURCE_SCHEMA: dict[str, pl.DataType] = {
     # The statements' magnitude weights summed, over new and changed ones and over reiterated ones.
     "novel_weight": pl.Float64(),
     "reiterated_weight": pl.Float64(),
-    # An Event of the Gold set's development split, whose reactions the taxonomy's checks saw.
+    # An Event of the Gold set's development split, whose labels shaped the prompts.
     "seen": pl.Boolean(),
 }
 # Surprises have tails far beyond what a line can follow.

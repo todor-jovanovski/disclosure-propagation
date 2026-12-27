@@ -72,6 +72,65 @@ class Range(ApiModel):
     expected: float | None = None
 
 
+PredictionMoment = Literal["pre_event", "release", "post_reaction"]
+ForecastOutcome = Literal["source_reaction", "transfer", "drift_5", "drift_20"]
+FeatureGroup = Literal["regime", "source", "content", "target", "link", "prices"]
+
+
+class Driver(ApiModel):
+    """One feature's share of a forecast (TreeSHAP), in return."""
+
+    feature: str
+    group: FeatureGroup
+    value: float | None
+    # What it adds to the Expected impact, and to the width of the range.
+    impact: float
+    width: float
+
+
+class Forecast(ApiModel):
+    """A forecast of the Predictive track for one firm at one Prediction moment."""
+
+    moment: PredictionMoment
+    outcome: ForecastOutcome
+    # When it was made, or for an Event of the evaluation years could have been.
+    made_at: datetime
+    # The session it is made for, and when its outcome is known.
+    session: date
+    resolves_at: datetime
+    expected: float
+    lower_80: float
+    upper_80: float
+    lower_95: float
+    upper_95: float
+    drivers: list[Driver]
+    # The outcome, once it is known at the response's moment.
+    realized: float | None
+    # Forecasts of the same Calibration group resolved by the moment, and the share of them whose
+    # 80% range held; null below a number that says anything.
+    group_forecasts: int
+    group_coverage: float | None
+    # The model's training day, or the walk-forward year of an evaluated forecast.
+    model: str
+
+
+class Consensus(ApiModel):
+    """Analysts' estimates of a coming release, a Context feed."""
+
+    eps: float | None
+    # In US dollars.
+    revenue: float | None
+    feed: str
+
+
+class ImpliedMove(ApiModel):
+    """How far option prices expect a stock to move over its release, a Context feed."""
+
+    move: float
+    expiry: date
+    quoted_at: datetime
+
+
 class Price(ApiModel):
     session: date
     close: float
@@ -94,6 +153,9 @@ class UpcomingEvent(ApiModel):
     release_date: date
     # Estimated from the firm's reporting history rather than taken from a calendar (ADR-0019).
     estimated: bool
+    time_of_day: Literal["before_open", "during_session", "after_close"] | None = None
+    consensus: Consensus | None = None
+    implied_move: ImpliedMove | None = None
 
 
 class Disclosure(ApiModel):
@@ -150,6 +212,7 @@ class Link(ApiModel):
     since: datetime
     # Its attributes as each firm's latest report known at the moment states them (spec 5.6).
     flow: Flow
+    # A fraction of the Supplier's revenue.
     revenue_share: float | None
     supplier_dependency: SupplierDependency
     customer_dependency: CustomerDependency
@@ -166,12 +229,93 @@ class UnnamedDependency(ApiModel):
 
     role: UnnamedRole
     label: str
+    # A fraction of what `share_of` names.
     share: float | None
     share_of: ShareOf
     quote: str
     accession: str
     accepted_at: datetime
     url: str
+
+
+class Coverage(ApiModel):
+    """How often the ranges of a Calibration group held (the Track record)."""
+
+    kind: Literal["baseline", "impact"]
+    # What was forecast; a Baseline range forecasts the return of the coming sessions.
+    outcome: ForecastOutcome | Literal["return"]
+    horizon_days: int
+    nominal: float
+    # Which forecasts: all of them, or a part such as the largest companies.
+    group: str
+    ranges: int
+    # Null below a number that says anything.
+    coverage: float | None
+
+
+class CoveragePoint(ApiModel):
+    """The share of ranges that held over the year to a month's end."""
+
+    month: date
+    coverage: float
+
+
+class TrackRecord(ApiModel):
+    """How the ranges the app shows have held up to the moment, over the past year."""
+
+    as_of: datetime
+    kind: Literal["baseline", "impact"]
+    # Over all ranges first, then by part.
+    groups: list[Coverage]
+    # The 80% range's coverage over time, for the first of its horizons.
+    history: list[CoveragePoint]
+    # Live forecasts logged before their outcome, and how many of them have resolved.
+    logged: int
+    resolved: int
+    # Why there is none, when there is none.
+    note: str | None
+
+
+class ExposurePath(ApiModel):
+    """A holding a Source reaches, and through which Link."""
+
+    holding: Company
+    # The Source's role toward the holding.
+    role: LinkRole
+    weight: float
+
+
+class ExposureSource(ApiModel):
+    """A company the user does not hold that reaches the portfolio through its Links."""
+
+    company: Company
+    # The share of the portfolio's 1-day range it can move through its Links.
+    reach: float
+    paths: list[ExposurePath]
+    next_event: UpcomingEvent | None
+    # The forecast effect of its open Events on the portfolio, once there are forecasts.
+    expected: float | None
+
+
+class ExposureChannel(ApiModel):
+    """The forecast effect of the Shock statements of one Channel at companies not held."""
+
+    channel: Channel
+    favorable: float
+    unfavorable: float
+
+
+class Exposure(ApiModel):
+    """Hidden exposure: what reaches the portfolio through companies it does not hold."""
+
+    as_of: datetime
+    kind: Literal["baseline", "impact"]
+    sources: list[ExposureSource]
+    channels: list[ExposureChannel]
+    # The sums of the favorable and of the unfavorable effects, in return on the portfolio.
+    favorable: float | None
+    unfavorable: float | None
+    note: str | None
 
 
 class CompanyNetwork(ApiModel):
@@ -258,6 +402,8 @@ class Target(ApiModel):
     link: Link
     ranges: list[Range]
     range_note: str | None
+    # Its forecasts for this Event, by Prediction moment and horizon.
+    forecasts: list[Forecast]
 
 
 class Position(ApiModel):
@@ -316,13 +462,18 @@ class CalendarEntry(ApiModel):
     via: Company | None = None
     # For "linked", its role toward that company.
     role: LinkRole | None = None
+    # The company's own expected reaction, once forecast.
+    forecast: Forecast | None = None
+    # What the release is expected to do to the portfolio, held or not.
+    portfolio_impact: float | None = None
 
 
 class Calendar(ApiModel):
     as_of: datetime
     sessions: list[date]
     entries: list[CalendarEntry]
-    # The portfolio's range over the calendar's sessions.
+    # The portfolio's range over the calendar's sessions: with the week's forecast releases, once
+    # there are any, else from its price history alone.
     ranges: list[Range]
     range_note: str | None
 
@@ -348,6 +499,8 @@ class CompanyDetail(ApiModel):
     recent_events: list[Event]
     # Null until the company network is published.
     network: CompanyNetwork | None
+    # How often the Baseline ranges of companies its size held over the past year.
+    track_record: list[Coverage]
     moves_with: list[Partner]
     # The latest headlines about the company known at the moment, newest first; Alpaca's news
     # begins on 29 April 2026.
@@ -359,6 +512,10 @@ class EventDetail(ApiModel):
     event: Event
     # Null until one of the Event's disclosures has been read for Shock statements.
     shock_card: ShockCard | None
+    # What analysts expected of the release, from the calendar before it.
+    consensus: Consensus | None
+    # The forecasts of the Source's own reaction, by Prediction moment.
+    forecasts: list[Forecast]
     # The Source's linked Listed firms; null until the company network is published.
     targets: list[Target] | None
     moves_with: list[Partner]
@@ -370,9 +527,12 @@ class EventDetail(ApiModel):
 class Urgency(ApiModel):
     """How much an update matters to the user now (spec 16.2). Until the Predictive track is
     frozen it is a Baseline Urgency: the share of the portfolio's 1-day Baseline range that the
-    update's company can move, halved for every 12 hours until the next session opens."""
+    update's company can move. Once the update's Event is forecast, it is the change the Event
+    makes to the portfolio's Expected impact, or a quarter of what it adds to the portfolio's
+    range if that is more, over the half-width of the portfolio's 1-day range. Either is halved
+    for every 12 hours until the next session opens."""
 
-    kind: Literal["baseline"]
+    kind: Literal["baseline", "impact"]
     value: float
     # The share of the portfolio's 1-day 80% Baseline range the company can move: a holding's
     # weight times its own range over the portfolio's; a watched company's as if it were held at
@@ -428,6 +588,8 @@ class Status(ApiModel):
     filings_through: datetime | None
     # None until the live pipeline runs.
     live: LiveStatus | None
+    # What the live system should be looked at for, empty when all is well.
+    alerts: list[str]
     notes: list[str]
 
 

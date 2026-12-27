@@ -162,6 +162,19 @@ def corpus_reports(
     )
 
 
+_FILED = ("form", "filed", "accepted_at", "report_date", "items")
+
+
+def with_live_filings(context: Context, filings: pl.DataFrame) -> pl.DataFrame:
+    """The filings through the last bulk file, and the live ones since (ADR-0025)."""
+    if not context.tables.partitions("live_filings"):
+        return filings
+    live = context.tables.read("live_filings", columns=("cik", "accession", *_FILED))
+    return pl.concat([filings, live], how="diagonal_relaxed").unique(
+        ["cik", "accession"], keep="first", maintain_order=True
+    )
+
+
 def listed_filers(tables: Tables, filings: pl.DataFrame) -> pl.DataFrame:
     """Each filing of a company ever in the Universe, with the one filer it counts for (`cik`,
     `accession`).
@@ -220,17 +233,21 @@ def _annual_reports(context: Context, corpus: str) -> pl.DataFrame:
     if corpus == "gold":
         sample = context.tables.read("gold_sample")
         return corpus_reports(filings, corpus, gold_corpus.report_filers(sample, filings))
-    if corpus == "full":
+    if corpus == "live":
+        filings = with_live_filings(context, filings)
+    if corpus in ("full", "live"):
         reports = filings.filter(pl.col("form").is_in(edgar.ANNUAL_REPORT_FORMS))
         return corpus_reports(filings, corpus, listed_filers(context.tables, reports))
     return corpus_reports(filings, corpus)
 
 
 def corpus_reads(_: Context, corpus: str) -> dict[str, Read]:
-    """What a corpus table reads of the Universe and the Gold set sample: the Universe whole for
-    the full corpus, the sample whole for the gold corpus, else nothing of either."""
+    """What a corpus table reads of the Universe, the live filings and the Gold set sample: the
+    Universe whole for the full and the live corpus, the live filings for the live one, the sample
+    for the gold corpus, else nothing of them."""
     return {
-        "universe": None if corpus == "full" else [],
+        "universe": None if corpus in ("full", "live") else [],
+        "live_filings": None if corpus == "live" else [],
         "gold_sample": None if corpus == "gold" else [],
     }
 
@@ -534,7 +551,7 @@ ANNUAL_REPORTS = Step(
     compute=_annual_reports,
     # One partition per corpus, so switching corpus never invalidates the other's partitions.
     partitions=lambda context: [context.settings.corpus],
-    inputs=("filings", "universe", "gold_sample"),
+    inputs=("filings", "live_filings", "universe", "gold_sample"),
     reads=corpus_reads,
     checks=(
         checks.schema(ANNUAL_REPORTS_SCHEMA),

@@ -34,10 +34,12 @@ RATE_LIMITS = {
 BARS_URL = f"https://{DATA_HOST}/v2/stocks/bars"
 CORPORATE_ACTIONS_URL = f"https://{DATA_HOST}/v1/corporate-actions"
 NEWS_URL = f"https://{DATA_HOST}/v1beta1/news"
+OPTIONS_URL = f"https://{DATA_HOST}/v1beta1/options/snapshots"
 ASSETS_URL = f"https://{TRADING_HOST}/v2/assets"
 MAX_BARS_LIMIT = 10_000
 MAX_ACTIONS_LIMIT = 1_000
 MAX_NEWS_LIMIT = 50
+MAX_OPTIONS_LIMIT = 1_000
 EASTERN = "America/New_York"
 
 DAILY_BARS_SCHEMA: dict[str, pl.DataType] = {
@@ -189,6 +191,24 @@ class AlpacaClient:
             [{column: asset.get(column) for column in ASSETS_SCHEMA} for asset in body],
             schema=ASSETS_SCHEMA,
         )
+
+    def option_snapshots(
+        self, symbol: str, expiries: tuple[date, date], strikes: tuple[float, float]
+    ) -> dict[str, Any]:
+        """The latest indicative quote of each option on a stock that expires and strikes within
+        the ranges, by option symbol."""
+        params = {
+            "feed": "indicative",
+            "limit": str(MAX_OPTIONS_LIMIT),
+            "expiration_date_gte": expiries[0].isoformat(),
+            "expiration_date_lte": expiries[1].isoformat(),
+            "strike_price_gte": f"{strikes[0]:.2f}",
+            "strike_price_lte": f"{strikes[1]:.2f}",
+        }
+        found: dict[str, Any] = {}
+        for page in self._pages(f"{OPTIONS_URL}/{symbol}", params):
+            found.update(page.get("snapshots") or {})
+        return found
 
     def _pages(self, url: str, params: Mapping[str, str]) -> Iterator[dict[str, Any]]:
         while True:

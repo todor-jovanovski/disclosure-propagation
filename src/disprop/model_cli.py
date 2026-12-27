@@ -74,6 +74,44 @@ def _run(send: Any, messages: Sequence[str], workers: int) -> _Pass:
 
 
 @app.command()
+def run(
+    documents: Annotated[
+        bool, typer.Option(help="First fetch and read the corpus's documents, which needs no GPU.")
+    ] = False,
+) -> None:
+    """Every language-model step of the corpus, and the rows built from them, in order.
+
+    A run stopped at any point goes on where it was. A step whose partitions fail twice is gone
+    past if they are few, and named at the end.
+    """
+    import logging
+
+    from disprop import research_model
+    from disprop.cli import _runner
+    from disprop.stages import DOCUMENT_STEPS, MODEL_STAGE, StageStoppedError, run_stage
+
+    logging.basicConfig(level=logging.WARNING, format="%(asctime)s %(name)s %(message)s")
+    runner = _runner()
+    corpus = runner.context.settings.corpus
+    started = time.monotonic()
+
+    def report(line: str) -> None:
+        typer.echo(f"{datetime.now():%m-%d %H:%M} {line}")
+
+    try:
+        if documents:
+            run_stage(runner, DOCUMENT_STEPS, report)
+        research_model.model_config(runner.context)
+        failed = run_stage(runner, MODEL_STAGE, report)
+    except (StageStoppedError, RuntimeError) as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(1) from error
+    report(f"the {corpus} corpus is done in {(time.monotonic() - started) / 3600:.1f} hours")
+    for step, partitions in failed.items():
+        typer.echo(f"missing in {step}: {', '.join(partitions[:20])}", err=True)
+
+
+@app.command()
 def check(
     role: Annotated[str, typer.Option(help="research or prefill: which server.")] = "research",
     calls: Annotated[int, typer.Option(help="Extraction windows to send.")] = 32,

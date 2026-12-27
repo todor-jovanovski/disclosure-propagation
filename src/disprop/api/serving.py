@@ -226,7 +226,8 @@ class View:
         """Each company's row of the latest closed session, if it traded then."""
         return self.frame(
             """
-            SELECT cik, session, close, sigma, q80_1d, q95_1d, q80_5d, q95_5d FROM prices
+            SELECT cik, session, close, sigma, size_group, q80_1d, q95_1d, q80_5d, q95_5d
+            FROM prices
             WHERE cik IN (SELECT unnest($ciks::BIGINT[])) AND session = $session
             """,
             {"ciks": list(ciks), "session": self.session},
@@ -351,6 +352,46 @@ class View:
             )
             for published, headline, summary, url, source in rows
         ]
+
+    def upcoming(self, ciks: Sequence[int], first: date) -> pl.DataFrame:
+        """Each company's next release from `first` on, as the latest calendar fetched by the
+        moment has it, with consensus and the latest Implied move quoted for it."""
+        return self.frame(
+            """
+            WITH calendar AS (
+                SELECT * FROM earnings_dates
+                WHERE known_at = (
+                        SELECT max(known_at) FROM earnings_dates WHERE known_at <= $moment
+                    )
+                    AND known_at > $moment - INTERVAL 4 DAY
+                    AND release_date >= $first AND cik IN (SELECT unnest($ciks::BIGINT[]))
+            ), quotes AS (
+                SELECT cik, release_date, arg_max(implied_move, known_at) AS implied_move,
+                    arg_max(expiry, known_at) AS expiry, max(known_at) AS quoted_at
+                FROM option_moves WHERE known_at <= $moment GROUP BY ALL
+            )
+            SELECT calendar.*, quotes.implied_move, quotes.expiry, quotes.quoted_at
+            FROM calendar LEFT JOIN quotes USING (cik, release_date)
+            QUALIFY row_number() OVER (PARTITION BY cik ORDER BY release_date) = 1
+            """,
+            {"ciks": list(ciks), "first": first, "moment": self.moment},
+        )
+
+    def consensus(self, cik: int, day: date) -> models.Consensus | None:
+        """What the last calendar fetched before a release expected of it."""
+        rows = self.rows(
+            """
+            SELECT eps_estimate, revenue_estimate, feed FROM earnings_dates
+            WHERE cik = $cik AND release_date BETWEEN $day::DATE - 3 AND $day::DATE + 3
+                AND known_at <= $moment AND known_at::DATE <= release_date
+            ORDER BY known_at DESC LIMIT 1
+            """,
+            {"cik": cik, "day": day, "moment": self.moment},
+        )
+        if not rows or rows[0][:2] == (None, None):
+            return None
+        eps, revenue, feed = rows[0]
+        return models.Consensus(eps=eps, revenue=revenue, feed=feed)
 
     def industry(self, cik: int) -> str | None:
         """The description of the company's latest industry code."""

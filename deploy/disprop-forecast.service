@@ -1,0 +1,13 @@
+[Unit]
+Description=Disclosure Propagation: the live forecasts
+After=network-online.target disprop-model.service
+
+[Service]
+WorkingDirectory=%h/thesis
+EnvironmentFile=%h/.config/disprop/deploy.env
+ExecStart=%h/.local/bin/uv run disprop live forecast
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target

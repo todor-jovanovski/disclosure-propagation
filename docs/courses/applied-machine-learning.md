@@ -46,13 +46,14 @@ The reasons behind the design are in [ADR-0027](../adr/0027-autoencoder-comparis
 
 ## Running it
 
-Everything runs on a CPU, from the tables the Research model's runs leave, once the Pre-registration is tagged ([docs/gpu-run.md](../gpu-run.md#after-the-freeze-the-predictive-track) gives the order and the times):
+Everything runs on a CPU, from the tables the Research model's runs leave, once the Pre-registration is tagged ([docs/gpu-run.md](../gpu-run.md#after-the-freeze-the-hypotheses-and-the-forecasts) gives the order and the times):
 
 ```sh
 uv sync --extra autoencoder
 export DISPROP_CORPUS=full
 uv run disprop forecast compare --task release-transfer  # the comparison the project is decided on
 uv run disprop forecast compare                          # every other outcome and moment
+uv run disprop forecast ablate                           # the ablations, the twin, the baselines, the portfolios
 uv run disprop forecast report > comparison.md           # the report again, at any time
 ```
 
@@ -79,6 +80,8 @@ The report holds the verdict on every outcome, the losses, ranges and coverage o
 - [x] Walk-forward folds with a 20-session embargo, tuning on the last fitted year and 12 held-out calibration months (`walkforward.py`), run as resumable pipeline steps (`forecasts.py`)
 - [x] Scores and tests by session, the comparison of the versions and its report (`evaluation.py`, `comparison.py`, `report.py`)
 - [x] Portfolio ranges by a joint bootstrap of whole Events, and random, sector and index-like synthetic portfolios (`portfolio.py`)
-- [ ] The other baselines and the ablations as forecasters
-- [ ] TreeSHAP attributions and the API's model registry entries
+- [x] The linear twin, the other baselines, and the content and network ablations as forecasters on the same rows (`readings.py`, `forecasters.py`), with a report of their own (`disprop forecast ablate`)
+- [x] TreeSHAP attributions of every forecast and each feature's importance (`attributions.py`)
+- [x] Portfolio ranges' coverage on the synthetic families (`portfolio_coverage.py`)
+- [x] The product's models, live forecasts and the Prospective forecast log (`product.py`, `prospective.py`), served by the API with their attributions and Track record
 - [ ] Runs: the comparison, the baselines and the ablations once outcomes may join Events, then the Final holdout
