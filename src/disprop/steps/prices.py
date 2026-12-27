@@ -5,8 +5,8 @@ so Alpaca returns the whole history of the security that held the symbol then, a
 is its `valid_on` date, except where the ticker file lies about it: the file kept companies for
 years after they were gone, when another may already trade under their symbol (CA, KEM, ATHN), and
 lists others long before their shares trade. A company that has stopped reporting is therefore asked
-for as of two weeks before its delisting notice or last report, and a symbol that first trades
-later as of that session (`bar_queries`).
+for as of two weeks before its delisting notice or last report, and a symbol that nobody traded
+under before the date as of its first session (`bar_queries`).
 
 Each of these symbols, and each symbol of Alpaca's corporate actions, is also queried without
 symbol mapping, which returns only the sessions traded under the symbol itself and so dates every
@@ -109,26 +109,24 @@ def query_dates(
     dated = (
         listings.join(ends, on="cik", how="left")
         .with_columns(pl.min_horizontal("valid_on", pl.col("gone") - BEFORE_THE_END).alias("asof"))
-        .sort("asof")
-        .join_asof(
-            own.select("symbol", "session").sort("session"),
-            left_on="asof",
-            right_on="session",
-            by="symbol",
-            strategy="forward",
-            check_sortedness=False,
+        .join(
+            own.group_by("symbol").agg(pl.col("session").min().alias("first_trade")),
+            on="symbol",
+            how="left",
         )
     )
     ended = pl.col("asof") < pl.col("valid_on")
-    # No trade for a while after the date, but one while the company still had the symbol.
-    waits = pl.col("session").is_between(
-        pl.col("asof") + NOT_TRADING_YET, pl.col("last_seen").dt.date(), closed="right"
+    # A symbol nobody traded under until a while after the date, but the company did later.
+    waits = pl.col("first_trade").is_between(
+        pl.col("asof") + NOT_TRADING_YET,
+        pl.min_horizontal(pl.col("last_seen").dt.date(), "gone"),
+        closed="right",
     )
     return (
         dated.select(
             "cik",
             "symbol",
-            pl.when(waits & ~ended).then("session").otherwise("asof").alias("asof"),
+            pl.when(waits & ~ended).then("first_trade").otherwise("asof").alias("asof"),
             pl.when(ended)
             .then(pl.lit("before_the_end"))
             .when(waits)
@@ -317,7 +315,7 @@ def _alpaca_assets(context: Context, partition: str) -> pl.DataFrame:
 
 BAR_QUERIES = Step(
     name="bar_queries",
-    version="1",
+    version="2",
     compute=_bar_queries,
     partitions=lambda _: ["all"],
     inputs=("listings", "filings", "symbol_bars"),

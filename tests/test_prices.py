@@ -31,12 +31,14 @@ def test_a_symbol_is_asked_for_on_a_day_its_company_had_it_and_it_traded() -> No
             # Never traded on an exchange, and one whose symbol traded only after it had it.
             listing(5, "OTCQ", listed, END),
             listing(6, "LATER", listed, date(2021, 1, 4)),
+            # Bankrupt in 2017; another ADPT listed in 2019, while SEC's file still had the first.
+            listing(7, "ADPT", date(2017, 8, 28), date(2019, 9, 7)),
         ]
     )
     reports = pl.DataFrame(
         {
-            "cik": [1, 2, 3, 4, 5, 6],
-            "date": [date(2018, 11, 5), date(2017, 3, 1), END, END, END, END],
+            "cik": [1, 2, 3, 4, 5, 6, 7],
+            "date": [date(2018, 11, 5), date(2017, 3, 1), END, END, END, END, date(2017, 10, 2)],
         }
     )
     notices = pl.DataFrame({"cik": [1, 2, 4], "date": [
@@ -47,6 +49,8 @@ def test_a_symbol_is_asked_for_on_a_day_its_company_had_it_and_it_traded() -> No
         [
             pl.DataFrame({"symbol": "CA", "session": daily}),
             pl.DataFrame({"symbol": "KO", "session": daily}),
+            pl.DataFrame({"symbol": "ADPT", "session": daily.filter(daily < date(2017, 4, 20))}),
+            pl.DataFrame({"symbol": "ADPT", "session": daily.filter(daily > date(2019, 6, 26))}),
             pl.DataFrame({"symbol": "SBFM", "session": daily.filter(daily >= date(2022, 2, 15))}),
             pl.DataFrame({"symbol": "LATER", "session": daily.filter(daily >= date(2023, 1, 2))}),
         ]
@@ -61,4 +65,5 @@ def test_a_symbol_is_asked_for_on_a_day_its_company_had_it_and_it_traded() -> No
         "KO": (listed, "ticker_file"),
         "OTCQ": (listed, "ticker_file"),
         "LATER": (listed, "ticker_file"),
+        "ADPT": (date(2017, 8, 28), "ticker_file"),
     }
