@@ -125,12 +125,19 @@ def _plain(value: object) -> str:
     raise TypeError(f"a {type(value).__name__} in a forecast")
 
 
-def commit(repository: Path, hashes: Path, days: list[date]) -> None:
-    """Commit the closed days' hashes, and nothing else that may be staged."""
-    span = str(days[0]) if len(days) == 1 else f"{days[0]} to {days[-1]}"
+def commit(repository: Path, hashes: Path) -> None:
+    """Commit the closed days' hashes if one is not committed yet, and nothing else that may be
+    staged."""
+
+    def git(*command: str) -> str:
+        done = subprocess.run(
+            ["git", "-C", str(repository), *command], check=True, capture_output=True, text=True
+        )
+        return done.stdout
+
     path = str(hashes.resolve().relative_to(repository.resolve()))
-    for command in (
-        ["add", "--", path],
-        ["commit", "--quiet", "-m", f"Prospective forecast log: {span}", "--", path],
-    ):
-        subprocess.run(["git", "-C", str(repository), *command], check=True, capture_output=True)
+    if not hashes.exists() or not git("status", "--porcelain", "--", path):
+        return
+    last = hashes.read_text().splitlines()[-1].split(",")[0]
+    git("add", "--", path)
+    git("commit", "--quiet", "-m", f"Prospective forecast log to {last}", "--", path)

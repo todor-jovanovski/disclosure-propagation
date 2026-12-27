@@ -9,6 +9,7 @@ it closes the day before in the log and commits the hash.
 """
 
 import logging
+import subprocess
 import time as clock
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -66,6 +67,8 @@ class ForecastLoop:
         self._settings = settings.model_copy(update={"corpus": LIVE})
         self.log = ForecastLog(settings.forecast_log_dir, checkout() / HASHES)
         self._seen: dict[str, str] | None = None
+        # Unknown until the first cycle, since the loop may have stopped before a commit.
+        self._committed = False
 
     def runner(self) -> Runner:
         context = Context(
@@ -91,8 +94,8 @@ class ForecastLoop:
     def cycle(self) -> ForecastReport:
         """Close past days, and if anything a forecast reads has changed, forecast and publish."""
         closed = self.log.close(self._now().date())
-        if closed:
-            commit(checkout(), self.log.hashes, closed)
+        if closed or not self._committed:
+            self._commit()
         runner = self.runner()
         tables = runner.context.tables
         seen = {dataset: tables.digest(dataset) for dataset in WATCHED}
@@ -106,6 +109,17 @@ class ForecastLoop:
         self._seen = seen
         log.info("forecast cycle: %d forecasts made", made)
         return ForecastReport(made, True, closed)
+
+    def _commit(self) -> None:
+        """Commit the closed days' hashes. The forecasts do not wait for a repository that cannot
+        take the commit, as one in the middle of a rebase: a later cycle tries again."""
+        self._committed = False
+        try:
+            commit(checkout(), self.log.hashes)
+        except subprocess.CalledProcessError as error:
+            log.warning("the forecast log's hashes are not committed yet: %s", error.stderr)
+            return
+        self._committed = True
 
     def forecast(self, context: Context, now: datetime) -> int:
         """Append the forecasts due to the log, then serve the log with the outcomes known."""

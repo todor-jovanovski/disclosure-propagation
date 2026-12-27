@@ -389,14 +389,19 @@ def test_the_hashes_are_committed_alone(tmp_path: Path) -> None:
     git("add", "staged.txt")
     log = ForecastLog(tmp_path / "log", tmp_path / "forecast-log" / "hashes.csv")
     log.append(_forecast(date(2027, 1, 4)))
-    days = log.close(date(2027, 1, 5))
-    commit(tmp_path, log.hashes, days)
+    log.close(date(2027, 1, 5))
+    commit(tmp_path, log.hashes)
     assert git("show", "--name-only", "--format=%s", "HEAD").split("\n")[:3] == [
-        "Prospective forecast log: 2027-01-04",
+        "Prospective forecast log to 2027-01-04",
         "",
         "forecast-log/hashes.csv",
     ]
     assert "staged.txt" in git("status", "--porcelain")
+
+    # With every hash committed, there is nothing to do.
+    head = git("rev-parse", "HEAD")
+    commit(tmp_path, log.hashes)
+    assert git("rev-parse", "HEAD") == head
 
 
 def test_the_forecast_loop_forecasts_once_and_closes_the_days(
@@ -415,16 +420,21 @@ def test_the_forecast_loop_forecasts_once_and_closes_the_days(
     event = _event(trained, TRAINED)
     accepted = event["first_accepted_at"]
     clock = [accepted + timedelta(minutes=1)]
-    ran, published, committed = [], [], []
+    ran, published, committed, rebasing = [], [], [], []
 
     def typed(runner: Runner, steps: tuple[str, ...]) -> None:
         ran.append(steps)
         # The model takes nine minutes over the disclosures.
         clock[0] += timedelta(minutes=9)
 
+    def commit(_repository: Path, hashes: Path) -> None:
+        if rebasing:
+            raise subprocess.CalledProcessError(128, "git", stderr="a rebase is in progress")
+        committed.append(hashes.exists())
+
     monkeypatch.setattr(live, "run_stage", typed)
     monkeypatch.setattr(live, "publish", lambda *_: published.append(clock[0]))
-    monkeypatch.setattr(live, "commit", lambda _repository, _hashes, days: committed.extend(days))
+    monkeypatch.setattr(live, "commit", commit)
     monkeypatch.setattr(live, "checkout", lambda: tmp_path)
     tables.write("live_filings", "2021-09-01", pl.DataFrame({"n": [1]}), "test")
     settings = ApiSettings(data_dir=trained.context.settings.data_dir)
@@ -443,9 +453,16 @@ def test_the_forecast_loop_forecasts_once_and_closes_the_days(
     tables.write("live_filings", "2021-09-01", pl.DataFrame({"n": [2]}), "test")
     again = loop.cycle()
     assert again.made == 0 and again.published and ran[1:] == [live.FILING_STEPS]
-    # The next day closes the one before and commits its hash.
+    # The loop looked once for a hash left uncommitted. The next day closes the one before, and a
+    # repository that cannot take the commit holds nothing up: a later cycle commits it.
+    assert committed == [False]
+    rebasing.append("feature")
     clock[0] = accepted + timedelta(days=1)
-    assert loop.cycle().closed == committed == [accepted.date()]
+    assert loop.cycle().closed == [accepted.date()] and committed == [False]
+    rebasing.clear()
+    loop.cycle()
+    loop.cycle()
+    assert committed == [False, True]
     assert loop.log.verify() == logged.height
 
 
