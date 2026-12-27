@@ -1,7 +1,7 @@
 import { Pressable, StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { Radius, Spacing } from '@/constants/theme';
+import { Radius, Spacing, TOUCH } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 /** A labelled text field for a Section. */
@@ -23,27 +23,34 @@ export function Field({ label, ...input }: TextInputProps & { label: string }) {
   );
 }
 
-/** A full-width button row for a Section. */
+/** A full-width button row for a Section; `primary` fills it, for the one thing a page is for. */
 export function ActionButton({
   title,
   onPress,
   disabled = false,
+  primary = false,
 }: {
   title: string;
   onPress: () => void;
   disabled?: boolean;
+  primary?: boolean;
 }) {
   const theme = useTheme();
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
-        pressed && { backgroundColor: theme.backgroundSelected },
+        primary && [styles.primary, { backgroundColor: theme.accent }],
+        pressed && (primary ? { opacity: 0.8 } : { backgroundColor: theme.backgroundSelected }),
+        disabled && primary && { opacity: 0.4 },
       ]}>
-      <ThemedText type="link" themeColor={disabled ? 'textSecondary' : 'accent'}>
+      <ThemedText
+        type="link"
+        themeColor={primary ? 'onAccent' : disabled ? 'textTertiary' : 'accent'}>
         {title}
       </ThemedText>
     </Pressable>
@@ -94,12 +101,18 @@ export function Choice<T extends string>({
 
 const styles = StyleSheet.create({
   field: { paddingHorizontal: Spacing.three, paddingVertical: Spacing.two, gap: Spacing.one },
-  input: { fontSize: 16, paddingVertical: Spacing.one },
-  button: { paddingHorizontal: Spacing.three, paddingVertical: Spacing.three },
+  input: { fontSize: 17, minHeight: 32, paddingVertical: Spacing.one },
+  button: {
+    paddingHorizontal: Spacing.three,
+    minHeight: TOUCH + Spacing.two,
+    justifyContent: 'center',
+  },
+  primary: { margin: Spacing.three, borderRadius: Radius.pill, alignItems: 'center' },
   options: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, paddingTop: Spacing.one },
   option: {
     borderRadius: Radius.pill,
     paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.one + Spacing.half,
+    minHeight: 36,
+    justifyContent: 'center',
   },
 });

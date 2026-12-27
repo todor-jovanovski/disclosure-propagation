@@ -75,9 +75,13 @@ test('the portfolio shows its value, its ranges and each holding with its next E
   expect(screen.getByText('+25.0% since Nov 30')).toBeOnTheScreen();
   expect(screen.getByText('±3.0%')).toBeOnTheScreen();
   expect(screen.getByText('±$300')).toBeOnTheScreen();
-  expect(screen.getByText('AAPL')).toBeOnTheScreen();
+  expect(
+    screen.getByText(
+      'Four days in five, your portfolio moves less than $300 either way by the next close.'
+    )
+  ).toBeOnTheScreen();
+  expect(screen.getByText('Apple')).toBeOnTheScreen();
   expect(screen.getByText('±1.6%')).toBeOnTheScreen();
-  expect(screen.getByText('100%')).toBeOnTheScreen();
-  expect(screen.getByText('Earnings ~Jan 28')).toBeOnTheScreen();
+  expect(screen.getByText('100% of the portfolio, reports about Jan 28')).toBeOnTheScreen();
   expect(screen.queryByText(/Replaying/)).toBeNull();
 });

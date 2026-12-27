@@ -32,7 +32,25 @@ NORMAL_80 = 1.2816
 # Events stay open on the exposure screen while their Drift is forecast.
 OPEN_EVENT = timedelta(days=30)
 DRIVERS = 6
-SIZE_NAMES = {0: "Size unknown", 1: "Smallest third", 2: "Middle third", 3: "Largest third"}
+SIZE_NAMES = {
+    0: "Size unknown",
+    1: "Smaller companies",
+    2: "Mid-sized companies",
+    3: "Larger companies",
+}
+# The parts of the Impact ranges' Track record: what each splits by, and its values' names.
+_PARTS: dict[str, dict[object, str]] = {
+    "'all'": {"all": "All forecasts"},
+    "role": {
+        "source": "The company itself",
+        "supplier": "Suppliers",
+        "customer": "Customers",
+        "competitor": "Competitors",
+    },
+    "size_group": {**SIZE_NAMES},
+    "vix_tercile": {1: "Calm markets", 2: "Ordinary markets", 3: "Tense markets"},
+    "event_class": {"earnings": "Results", "material": "Other disclosures"},
+}
 _OUTCOME_DAYS = {"source_reaction": 1, "transfer": 1, "drift_5": 5, "drift_20": 20}
 
 _FORECAST_COLUMNS = """
@@ -197,17 +215,10 @@ def impact_groups(view: View) -> list[models.Coverage]:
     """The Impact ranges' coverage over the year to the moment: each outcome over all forecasts,
     then by role, size, market regime and Event class."""
     result = []
-    parts = {
-        "All forecasts": "'All forecasts'",
-        "role": "'Role: ' || role",
-        "size": "'Size tercile ' || size_group",
-        "regime": "'VIX tercile ' || vix_tercile",
-        "class": "CASE event_class WHEN 'earnings' THEN 'Earnings' ELSE 'Material Events' END",
-    }
-    for expression in parts.values():
+    for part, names in _PARTS.items():
         rows = view.rows(
             f"""
-            SELECT outcome, {expression} AS part, nominal, count(*),
+            SELECT outcome, {part} AS part, nominal, count(*),
                 count(*) FILTER (WHERE CASE nominal WHEN 0.8
                     THEN realized BETWEEN lower_80 AND upper_80
                     ELSE realized BETWEEN lower_95 AND upper_95 END)
@@ -224,11 +235,12 @@ def impact_groups(view: View) -> list[models.Coverage]:
                 outcome=outcome,
                 horizon_days=_OUTCOME_DAYS[outcome],
                 nominal=float(nominal),
-                group=part,
+                group=names[value],
                 ranges=ranges,
                 coverage=_coverage(ranges, covered),
             )
-            for outcome, part, nominal, ranges, covered in rows
+            for outcome, value, nominal, ranges, covered in rows
+            if value in names
         ]
     return result
 

@@ -82,6 +82,18 @@ export function usePriceHistory(cik: number, sessions: number) {
   );
 }
 
+export function useExposure() {
+  return useAsOfQuery(['exposure'], (client, as_of) =>
+    unwrap(client.GET('/v1/exposure', { params: { query: { as_of } } }))
+  );
+}
+
+export function useTrackRecord() {
+  return useAsOfQuery(['track-record'], (client, as_of) =>
+    unwrap(client.GET('/v1/track-record', { params: { query: { as_of } } }))
+  );
+}
+
 export function useEvent(eventId: string) {
   return useAsOfQuery(['event', eventId], (client, as_of) =>
     unwrap(
@@ -126,7 +138,7 @@ export function useSaveHoldings() {
     mutationFn: (holdings: Holdings) => unwrap(client!.PUT('/v1/holdings', { body: holdings })),
     onSuccess: (saved) => {
       queries.setQueryData(['holdings'], saved);
-      for (const key of ['portfolio', 'calendar', 'events', 'updates']) {
+      for (const key of ['portfolio', 'calendar', 'events', 'exposure', 'updates']) {
         void queries.invalidateQueries({ queryKey: [key] });
       }
     },

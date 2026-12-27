@@ -14,7 +14,7 @@ export type Decision = {
   eventId: string;
   /** When the update's filing was accepted, its Knowledge time. */
   updateAt: string;
-  /** What the update said, such as "NVDA: Earnings Event", for the Digest and the widget. */
+  /** What the update said, such as "NVIDIA: Results", for the Digest and the widget. */
   title: string;
   /** When the policy decided, by the phone's clock, and the moment the app answered as of, which
    * differs from it in a replay. */

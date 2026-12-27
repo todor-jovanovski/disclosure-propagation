@@ -17,7 +17,7 @@ export type Probabilities = Record<Mode, number>;
 export const URGENT = 0.5;
 /** An update this urgent notifies when the user is receptive. */
 const NOTIFY = 0.15;
-const RECEPTIVE = 0.5;
+export const RECEPTIVE = 0.5;
 /** Below this, an update shows only on the widget. */
 const DIGEST = 0.03;
 

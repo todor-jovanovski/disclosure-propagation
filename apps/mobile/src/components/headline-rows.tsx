@@ -13,7 +13,7 @@ export function headlineRows(headlines: Headline[]) {
       <Row
         key={`${headline.published_at}-${headline.headline}`}
         label={headline.headline}
-        detail={[formatMoment(headline.published_at), headline.source].filter(Boolean).join(' · ')}
+        detail={[formatMoment(headline.published_at), headline.source].filter(Boolean).join(', ')}
         onPress={url ? () => void Linking.openURL(url) : undefined}
       />
     );

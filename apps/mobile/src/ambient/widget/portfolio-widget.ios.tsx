@@ -18,7 +18,7 @@ import { EMPTY, type WidgetContent } from '@/ambient/widget/content';
 
 const PortfolioWidget = (props: WidgetContent, environment: WidgetEnvironment) => {
   'widget';
-  const accent = '#1F6FEB';
+  const accent = '#0B6170';
   const secondary = { type: 'hierarchical', style: 'secondary' } as const;
   const waiting =
     props.waiting === 0

@@ -1,4 +1,4 @@
-import { displayName, eventName } from '@disprop/shared';
+import { eventLabel, shortName } from '@disprop/shared';
 
 import { newBandit, thompson, type Bandit } from '@/ambient/bandit';
 import type { Context } from '@/ambient/context';
@@ -122,5 +122,5 @@ export function loadBandit(store: Pick<AmbientStore, 'bandit'>, replay: boolean)
 /** What an update says in a notification, the Digest and the widget: only the Event. */
 export function updateTitle(update: Update): string {
   const { company } = update.event;
-  return `${company.symbol ?? displayName(company)}: ${eventName(update.event)}`;
+  return `${shortName(company)}: ${eventLabel(update.event)}`;
 }

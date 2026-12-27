@@ -1,5 +1,6 @@
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 
+import { Answer } from '@/components/answer';
 import { ActionButton } from '@/components/form';
 import { Row } from '@/components/row';
 import { Screen } from '@/components/screen';
@@ -15,15 +16,18 @@ export default function ConnectScreen() {
   return (
     <Screen>
       <Stack.Screen options={{ title: 'Connect' }} />
-      <Section
-        title="API"
-        note={
+      <Answer
+        detail={
           valid
             ? 'The app will send its requests and your holdings to this address.'
-            : 'This link names no API to connect to.'
+            : 'Ask your server for a new one with “disprop api pair”.'
         }>
-        <Row label={url ?? 'No address'} />
+        {valid ? 'Connect to this server?' : 'This link names no server.'}
+      </Answer>
+      <Section>
+        {url ? <Row label={url} /> : null}
         <ActionButton
+          primary
           title="Connect"
           disabled={!valid}
           onPress={() => {

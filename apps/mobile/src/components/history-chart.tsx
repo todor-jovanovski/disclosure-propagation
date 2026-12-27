@@ -1,11 +1,11 @@
 import { formatDate, formatReturn, formatShortDate, type Range } from '@disprop/shared';
 import { useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import { LineChart } from '@/components/line-chart';
+import { Segments } from '@/components/segments';
 import { ThemedText } from '@/components/themed-text';
-import { Radius, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { Spacing } from '@/constants/theme';
 
 export const SPANS = [
   { label: '1M', sessions: 21, name: 'a month' },
@@ -83,7 +83,12 @@ export function HistoryChart({
         ) : null}
       </View>
       {points?.length ? (
-        <LineChart values={points.map((point) => point.value)} ranges={ranges} onPick={setPicked} />
+        <LineChart
+          values={points.map((point) => point.value)}
+          ranges={ranges}
+          label={`History ${since}${change === null ? '' : `, ${formatReturn(change)}`}`}
+          onPick={setPicked}
+        />
       ) : (
         <View style={styles.placeholder}>
           {unavailable ? (
@@ -95,32 +100,17 @@ export function HistoryChart({
           )}
         </View>
       )}
-      <SpanPicker span={span} onSpan={onSpan} />
-    </View>
-  );
-}
-
-function SpanPicker({ span, onSpan }: { span: Span; onSpan: (span: Span) => void }) {
-  const theme = useTheme();
-  return (
-    <View style={styles.spans} accessibilityRole="tablist">
-      {SPANS.map((option) => {
-        const selected = option.label === span.label;
-        return (
-          <Pressable
-            key={option.label}
-            accessibilityRole="tab"
-            accessibilityState={{ selected }}
-            accessibilityLabel={option.name}
-            onPress={() => onSpan(option)}
-            hitSlop={6}
-            style={[styles.span, selected && { backgroundColor: theme.accentSoft }]}>
-            <ThemedText type="smallStrong" themeColor={selected ? 'accent' : 'textSecondary'}>
-              {option.label}
-            </ThemedText>
-          </Pressable>
-        );
-      })}
+      <View style={styles.spans}>
+        <Segments
+          options={SPANS.map((option) => ({
+            value: option.label,
+            label: option.label,
+            name: option.name,
+          }))}
+          value={span.label}
+          onChange={(label) => onSpan(SPANS.find((option) => option.label === label)!)}
+        />
+      </View>
     </View>
   );
 }
@@ -129,14 +119,5 @@ const styles = StyleSheet.create({
   history: { paddingVertical: Spacing.three, gap: Spacing.three },
   headline: { paddingHorizontal: Spacing.three, gap: Spacing.half },
   placeholder: { height: 180, alignItems: 'center', justifyContent: 'center' },
-  spans: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingHorizontal: Spacing.three,
-  },
-  span: {
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.one + Spacing.half,
-    borderRadius: Radius.pill,
-  },
+  spans: { paddingHorizontal: Spacing.three },
 });

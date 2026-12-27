@@ -51,6 +51,7 @@ const mockDetail = {
   price: null,
   ranges: [],
   range_note: 'no price at the latest session',
+  track_record: [],
   next_event: null,
   recent_events: [],
   network: {
@@ -103,8 +104,8 @@ test('a company lists its Links by role, each opening the filings that state it'
     </QueryClientProvider>
   );
 
-  expect(screen.getByText('SUPPLIERS (2)')).toBeOnTheScreen();
-  expect(screen.getByText('Beta Inc · One of a few sources of goods')).toBeOnTheScreen();
+  expect(screen.getByText('Suppliers (2)')).toBeOnTheScreen();
+  expect(screen.getByText('Beta, one of a few sources of goods')).toBeOnTheScreen();
   expect(screen.getByText('Both disclose it')).toBeOnTheScreen();
   expect(screen.getByText('Acme Supplies Inc.')).toBeOnTheScreen();
   expect(screen.getByText('Not listed')).toBeOnTheScreen();
@@ -113,8 +114,8 @@ test('a company lists its Links by role, each opening the filings that state it'
   await fireEvent.press(screen.getByLabelText('BET, Supplier, show the filings that state it'));
 
   expect(screen.getByText('“Beta is our supplier.”')).toBeOnTheScreen();
-  expect(screen.getByText('BET’s annual report, Tue, Mar 1, 2022 ›')).toBeOnTheScreen();
-  expect(screen.getByText('Customer A · 12% of revenue')).toBeOnTheScreen();
+  expect(screen.getByText('BET’s annual report, Tue, Mar 1, 2022')).toBeOnTheScreen();
+  expect(screen.getByText('Customer A, 12% of revenue')).toBeOnTheScreen();
   expect(screen.getByText('Alpha Corp Opens a Plant in Ohio')).toBeOnTheScreen();
   expect(screen.getByText(/shown for context only/)).toBeOnTheScreen();
 });

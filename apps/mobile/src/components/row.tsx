@@ -2,11 +2,12 @@ import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { Spacing } from '@/constants/theme';
+import { Spacing, TOUCH } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
-/** A row with an optional mark before it, a label with a detail and chips under it, and a value on
- * the right; pressable when `onPress` is given. The detail shows two lines unless `fullDetail`. */
+/** A row with an optional mark before it, a label with a detail and chips under it, a value on the
+ * right, and under all of it something as wide as the row, such as a range; pressable when
+ * `onPress` is given. The detail shows two lines unless `fullDetail`. */
 export function Row({
   leading,
   label,
@@ -15,6 +16,7 @@ export function Row({
   accessory,
   value,
   valueDetail,
+  below,
   onPress,
   accessibilityLabel,
 }: {
@@ -25,40 +27,44 @@ export function Row({
   accessory?: ReactNode;
   value?: ReactNode;
   valueDetail?: ReactNode;
+  below?: ReactNode;
   onPress?: () => void;
   accessibilityLabel?: string;
 }) {
   const theme = useTheme();
   const content = (
     <View style={styles.row}>
-      {leading}
-      <View style={styles.left}>
-        <ThemedText type="strong">{label}</ThemedText>
-        {detail ? (
-          <ThemedText
-            type="small"
-            themeColor="textSecondary"
-            numberOfLines={fullDetail ? undefined : 2}>
-            {detail}
-          </ThemedText>
-        ) : null}
-        {accessory}
-      </View>
-      {value !== undefined ? (
-        <View style={styles.right}>
-          {typeof value === 'string' ? <ThemedText type="value">{value}</ThemedText> : value}
-          {valueDetail ? (
-            <ThemedText type="caption" themeColor="textSecondary" numeric>
-              {valueDetail}
+      <View style={styles.main}>
+        {leading}
+        <View style={styles.left}>
+          <ThemedText type="strong">{label}</ThemedText>
+          {detail ? (
+            <ThemedText
+              type="caption"
+              themeColor="textSecondary"
+              numberOfLines={fullDetail ? undefined : 2}>
+              {detail}
             </ThemedText>
           ) : null}
+          {accessory}
         </View>
-      ) : null}
-      {onPress ? (
-        <ThemedText type="heading" themeColor="textTertiary">
-          ›
-        </ThemedText>
-      ) : null}
+        {value !== undefined ? (
+          <View style={styles.right}>
+            {typeof value === 'string' ? <ThemedText type="value">{value}</ThemedText> : value}
+            {valueDetail ? (
+              <ThemedText type="caption" themeColor="textSecondary" numeric>
+                {valueDetail}
+              </ThemedText>
+            ) : null}
+          </View>
+        ) : null}
+        {onPress && value === undefined ? (
+          <ThemedText type="heading" themeColor="textTertiary">
+            ›
+          </ThemedText>
+        ) : null}
+      </View>
+      {below}
     </View>
   );
   if (!onPress) return content;
@@ -67,6 +73,7 @@ export function Row({
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       onPress={onPress}
+      android_ripple={{ color: theme.backgroundSelected }}
       style={({ pressed }) => pressed && { backgroundColor: theme.backgroundSelected }}>
       {content}
     </Pressable>
@@ -86,14 +93,17 @@ export function TextRow({ children }: { children: ReactNode }) {
 
 const styles = StyleSheet.create({
   row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.three - Spacing.one,
+    gap: Spacing.two + Spacing.half,
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.two + Spacing.one,
-    minHeight: 52,
   },
-  left: { flex: 1, gap: Spacing.half + 1 },
-  right: { alignItems: 'flex-end', gap: Spacing.one },
-  text: { paddingHorizontal: Spacing.three, paddingVertical: Spacing.two + Spacing.one },
+  main: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two + Spacing.one,
+    minHeight: TOUCH - Spacing.two,
+  },
+  left: { flex: 1, gap: Spacing.half },
+  right: { alignItems: 'flex-end', gap: Spacing.half, maxWidth: '52%' },
+  text: { padding: Spacing.three },
 });

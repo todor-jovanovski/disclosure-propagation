@@ -79,7 +79,7 @@ function decision(overrides: Partial<Decision>): Decision {
     updateId: 'a',
     eventId: 'a',
     updateAt: '2023-01-25T11:58:00Z',
-    title: 'NVDA: Earnings Event',
+    title: 'NVDA: Results',
     decidedAt: '2023-01-25T12:00:00Z',
     moment: '2023-01-25T12:00:00Z',
     replay: false,

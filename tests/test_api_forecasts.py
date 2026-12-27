@@ -108,7 +108,7 @@ def test_the_track_record_starts_as_the_baseline_ranges(
     ]  # fmt: skip
     assert overall[0]["coverage"] == pytest.approx(0.8)
     sizes = {one["group"]: one["coverage"] for one in plain["groups"] if one["nominal"] == 0.8}
-    assert sizes["Smallest third"] == pytest.approx(0.79)
+    assert sizes["Smaller companies"] == pytest.approx(0.79)
     # A point once a year of months is behind it.
     assert plain["history"][0]["month"] == "2021-12-31"
 
@@ -117,7 +117,7 @@ def test_the_track_record_starts_as_the_baseline_ranges(
     everything = [one for one in impact["groups"] if one["group"] == "All forecasts"]
     assert everything[0]["coverage"] == pytest.approx(0.8)
     company = _get(before, "companies/1", moment)["track_record"]
-    assert {one["group"] for one in company} == {"Middle third"} and len(company) == 4
+    assert {one["group"] for one in company} == {"Mid-sized companies"} and len(company) == 4
 
 
 def test_the_calendar_feed_gives_the_date_consensus_and_implied_move(before: TestClient) -> None:

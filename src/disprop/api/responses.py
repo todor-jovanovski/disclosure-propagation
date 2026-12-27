@@ -712,7 +712,7 @@ def exposure(view: View, holdings: models.Holdings) -> models.Exposure:
     )
     note = None
     if not view.published("resolved_link_records"):
-        note = "Appears once the company network is published."
+        note = "The links between companies have not been read from filings yet."
     elif not paths:
         note = "No filing known at this moment links another company to your holdings."
     return models.Exposure(

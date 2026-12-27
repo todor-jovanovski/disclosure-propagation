@@ -1,13 +1,19 @@
 import {
   ROLE_NAMES,
   companySymbol,
+  consensusText,
+  coverageSentence,
   displayName,
   formatDate,
   formatDaysUntil,
   formatPrice,
   formatWeight,
+  rangeSentence,
+  releaseTiming,
+  shortName,
   type Link,
   type LinkRole,
+  type UpcomingEvent,
   type components,
 } from '@disprop/shared';
 import { useQueryClient } from '@tanstack/react-query';
@@ -16,8 +22,8 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { useCompany, usePriceHistory } from '@/api/hooks';
+import { Answer } from '@/components/answer';
 import { AsOfBanner } from '@/components/as-of-banner';
-import { Chip } from '@/components/chip';
 import { DateTile } from '@/components/date-tile';
 import { eventRows } from '@/components/event-rows';
 import { HEADLINES_NOTE, headlineRows } from '@/components/headline-rows';
@@ -25,10 +31,10 @@ import { DEFAULT_SPAN, HistoryChart, unavailable } from '@/components/history-ch
 import { LinkRow, ROLES, linkKey, useLinkGraph } from '@/components/link-rows';
 import { Monogram } from '@/components/monogram';
 import { GraphLegend, NetworkGraph } from '@/components/network-graph';
+import { OutlookFigure, useHorizon } from '@/components/outlook';
 import { partnerRows } from '@/components/partner-rows';
 import { QueryState } from '@/components/query-state';
 import { Quote } from '@/components/quote';
-import { RangeStats } from '@/components/ranges';
 import { Row, TextRow } from '@/components/row';
 import { Screen } from '@/components/screen';
 import { Section } from '@/components/section';
@@ -38,8 +44,8 @@ import { useTheme } from '@/hooks/use-theme';
 
 type Detail = components['schemas']['CompanyDetail'];
 type Network = components['schemas']['CompanyNetwork'];
-// Rows shown per role before "Show all".
-const ROWS_SHOWN = 6;
+// Rows shown of a list before "Show all".
+const ROWS_SHOWN = 5;
 
 export default function CompanyScreen() {
   const { cik } = useLocalSearchParams<{ cik: string }>();
@@ -58,67 +64,58 @@ export default function CompanyScreen() {
 
 function CompanySections({ detail }: { detail: Detail }) {
   const { company, next_event: next } = detail;
+  const outlook = useHorizon(detail.ranges);
+  const record = detail.track_record.find(
+    (one) => one.horizon_days === outlook.horizon && Math.abs(one.nominal - 0.8) < 1e-9
+  );
   const measuredOn = detail.moves_with[0]?.measured_on;
   return (
     <>
       <Stack.Screen options={{ title: companySymbol(company) }} />
+      <View style={styles.header}>
+        <Monogram company={company} size={52} />
+        <View style={styles.names}>
+          <ThemedText type="heading" numberOfLines={2}>
+            {displayName(company)}
+          </ThemedText>
+          {detail.industry ? (
+            <ThemedText type="caption" themeColor="textSecondary">
+              {detail.industry}
+            </ThemedText>
+          ) : null}
+        </View>
+      </View>
+      {outlook.inner ? <Answer>{rangeSentence(shortName(company), outlook.inner)}</Answer> : null}
       <Section
         note={
           detail.range_note ??
-          'Bars show 80% Baseline ranges and, lighter, 95% ones, from price history alone. ' +
-            'Prices are adjusted for later splits and distributions.'
+          'Baseline ranges, from price history alone.' +
+            (record ? ` For companies its size, ${coverageSentence(record)}.` : '')
         }>
-        <View style={styles.header}>
-          <Monogram company={company} size={48} />
-          <View style={styles.names}>
-            <ThemedText type="heading" numberOfLines={2}>
-              {displayName(company)}
-            </ThemedText>
-            {detail.industry ? (
-              <ThemedText type="small" themeColor="textSecondary">
-                {detail.industry}
-              </ThemedText>
-            ) : null}
-          </View>
-        </View>
+        {outlook.inner ? <OutlookFigure ranges={detail.ranges} outlook={outlook} /> : null}
         {detail.price ? <PriceHistory detail={detail} price={detail.price} /> : null}
-        <RangeStats ranges={detail.ranges} />
       </Section>
-      {next ? (
-        <Section title="Next Earnings Event">
-          <Row
-            leading={<DateTile date={next.release_date} tone="earnings" />}
-            label={formatDate(next.release_date)}
-            detail={formatDaysUntil(next.release_date, detail.as_of)}
-            accessory={
-              next.estimated ? (
-                <Chip label="Estimated from its reporting history" color="earnings" outlined />
-              ) : undefined
-            }
-          />
-        </Section>
-      ) : null}
-      {detail.recent_events.length ? (
-        <Section title="Recent Events">{eventRows(detail.recent_events, false)}</Section>
-      ) : null}
+      {next ? <NextRelease next={next} asOf={detail.as_of} /> : null}
       {detail.network ? (
         <NetworkSections company={company} network={detail.network} />
       ) : (
-        <Section title="Links">
+        <Section title="Who it is linked to">
           <TextRow>
-            Customers, suppliers and competitors named in filings appear here once the company
-            network is published, each with the filing evidence behind it.
+            The customers, suppliers and competitors that filings name appear here once the language
+            model has read the annual reports, each with the sentence that states it.
           </TextRow>
         </Section>
       )}
+      <EventSection
+        title="What it has disclosed"
+        events={detail.recent_events}
+        showCompany={false}
+      />
       {detail.moves_with.length ? (
         <Section
-          title="Moves with"
-          note={
-            `The companies whose daily returns moved most with ${companySymbol(company)}’s over ` +
-            `the year to ${formatDate(measuredOn!)}, closer for a higher correlation. ` +
-            'A return correlation, not a company link.'
-          }>
+          title="Stocks that move like it"
+          lead="A correlation of daily returns, not a link between the companies."
+          note={`Over the year to ${formatDate(measuredOn!)}; closer means more alike.`}>
           <MovesWithGraph detail={detail} />
           {partnerRows(detail.moves_with)}
         </Section>
@@ -132,6 +129,62 @@ function CompanySections({ detail }: { detail: Detail }) {
   );
 }
 
+/** Past Events, the latest first. */
+function EventSection({
+  title,
+  events,
+  showCompany,
+}: {
+  title: string;
+  events: Detail['recent_events'];
+  showCompany: boolean;
+}) {
+  const [all, setAll] = useState(false);
+  if (!events.length) return null;
+  const shown = all ? events : events.slice(0, ROWS_SHOWN);
+  return (
+    <Section
+      title={title}
+      action={
+        events.length > shown.length
+          ? { title: `Show all ${events.length}`, onPress: () => setAll(true) }
+          : undefined
+      }>
+      {eventRows(shown, showCompany)}
+    </Section>
+  );
+}
+
+/** The next Earnings Event, with what analysts and option prices expect of it, for context. */
+function NextRelease({ next, asOf }: { next: UpcomingEvent; asOf: string }) {
+  const expected = consensusText(next.consensus);
+  const implied = next.implied_move;
+  return (
+    <Section
+      title="Next results"
+      note={
+        expected || implied
+          ? 'What analysts and option prices expect is context from other sources; no range or forecast here reads it.'
+          : null
+      }>
+      <Row
+        leading={<DateTile date={next.release_date} tone="earnings" />}
+        label={capitalized(formatDaysUntil(next.release_date, asOf))}
+        detail={`${formatDate(next.release_date)}, ${releaseTiming(next)}`}
+        fullDetail
+      />
+      {expected ? <Row label="Analysts expect" value={expected} /> : null}
+      {implied ? (
+        <Row
+          label="Option prices imply"
+          detail={`From options expiring ${formatDate(implied.expiry)}`}
+          value={`±${(implied.move * 100).toFixed(1)}%`}
+        />
+      ) : null}
+    </Section>
+  );
+}
+
 function MovesWithGraph({ detail }: { detail: Detail }) {
   const theme = useTheme();
   return (
@@ -141,7 +194,7 @@ function MovesWithGraph({ detail }: { detail: Detail }) {
       nodes={detail.moves_with.map((partner) => ({
         key: String(partner.company.cik),
         company: partner.company,
-        name: displayName(partner.company),
+        name: shortName(partner.company),
         strength: partner.correlation,
         caption: partner.correlation.toFixed(2),
         color: theme.movesWith,
@@ -158,17 +211,16 @@ function NetworkSections({ company, network }: { company: Detail['company']; net
   const symbol = companySymbol(company);
   const source = network.reports_read
     ? `From ${symbol}’s annual reports and those of the companies that name it.`
-    : `${symbol}’s own annual reports are not read for Links yet; these come from the reports of ` +
+    : `${symbol}’s own annual reports are not read for links yet; these come from the reports of ` +
       'the companies that name it.';
   return (
     <>
       <Section
-        title="Links"
-        note={
-          network.links.length
-            ? `${source} Closer and thicker for a stronger Dependency; tap a company to open it.`
-            : source
-        }>
+        title="Who it is linked to"
+        lead={
+          network.links.length ? 'Closer and thicker means more depends on it. Tap to open.' : null
+        }
+        note={source}>
         {network.links.length ? (
           <View>
             <NetworkGraph
@@ -180,7 +232,7 @@ function NetworkSections({ company, network }: { company: Detail['company']; net
             <GraphLegend items={legend} />
           </View>
         ) : (
-          <TextRow>No Links are known at this moment.</TextRow>
+          <TextRow>No link is known at this moment.</TextRow>
         )}
       </Section>
       {ROLES.map((role) => (
@@ -192,18 +244,15 @@ function NetworkSections({ company, network }: { company: Detail['company']; net
       ))}
       {network.unnamed_dependencies.length ? (
         <Section
-          title="Unnamed dependencies"
-          note="Reliance on counterparties the filing does not name, from its latest annual report read.">
+          title="Customers and suppliers it does not name"
+          note="From its latest annual report read.">
           {network.unnamed_dependencies.map((item) => (
             <View key={`${item.accession}-${item.label}`} style={styles.unnamed}>
               <ThemedText type="strong">
                 {item.label}
                 {item.share !== null
-                  ? ` · ${formatWeight(item.share)} of ${item.share_of === 'not_stated' ? 'the total' : item.share_of}`
+                  ? `, ${formatWeight(item.share)} of ${item.share_of === 'not_stated' ? 'the total' : item.share_of}`
                   : ''}
-              </ThemedText>
-              <ThemedText type="caption" themeColor="textSecondary">
-                An unnamed {item.role}
               </ThemedText>
               <Quote
                 text={item.quote}
@@ -214,11 +263,7 @@ function NetworkSections({ company, network }: { company: Detail['company']; net
           ))}
         </Section>
       ) : null}
-      {network.linked_events.length ? (
-        <Section title="Recent Events at linked companies">
-          {eventRows(network.linked_events)}
-        </Section>
-      ) : null}
+      <EventSection title="Latest at linked companies" events={network.linked_events} showCompany />
     </>
   );
 }
@@ -227,18 +272,18 @@ function RoleSection({ role, links }: { role: LinkRole; links: Link[] }) {
   const [all, setAll] = useState(false);
   if (!links.length) return null;
   const shown = all ? links : links.slice(0, ROWS_SHOWN);
+  const many = ROLE_NAMES[role].many;
   return (
-    <Section title={`${ROLE_NAMES[role].many} (${links.length})`}>
+    <Section
+      title={`${many} (${links.length})`}
+      action={
+        links.length > shown.length
+          ? { title: `Show all ${links.length}`, onPress: () => setAll(true) }
+          : undefined
+      }>
       {shown.map((link) => (
         <LinkRow key={linkKey(link)} link={link} />
       ))}
-      {links.length > shown.length ? (
-        <Row
-          label={`Show all ${links.length}`}
-          onPress={() => setAll(true)}
-          accessibilityLabel={`Show all ${links.length} ${ROLE_NAMES[role].many.toLowerCase()}`}
-        />
-      ) : null}
     </Section>
   );
 }
@@ -260,13 +305,17 @@ function PriceHistory({ detail, price }: { detail: Detail; price: NonNullable<De
   );
 }
 
+function capitalized(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.three,
-    padding: Spacing.three,
+    paddingHorizontal: Spacing.one,
   },
   names: { flex: 1, gap: Spacing.half },
-  unnamed: { padding: Spacing.three, gap: Spacing.two },
+  unnamed: { padding: Spacing.three, gap: Spacing.two + Spacing.half },
 });

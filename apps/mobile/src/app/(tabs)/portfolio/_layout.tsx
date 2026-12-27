@@ -1,5 +1,5 @@
-import { Stack } from 'expo-router';
+import { TabStack } from '@/components/tab-stack';
 
 export default function Layout() {
-  return <Stack screenOptions={{ title: 'Portfolio', headerLargeTitle: true }} />;
+  return <TabStack title="Today" />;
 }

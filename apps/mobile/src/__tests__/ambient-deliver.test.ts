@@ -111,7 +111,7 @@ test('an urgent update always notifies, and the rules weigh the rest against the
     ['minor', 'widget', 1],
   ]);
   expect(notified).toEqual(['urgent']);
-  expect(digests).toEqual([{ titles: ['NVDA: Earnings Event'], at: new Date(2023, 0, 25, 18, 0) }]);
+  expect(digests).toEqual([{ titles: ['NVIDIA: Results'], at: new Date(2023, 0, 25, 18, 0) }]);
   expect(decisions[1].deliveredAt).toBe(new Date(2023, 0, 25, 18, 0).toISOString());
   expect(decisions[1].context.busy).toBe(true);
   // Each decision records what made the app check and when its filing was accepted.
@@ -165,9 +165,7 @@ test('opening an Event settles its updates and teaches the learned policy', asyn
 });
 
 test('an update reads as its company and Event', () => {
-  expect(updateTitle(update('a', 0.1, 'material'))).toBe(
-    'NVDA: Material Event: Change of CEO or CFO'
-  );
+  expect(updateTitle(update('a', 0.1, 'material'))).toBe('NVIDIA: Change of CEO or CFO');
 });
 
 test('two checks delivering the same update at once notify it once', async () => {
