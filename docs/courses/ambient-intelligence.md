@@ -41,7 +41,7 @@ The API computes it as of the moment like everything else it answers, so the lea
 
 Places are learned without labels: samples within 150 m for 10 minutes form a stay (Li et al. 2008), stays within 150 m form a place, home is where the most nights are spent and work where the most weekday office hours are; the user can confirm or change each label.
 iOS does not tell an app whether the screen is on, so whether the app is open, and how long since it last was, stand in for screen state.
-Each sense is off until the user turns it on in Settings, and a sense that fails reads as unknown.
+Motion, place and calendar are off until the user turns them on in Settings, and a sense that fails reads as unknown.
 
 ### Interruptibility
 

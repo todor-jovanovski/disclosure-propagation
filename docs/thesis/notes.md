@@ -17,7 +17,7 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
 ## 2. Background
 
 - 2026-12-05: The literature map is in `docs/research/scope.md`.
-  Chapter 9's delivery section needs calm technology (Weiser and Brown 1996) and work on notification interruptibility and receptivity, still to be collected.
+  Chapter 9's delivery section rests on calm technology (Weiser and Brown 1997) and on work about when a notification is welcome: Pejovic and Musolesi (2014), Mehrotra et al. (2016) and Pielot et al. (2017), each checked against Crossref on 2026-12-27.
 
 ## 3. Data and point-in-time engineering
 
