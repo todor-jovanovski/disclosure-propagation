@@ -625,6 +625,14 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   Drawn without replacement, and from another day where one runs out, 80% and 95% ranges cover within 3.5 points of nominal over some 900 synthetic sessions, whether the errors of a day share a component (correlation 0.36) or not.
 - 2026-12-27: The linear twin's smoothed quantile regression (He et al. 2023) fits seven levels on 300,000 rows of 190 columns in 4 seconds, where exact quantile regression needs a linear program; on 20,000 rows its forecasts differ from statsmodels' by less than 0.03 on average, against outcomes with a spread above 1.
 - 2026-12-27: TreeSHAP over three quantile levels takes about 90 seconds for 200,000 forecasts of 493 features.
+- 2026-12-27: First check of the forecasts' unit on real returns, since the stand-ins' outcomes were made proportional to volatility: 1.08 million company-days from 2017 to October 2024 outside the companies' own Announcement windows, 550 a session, forecast by the walk-forward code from what was known the evening before; no Event, Link or content was joined.
+  A stock's abnormal returns do spread almost in proportion to its volatility (a slope of 0.88 in logs, for the 80% quantile of their size across deciles of volatility), and dividing by it turns a 4.8-fold difference between calm and volatile stocks into a 1.4-fold one.
+  The 60-session standard deviation is a poor measure of it, though: with no learning, one distribution scaled by the mean absolute abnormal return, weighted with a half-life of 20 sessions, has a 2.2% lower pinball loss for one day, 1.9% for 5 and 2.0% for 20 sessions, lower in every year from 2020 to 2024.
+  A standard deviation squares an outlier, so one jump keeps it high for 60 sessions: after Meta's fall of 3 February 2022 its own rose from 1.4% to 3.3% and stayed there until late April, while its abnormal move averaged 1.35% a day, against 1.14% in the two months before.
+  Leaving out the companies' own Event days changes little (0.2%), so it is the robustness that helps, as absolute returns also predict volatility better than squared ones (Forsberg and Ghysels 2007).
+  LightGBM does not make up for it: in 2020 and 2021, the years run so far, it loses 0.8% and 1.3% less in the better unit, and in the planned one it loses more than the better unit does without any learning.
+  Open: in 2020 LightGBM on plain returns, reading that move as a feature, lost least of all (75.82 basis points against 76.49 in the better unit), and 2021 to 2024 are still to run.
+  Within a tuning year the twelve LightGBM settings lie 0.1 to 0.4% apart, less than the unit moves the same loss (1.3 to 1.4%).
 
 ## 8. Lookahead and robustness
 

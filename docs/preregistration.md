@@ -184,6 +184,8 @@ Spec section 21 holds every parameter fixed before the freeze; these are the one
 ## To settle before the freeze
 
 - The settings proposed with ADR-0027 and ADR-0028, the twelve LightGBM settings and the twin's penalties among them, which stand unless changed before the tag.
+- The unit the Predictive track's models forecast in: the 60-session standard deviation stated above, or the stock's typical move, its mean absolute abnormal return weighted with a half-life of 20 sessions, which lost less on real returns without Events; and whether the main model needs a unit at all once it reads that move (thesis notes, chapter 7).
+- The Final holdout's last day, which nothing states yet, so that its Events do not depend on when it is opened; 31 October 2026 would give it two full years.
 - The full corpus's scope (every Event, or Events of linked Sources with a random sample of the rest) and the main Research model, which the Gold set's development split decides (spec 21).
 - Any field coarsened after the ambiguity checks of the Gold set (spec 9.1).
 
@@ -204,3 +206,5 @@ Headline claims require t > 3.
 ## Data seen before the freeze
 
 - 9 December 2026: a coverage check of Baseline ranges printed their coverage on windows containing the company's own Events (65.8% for the 80% one-day range, 82.7% for the 95% range), an aggregate of Source reaction magnitudes without any content, Link or Target information; it informed no decision.
+- 27 December 2026: abnormal returns of company-days from 2017 to October 2024 that lie outside the company's own Announcement windows were forecast with the walk-forward code, to compare units and LightGBM settings; no Event, Link or content was joined and no return of the Final holdout's period was read.
+  It informs the choice of the unit, listed above as still to settle.
