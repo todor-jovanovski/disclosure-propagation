@@ -28,7 +28,7 @@ from disprop.forecast.forecasts import (
     tuning_partitions,
 )
 from disprop.forecast.models import LEVELS
-from disprop.forecast.report import NothingComparedError, comparison_report
+from disprop.forecast.report import comparison_report
 from disprop.forecast.tasks import PRIMARY, task_named
 from disprop.forecast.walkforward import HOLDOUT, WALK_FORWARD
 from disprop.pipeline import Runner
@@ -229,7 +229,9 @@ def test_the_report_states_the_comparison(
     compared: Runner, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     listed = _runs("forecasts")
-    whole = comparison_report(compared.context.tables, CORPUS, WALK_FORWARD_SPAN)
+    whole = comparison_report(
+        compared.context.tables, [Span(CORPUS, task, WALK_FORWARD_SPAN) for task in COMPARED]
+    )
     report, manifest = whole.split("## Run manifest\n\n")
     test = _read(
         compared, "forecast_tests", task="release-transfer", loss="pinball",
@@ -279,16 +281,18 @@ def test_the_report_states_the_comparison(
         tables.written_at("outcomes", CORPUS),
         tables.written_at("forecasts", listed[0]),
     ]
+    # A comparison its forecasts or its code have outgrown is left out rather than mixed in.
+    drift = Span(CORPUS, COMPARED[1], WALK_FORWARD_SPAN).partition
+    tables.write("forecast_tests", drift, tables.read("forecast_tests", [drift]), "outgrown")
+    partly = CliRunner().invoke(app, ["forecast", "report"])
+    assert partly.exit_code == 0 and "Drift" not in partly.stdout.split("## Run manifest")[0]
+    assert "post_reaction-drift_5: left out" in partly.stderr
+    compared.run("forecast_tests", [drift])
     closed = CliRunner().invoke(app, ["forecast", "compare", "--holdout"])
     assert closed.exit_code == 1 and "final-holdout" in closed.output
     monkeypatch.setenv("DISPROP_CORPUS", "gold")
     missing = CliRunner().invoke(app, ["forecast", "report"])
     assert missing.exit_code == 1 and "no comparison of the gold corpus yet" in missing.output
-
-
-def test_the_report_waits_for_a_comparison(forecast_runner: Runner) -> None:
-    with pytest.raises(NothingComparedError):
-        comparison_report(forecast_runner.context.tables, CORPUS, HOLDOUT.name)
 
 
 def test_a_difference_shows_with_its_direction() -> None:

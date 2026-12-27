@@ -5,10 +5,9 @@ from typing import Annotated
 
 import typer
 
-from disprop.config import Settings
 from disprop.forecast.comparison import WALK_FORWARD_SPAN, Span
 from disprop.forecast.forecasters import forecasters_of
-from disprop.forecast.report import NothingComparedError, comparison_report
+from disprop.forecast.report import comparison_report
 from disprop.forecast.tasks import TASKS, task_named
 from disprop.forecast.walkforward import HOLDOUT
 from disprop.pipeline import Runner
@@ -18,7 +17,6 @@ from disprop.preregistration import (
     require_frozen,
     require_opened,
 )
-from disprop.tables import Tables
 
 app = typer.Typer(
     no_args_is_help=True,
@@ -80,7 +78,7 @@ def compare(
         runner.run("forecasts", [run for one in forecasters for run in span.runs(one)])
         for step in COMPARISON_STEPS:
             runner.run(step, [span.partition])
-    _print(holdout)
+    _print(runner, _span(holdout))
 
 
 def _build_rows(runner: Runner, name: str, rebuild: bool) -> None:
@@ -101,13 +99,29 @@ def _build_rows(runner: Runner, name: str, rebuild: bool) -> None:
 @app.command()
 def report(holdout: Holdout = False) -> None:
     """Print the comparison as Markdown, from what has been compared so far."""
-    _print(holdout)
+    from disprop.cli import _runner
+
+    _print(_runner(), _span(holdout))
 
 
-def _print(holdout: bool) -> None:
-    settings = Settings()
-    try:
-        text = comparison_report(Tables(settings.tables_dir), settings.corpus, _span(holdout))
-    except NothingComparedError as error:
-        raise _stop(error) from error
-    typer.echo(text, nl=False)
+def _print(runner: Runner, name: str) -> None:
+    """Print the report over the outcomes whose comparison is current, naming those left out, so
+    that it never sets results of different forecasts or code beside each other."""
+    context, steps = runner.context, [runner.registry[step] for step in COMPARISON_STEPS]
+    corpus = context.settings.corpus
+    current = []
+    for span in (Span(corpus, task, name) for task in TASKS):
+        if not all(context.tables.exists(step.name, span.partition) for step in steps):
+            continue
+        if any(runner.is_stale(step, span.partition) for step in steps):
+            typer.echo(f"{span.task.name}: left out, its comparison is not current", err=True)
+        elif context.tables.read("forecast_scores", [span.partition]).height:
+            current.append(span)
+    if not current:
+        typer.echo(
+            f"no comparison of the {corpus} corpus yet: run `disprop forecast compare` first "
+            "(docs/gpu-run.md)",
+            err=True,
+        )
+        raise typer.Exit(1)
+    typer.echo(comparison_report(context.tables, current), nl=False)

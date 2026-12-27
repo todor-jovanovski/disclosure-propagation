@@ -1,7 +1,7 @@
 """The comparison of LightGBM with and without an autoencoder, as a Markdown report (ADR-0027).
 
-It reads only what the comparison steps wrote, so it reports whichever tasks have been compared,
-the primary one first, and ends with its Run manifest.
+It reads only what the comparison steps wrote for the tasks it is asked for, the primary one
+first, and ends with its Run manifest.
 """
 
 import json
@@ -19,7 +19,7 @@ from disprop.forecast.forecasters import (
     VOLATILITY,
     forecasters_of,
 )
-from disprop.forecast.tasks import PRIMARY, TASKS, ForecastTask, Moment
+from disprop.forecast.tasks import PRIMARY, ForecastTask, Moment
 from disprop.forecast.walkforward import HOLDOUT
 from disprop.manifest import run_manifest
 from disprop.tables import Tables
@@ -49,10 +49,6 @@ _SPLITS = {
 # The forecasters that stand for themselves, not for another seed.
 _RIVALS = tuple(one for one in FORECASTERS.values() if one.follows is None)
 _COMPRESSIONS = {AUTOENCODER.name: "Autoencoder", PCA.name: "PCA"}
-
-
-class NothingComparedError(RuntimeError):
-    """No task's forecasts have been compared yet."""
 
 
 def task_title(task: ForecastTask) -> str:
@@ -252,24 +248,17 @@ def _settings(tuning: pl.DataFrame) -> str:
     return _table(header, rows)
 
 
-def comparison_report(tables: Tables, corpus: str, span: str) -> str:
-    """The report over the tasks compared so far, the primary one in full."""
-    compared: list[tuple[ForecastTask, pl.DataFrame, pl.DataFrame]] = []
-    for task in TASKS:
-        partition = Span(corpus, task, span).partition
-        if not (
-            tables.exists("forecast_scores", partition)
-            and tables.exists("forecast_tests", partition)
-        ):
-            continue
-        scores = tables.read("forecast_scores", [partition])
-        if scores.height:
-            compared.append((task, scores, tables.read("forecast_tests", [partition])))
-    if not compared:
-        raise NothingComparedError(
-            f"no comparison of the {corpus} corpus yet: run `disprop forecast compare` first "
-            "(docs/gpu-run.md)"
+def comparison_report(tables: Tables, spans: Sequence[Span]) -> str:
+    """The report over some compared tasks of one corpus, over the same periods."""
+    compared = [
+        (
+            span.task,
+            tables.read("forecast_scores", [span.partition]),
+            tables.read("forecast_tests", [span.partition]),
         )
+        for span in spans
+    ]
+    corpus, span = spans[0].corpus, spans[0].name
     years = compared[0][1].filter(pl.col("split") == "year").get_column("part").sort()
     sections = [
         "# LightGBM with and without an autoencoder",
