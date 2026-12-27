@@ -2,7 +2,7 @@
 
 from disprop.sources import alpaca, calendars, edgar, wayback
 
-# Request rate limits per host, shared by every step that downloads.
+# Request rate limits per host, shared by every step and process that downloads.
 RATE_LIMITS = {
     **edgar.SEC_RATE_LIMITS,
     **alpaca.RATE_LIMITS,

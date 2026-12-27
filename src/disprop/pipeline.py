@@ -119,7 +119,9 @@ class Context:
                 if not self.settings.sec_user_agent:
                     raise RuntimeError("set DISPROP_SEC_USER_AGENT to 'Name email' in .env")
                 common.http = HttpClient(
-                    user_agent=self.settings.sec_user_agent, limits=self.rate_limits
+                    user_agent=self.settings.sec_user_agent,
+                    limits=self.rate_limits,
+                    schedules=self.settings.rate_limits_dir,
                 )
             return common.http
 

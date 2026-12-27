@@ -58,5 +58,10 @@ class Settings(BaseSettings):
         return self.data_dir / "forecast-log"
 
     @property
+    def rate_limits_dir(self) -> Path:
+        """When each host's next request is due, for every process on this machine."""
+        return self.data_dir / "rate-limits"
+
+    @property
     def llm_cache(self) -> Path:
         return self.data_dir / "llm" / "cache.sqlite"

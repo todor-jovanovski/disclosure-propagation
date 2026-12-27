@@ -52,6 +52,31 @@ def test_rate_limit_spaces_requests_beyond_the_burst() -> None:
     assert time.sleeps == pytest.approx([0.5, 0.5])
 
 
+def test_clients_that_keep_their_schedules_together_share_the_limit(tmp_path: Path) -> None:
+    """As the live loop and the forecast loop do, each in its own process."""
+    time = FakeTime()
+    limits = {"www.sec.gov": RateLimit(requests=2, per_seconds=1)}
+    one, other = (
+        HttpClient(
+            user_agent="Test test@example.com",
+            limits=limits,
+            schedules=tmp_path / "limits",
+            transport=httpx.MockTransport(lambda _: httpx.Response(200)),
+            clock=time.clock,
+            sleep=time.sleep,
+        )
+        for _ in range(2)
+    )
+    for client in (one, other, one, other):
+        client.get("https://www.sec.gov/x")
+    assert time.sleeps == pytest.approx([0.5, 0.5])
+
+    # A schedule written before the clock was set back does not hold the next request up.
+    (tmp_path / "limits" / "www.sec.gov").write_text(repr(time.now + 86_400))
+    one.get("https://www.sec.gov/x")
+    assert time.sleeps == pytest.approx([0.5, 0.5])
+
+
 def test_retries_transient_failures_and_honours_retry_after() -> None:
     time = FakeTime()
     throttled = httpx.Response(429, headers={"Retry-After": "7"})

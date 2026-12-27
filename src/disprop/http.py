@@ -1,5 +1,6 @@
 """HTTP access with per-host rate limits, retries and streamed downloads."""
 
+import fcntl
 import hashlib
 import logging
 import threading
@@ -21,29 +22,52 @@ class RateLimit:
     per_seconds: float
 
 
-class _TokenBucket:
+# A schedule further ahead than this was written before the clock was set back.
+_FURTHEST = 3600.0
+
+
+class _Schedule:
+    """Gives each request to a host its turn: `requests` at once, then one every
+    `per_seconds / requests`. Schedules kept in the same file share the limit, so that the live
+    loops and a backfill, each its own process, stay within it together."""
+
     def __init__(
-        self, limit: RateLimit, clock: Callable[[], float], sleep: Callable[[float], None]
+        self,
+        limit: RateLimit,
+        clock: Callable[[], float],
+        sleep: Callable[[float], None],
+        file: Path | None,
     ) -> None:
-        self._capacity = float(limit.requests)
-        self._rate = limit.requests / limit.per_seconds
-        self._tokens = self._capacity
+        self._interval = limit.per_seconds / limit.requests
+        self._burst = (limit.requests - 1) * self._interval
         self._clock = clock
         self._sleep = sleep
-        self._updated = clock()
+        self._file = file
+        self._due = 0.0
         self._lock = threading.Lock()
 
     def acquire(self) -> None:
+        """Take the next turn and wait for it."""
         with self._lock:
-            now = self._clock()
-            self._tokens = min(self._capacity, self._tokens + (now - self._updated) * self._rate)
-            self._updated = now
-            if self._tokens < 1:
-                wait = (1 - self._tokens) / self._rate
-                self._sleep(wait)
-                self._updated = self._clock()
-                self._tokens = 1.0
-            self._tokens -= 1
+            if self._file is None:
+                wait, self._due = self._turn(self._due)
+            else:
+                with self._file.open("a+") as file:
+                    fcntl.flock(file, fcntl.LOCK_EX)
+                    file.seek(0)
+                    wait, due = self._turn(float(file.read() or 0))
+                    file.seek(0)
+                    file.truncate()
+                    file.write(repr(due))
+        if wait > 0:
+            self._sleep(wait)
+
+    def _turn(self, due: float) -> tuple[float, float]:
+        """How long to wait for the turn due at `due`, and when the one after it is due."""
+        now = self._clock()
+        if due < now or due - now > _FURTHEST:
+            due = now
+        return due - self._burst - now, due + self._interval
 
 
 class HttpError(RuntimeError):
@@ -60,19 +84,26 @@ class HttpClient:
         *,
         user_agent: str,
         limits: Mapping[str, RateLimit],
+        schedules: Path | None = None,
         transport: httpx.BaseTransport | None = None,
         max_retries: int = 8,
         timeout: float = 60.0,
-        clock: Callable[[], float] = time.monotonic,
+        clock: Callable[[], float] = time.time,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
+        """`schedules` is a folder where processes that share the limits keep them."""
         self._client = httpx.Client(
             headers={"User-Agent": user_agent, "Accept-Encoding": "gzip, deflate"},
             transport=transport,
             timeout=timeout,
             follow_redirects=True,
         )
-        self._buckets = {host: _TokenBucket(limit, clock, sleep) for host, limit in limits.items()}
+        if schedules is not None:
+            schedules.mkdir(parents=True, exist_ok=True)
+        self._schedules = {
+            host: _Schedule(limit, clock, sleep, schedules / host if schedules else None)
+            for host, limit in limits.items()
+        }
         self._max_retries = max_retries
         self._sleep = sleep
 
@@ -135,11 +166,11 @@ class HttpClient:
         retries: int | None = None,
     ) -> httpx.Response:
         """Send within the host's rate limit, retrying transport errors, 429 and 5xx answers."""
-        bucket = self._buckets.get(httpx.URL(url).host)
+        schedule = self._schedules.get(httpx.URL(url).host)
         max_retries = self._max_retries if retries is None else retries
         for attempt in range(max_retries + 1):
-            if bucket is not None:
-                bucket.acquire()
+            if schedule is not None:
+                schedule.acquire()
             try:
                 response = send()
             except httpx.TransportError as error:
