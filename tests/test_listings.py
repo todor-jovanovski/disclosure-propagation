@@ -7,12 +7,30 @@ from disprop.steps.listings import (
     ARCHIVED_TICKERS_SCHEMA,
     build_listings,
     co_registrants,
+    cover_symbols,
     is_common_equity,
     is_notes_title,
+    named_shares,
     normalize_symbol,
+    sightings,
     without_co_registrants,
 )
 from disprop.steps.sec import COMPANIES_SCHEMA, COVER_PAGES_SCHEMA
+from disprop.steps.stated_tickers import STATED_TICKERS_SCHEMA
+
+# Broadcom Ltd's annual report, the only source of its symbol.
+STATED = pl.DataFrame(
+    [
+        {
+            "cik": 1649338,
+            "accession": "0001649338-16-000100",
+            "accepted_at": datetime(2016, 12, 23, tzinfo=UTC),
+            "symbol": "AVGO",
+            "quote": "under the trading symbol AVGO",
+        }
+    ],
+    schema=STATED_TICKERS_SCHEMA,
+)
 
 
 @pytest.mark.parametrize(
@@ -119,9 +137,10 @@ def test_listings_span_the_observations_of_each_common_equity_symbol() -> None:
     )
     snapshot = datetime(2026, 12, 5, tzinfo=UTC)
     no_pairs = pl.DataFrame(schema={"cik": pl.Int64, "other": pl.Int64})
-    built = build_listings(cover_pages, archived, companies, snapshot, no_pairs)
+    observed = sightings(cover_pages, archived, companies, snapshot, no_pairs)
+    built = build_listings(observed, STATED, cover_pages, archived, snapshot)
     listings = {row["symbol"]: row for row in built.iter_rows(named=True)}
-    assert set(listings) == {"FB", "META", "GONE"}
+    assert set(listings) == {"FB", "META", "GONE", "AVGO"}
     assert listings["GONE"]["from_archive"] and not listings["GONE"]["from_current"]
     assert listings["FB"]["observations"] == 3
     assert listings["FB"]["first_seen"] == datetime(2015, 1, 30, tzinfo=UTC)
@@ -144,6 +163,12 @@ def test_listings_span_the_observations_of_each_common_equity_symbol() -> None:
     assert (listings["GONE"]["valid_on"], listings["GONE"]["valid_on_basis"]) == (
         date(2018, 3, 1),
         "stale_ticker_file",
+    )
+    # A symbol that only an annual report states is its company's when it is filed.
+    assert listings["AVGO"]["from_reports"] and not listings["AVGO"]["from_cover_pages"]
+    assert (listings["AVGO"]["valid_on"], listings["AVGO"]["valid_on_basis"]) == (
+        date(2016, 12, 23),
+        "annual_report",
     )
     # A symbol's end is seen at the first observation lacking it: FB's at the next cover page;
     # GONE's only at the snapshot, since a stale capture of the ticker file shows no end.
@@ -168,10 +193,34 @@ def test_a_symbol_ends_at_the_first_maintained_capture_after_its_last_sighting()
     no_pairs = pl.DataFrame(schema={"cik": pl.Int64, "other": pl.Int64})
     cover_pages = pl.DataFrame(schema=COVER_PAGES_SCHEMA)
 
-    built = build_listings(cover_pages, archived, companies, snapshot, no_pairs)
+    observed = sightings(cover_pages, archived, companies, snapshot, no_pairs)
+    built = build_listings(observed, STATED, cover_pages, archived, snapshot)
 
     ends = dict(built.select("symbol", "ended_at").iter_rows())
-    assert ends == {"WID": datetime(2021, 6, 3, tzinfo=UTC), "WDGT": snapshot}
+    assert ends["WID"] == datetime(2021, 6, 3, tzinfo=UTC) and ends["WDGT"] == snapshot
+
+
+def test_cover_symbols_are_split_and_only_shares_are_named() -> None:
+    def cover(cik: int, symbol: str, title: str | None = None) -> dict:
+        return {"cik": cik, "trading_symbol": symbol, "security_title": title,
+                "accepted_at": datetime(2018, 2, 16, tzinfo=UTC)}  # fmt: skip
+
+    cover_pages = pl.DataFrame(
+        [
+            cover(1, "SHP, SHPG"),
+            cover(2, "QVCGA", "Series A Common Stock"),
+            cover(2, "QVCGP", "8.0% Series A Cumulative Redeemable Preferred Stock"),
+            # A foreign company's main listing can be depositary shares of its preferred shares.
+            cover(3, "CIG", "American Depositary Shares, each representing one Preferred Share"),
+        ],
+        schema_overrides={"security_title": pl.String},
+    )
+    assert sorted(cover_symbols(cover_pages).select("cik", "symbol").rows()) == [
+        (1, "SHP"), (1, "SHPG"), (2, "QVCGA"), (2, "QVCGP"), (3, "CIG"),
+    ]  # fmt: skip
+    assert sorted(named_shares(cover_pages).rows()) == [
+        (1, "SHP"), (1, "SHPG"), (2, "QVCGA"), (3, "CIG"),
+    ]  # fmt: skip
 
 
 def test_a_co_registrant_does_not_list_what_the_ticker_file_gives_another() -> None:

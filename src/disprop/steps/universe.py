@@ -1,13 +1,12 @@
 """The Universe: the Listed firms eligible as Sources and Targets on each session (spec 3.2).
 
-Each equity security's trading is attributed, session by session, to one company: the CIK with the
-most recent evidence of holding its ticker (a maintained ticker-file sighting or the current list,
-then a cover page) or, for the successor in a holding-company reorganization, its first filing.
-Funds and notes that a company's symbols found belong to no company. A security can be found by
-several CIKs: a parent and a subsidiary filing one annual report, or the old and new registrant of
-a reorganization. Two securities can also carry the same trades, when Alpaca's history of a ticker
-runs on into its next holder's, and each such trade belongs to one company. A company's primary
-class is the security it holds with the highest trailing dollar volume. A company is in the
+Each equity security's trading is attributed, session by session, to one of the companies whose
+symbols found it (`disprop.ownership`). Funds and notes that a company's symbols found belong to no
+company. Two securities can also carry the same trades, when Alpaca's history of a ticker runs on
+into its next holder's, and each such trade belongs to one company. While a company holds a security
+that its cover pages name as its shares, the others that they never do, preferred shares and notes
+that only SEC's ticker file gave it, are none of its classes. Its primary class is the one with the
+highest trailing dollar volume. A company is in the
 Universe on a session when its primary class traded and, as of that session, it has a SIC code
 that is not a blank check (6770), a commodity pool (6221) or a closed-end fund or unit trust
 (6726), it is not an investment company, and it has filed with the SEC within 400 days, because a
@@ -26,22 +25,27 @@ its ordinary shares, unless its title calls the security a depositary share, whi
 ratio unknown.
 """
 
-from datetime import UTC, date, datetime, time
+from datetime import date
 
 import polars as pl
 
 from disprop import checks
 from disprop.depositary import ordinary_shares_per_ads
+from disprop.ownership import stretches
 from disprop.pipeline import Context, Step
-from disprop.steps.listings import MAINTAINED_FROM, normalize_symbol
+from disprop.steps.listings import (
+    REPORT_FORMS,
+    cover_symbols,
+    named_shares,
+    normalize_symbol,
+)
 
 EXCLUDED_SIC = {"6770": "blank_check", "6221": "commodity_pool", "6726": "closed_end_fund"}
 # Trailing sessions over which dollar volume picks a company's primary class.
 PRIMARY_CLASS_WINDOW = 60
 # A listed company files at least an annual report a year; a longer silence means it stopped.
 MAX_FILING_GAP_DAYS = 400
-# Evidence that a company holds a ticker, strongest first when two arrive on one date.
-EVIDENCE_PRIORITY = {"ticker_file": 0, "cover_page": 1, "first_filing": 2}
+NOT_FILING = "not_filing"
 # Trades two companies' securities must share before one of them gives the shared sessions up;
 # shells trading 100 shares at $10 can coincide on a session or two.
 MIN_SHARED_TRADES = 3
@@ -71,96 +75,19 @@ UNIVERSE_SCHEMA: dict[str, pl.DataType] = {
 }
 
 
-def evidence_dates(
-    owners: pl.DataFrame,
-    cover_pages: pl.DataFrame,
-    archived_tickers: pl.DataFrame,
-    current: pl.DataFrame,
-    first_filings: pl.DataFrame,
-) -> pl.DataFrame:
-    """Dated evidence that a company holds one of a security's tickers: (security, cik, date, kind).
-
-    `owners` holds matched (cik, symbol, security) queries; `current` the current tickers as
-    (cik, symbol, seen_at); `first_filings` each company's first filing as (cik, first_filed).
-    """
-    matched = owners.select("cik", "symbol", "security").unique()
-    sightings = pl.concat(
-        [
-            cover_pages.select(
-                "cik",
-                pl.col("trading_symbol").map_elements(normalize_symbol, pl.String).alias("symbol"),
-                pl.col("accepted_at").alias("seen_at"),
-                pl.lit("cover_page").alias("kind"),
-            ),
-            archived_tickers.filter(pl.col("captured_at") >= MAINTAINED_FROM).select(
-                "cik",
-                pl.col("ticker").map_elements(normalize_symbol, pl.String).alias("symbol"),
-                pl.col("captured_at").alias("seen_at"),
-                pl.lit("ticker_file").alias("kind"),
-            ),
-            current.select("cik", "symbol", "seen_at", pl.lit("ticker_file").alias("kind")),
-        ]
-    ).join(matched, on=["cik", "symbol"])
-    successors = (
-        matched.select("cik", "security")
-        .unique()
-        .join(first_filings, on="cik")
-        .select(
-            "security",
-            "cik",
-            pl.col("first_filed").alias("seen_at"),
-            pl.lit("first_filing").alias("kind"),
-        )
-    )
+def session_owners(traded: pl.DataFrame, held: pl.DataFrame) -> pl.DataFrame:
+    """The company each security's session belongs to, from its holders (security, cik, since)."""
     return (
-        pl.concat([sightings.select("security", "cik", "seen_at", "kind"), successors])
-        .with_columns(pl.col("seen_at").dt.date().alias("date"))
-        .select("security", "cik", "date", "kind")
-        .unique()
-    )
-
-
-def session_owners(traded: pl.DataFrame, evidence: pl.DataFrame) -> pl.DataFrame:
-    """The company each security's session belongs to: the latest evidence on or before it.
-
-    On a date with evidence for several companies, a ticker-file sighting beats a cover page,
-    which beats a first filing, and a company SEC's ticker file ever maps the security to beats
-    one it never does. Sessions before any evidence belong to the first company with evidence.
-    """
-    in_ticker_file = (
-        evidence.filter(pl.col("kind") == "ticker_file")
-        .select("security", "cik")
-        .unique()
-        .with_columns(pl.lit(0).alias("not_in_ticker_file"))
-    )
-    ranked = (
-        evidence.join(in_ticker_file, on=["security", "cik"], how="left")
-        .with_columns(
-            pl.col("kind").replace_strict(EVIDENCE_PRIORITY).alias("priority"),
-            pl.col("not_in_ticker_file").fill_null(1),
+        traded.select("security", "session")
+        .sort("session")
+        .join_asof(
+            held.sort("since"),
+            left_on="session",
+            right_on="since",
+            by="security",
+            check_sortedness=False,
         )
-        .sort("security", "date", "priority", "not_in_ticker_file", "cik")
-        .unique(["security", "date"], keep="first")
-        .select("security", "date", "cik")
-        .sort("date")
-    )
-    sessions = traded.select("security", "session").sort("session")
-    backward = sessions.join_asof(
-        ranked, left_on="session", right_on="date", by="security", check_sortedness=False
-    )
-    forward = sessions.join_asof(
-        ranked,
-        left_on="session",
-        right_on="date",
-        by="security",
-        strategy="forward",
-        check_sortedness=False,
-    ).rename({"cik": "first_cik"})
-    return (
-        backward.join(
-            forward.select("security", "session", "first_cik"), on=["security", "session"]
-        )
-        .select("security", "session", pl.coalesce("cik", "first_cik").alias("cik"))
+        .select("security", "session", "cik")
         .drop_nulls("cik")
     )
 
@@ -176,7 +103,7 @@ def one_company_per_trade(
     Arconic and later Howmet. Where securities of different companies share at least
     MIN_SHARED_TRADES trades, each shared session belongs to the company with the latest evidence
     of holding its security by then. `owned` holds (security, session, cik), `traded` (security,
-    session, close, volume) and `evidence` (security, cik, date, kind).
+    session, close, volume) and `evidence` (security, cik, date).
     """
     trade = ["session", "close", "volume"]
     known = evidence.select("security", "cik", pl.col("date").alias("evidenced")).unique()
@@ -207,6 +134,28 @@ def one_company_per_trade(
         .select("security", "session", "cik")
     )
     return owned.join(losers, on=["security", "session", "cik"], how="anti")
+
+
+def company_shares(owned: pl.DataFrame, traded: pl.DataFrame, named: pl.DataFrame) -> pl.DataFrame:
+    """Session owners without the securities a company never names as its shares, on the sessions
+    on which it holds one that it does.
+
+    `owned` holds (security, session, cik), `traded` (security, symbol) and `named` the symbols
+    that a company's cover pages name as shares (cik, symbol).
+    """
+    shares = (
+        traded.select("security", "symbol")
+        .unique()
+        .join(named, on="symbol")
+        .select("cik", "security", pl.lit(True).alias("named"))
+        .unique()
+    )
+    return (
+        owned.join(shares, on=["cik", "security"], how="left")
+        .with_columns(pl.col("named").fill_null(False))
+        .filter(pl.col("named") | ~pl.col("named").any().over("cik", "session"))
+        .drop("named")
+    )
 
 
 def primary_classes(traded: pl.DataFrame, owned: pl.DataFrame) -> pl.DataFrame:
@@ -405,7 +354,7 @@ def build_universe(
         pl.when(pl.col("cik").is_in(sorted(investment_companies)))
         .then(pl.lit("investment_company"))
         .when(silence.dt.total_days() > MAX_FILING_GAP_DAYS)
-        .then(pl.lit("not_filing"))
+        .then(pl.lit(NOT_FILING))
         .when(pl.col("sic").is_null())
         .then(pl.lit("no_sic"))
         .otherwise(pl.col("sic").replace_strict(EXCLUDED_SIC, default=None))
@@ -430,35 +379,31 @@ def _universe(context: Context, _: str) -> pl.DataFrame:
     if not isinstance(snapshot, date):
         raise RuntimeError("no submissions snapshot yet: run the sec_submissions step first")
     companies = context.tables.read("companies")
-    current = (
-        companies.select("cik", pl.col("tickers").alias("symbol"))
-        .explode("symbol")
-        .drop_nulls("symbol")
-        .select(
-            "cik",
-            pl.col("symbol").map_elements(normalize_symbol, pl.String),
-            pl.lit(datetime.combine(snapshot, time(), tzinfo=UTC), pl.Datetime("us", "UTC")).alias(
-                "seen_at"
+    symbol = pl.col("symbol").map_elements(normalize_symbol, pl.String)
+    captures = pl.concat(
+        [
+            context.tables.read("archived_tickers").select(
+                "cik",
+                pl.col("ticker").alias("symbol"),
+                pl.col("captured_at").dt.date().alias("date"),
             ),
-        )
+            companies.select("cik", pl.col("tickers").alias("symbol"))
+            .explode("symbol")
+            .drop_nulls("symbol")
+            .with_columns(pl.lit(snapshot).alias("date")),
+        ]
+    ).with_columns(symbol)
+    filings = context.tables.read("filings").select("cik", "accession", "form", "accepted_at")
+    reports = filings.filter(pl.col("form").is_in(REPORT_FORMS)).select(
+        "cik", "accession", pl.col("accepted_at").dt.date().alias("date")
     )
-    filings = context.tables.read("filings").select("cik", "accession", "accepted_at")
-    first_filings = filings.group_by("cik").agg(pl.col("accepted_at").min().alias("first_filed"))
     cover_pages = context.tables.read("cover_pages")
+    securities = context.tables.read("securities").filter(pl.col("kind") == "equity")
     # Funds and notes found by a company's symbols are not its shares.
-    equity = (
-        context.tables.read("securities")
-        .filter(pl.col("kind") == "equity")
-        .select("security")
-        .unique()
-    )
-    owners = (
+    matched = (
         context.tables.read("security_owners")
         .filter(pl.col("status") == "matched")
-        .join(equity, on="security")
-    )
-    evidence = evidence_dates(
-        owners, cover_pages, context.tables.read("archived_tickers"), current, first_filings
+        .join(securities.select("security").unique(), on="security")
     )
     traded = context.tables.read("daily_returns").select(
         "security",
@@ -469,7 +414,17 @@ def _universe(context: Context, _: str) -> pl.DataFrame:
         # A likely bad print keeps its session but not its return.
         pl.when(pl.col("suspect")).then(None).otherwise(pl.col("ret")).alias("ret"),
     )
-    owned = one_company_per_trade(session_owners(traded, evidence), traded, evidence)
+    held, evidence = stretches(
+        matched,
+        securities,
+        traded.join(securities, on="security", how="semi"),
+        context.tables.read("sessions"),
+        cover_symbols(cover_pages),
+        captures,
+        reports,
+    )
+    owned = one_company_per_trade(session_owners(traded, held), traded, evidence)
+    owned = company_shares(owned, traded, named_shares(cover_pages))
     investment = set(
         companies.filter(pl.col("entity_type") == "investment").get_column("cik").to_list()
     )
@@ -487,13 +442,14 @@ def _universe(context: Context, _: str) -> pl.DataFrame:
 
 UNIVERSE = Step(
     name="universe",
-    version="6",
+    version="7",
     compute=_universe,
     partitions=lambda _: ["all"],
     inputs=(
         "daily_returns",
         "security_owners",
         "securities",
+        "sessions",
         "cover_pages",
         "depositary_ratios",
         "archived_tickers",

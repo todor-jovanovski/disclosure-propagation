@@ -1,11 +1,17 @@
 """Daily prices from Alpaca: raw bars per ticker-map query, and every corporate action.
 
-Each common-equity symbol in the ticker map is queried with `asof` set to its `valid_on` date, so
-Alpaca returns the whole history of the security that held the symbol then, across renames. Each
-of these symbols, and each symbol of Alpaca's corporate actions, is also queried without symbol
-mapping, which returns only the sessions traded under the symbol itself and so dates every ticker
-change exactly (the securities step). Bars are partitioned by the symbol's first letter, so a
-failed fetch costs one letter, not the run.
+Each common-equity symbol in the ticker map is queried as of a date on which it was its company's,
+so Alpaca returns the whole history of the security that held the symbol then, across renames. That
+is its `valid_on` date, except where the ticker file lies about it: the file kept companies for
+years after they were gone, when another may already trade under their symbol (CA, KEM, ATHN), and
+lists others long before their shares trade. A company that has stopped reporting is therefore asked
+for as of two weeks before its delisting notice or last report, and a symbol that first trades
+later as of that session (`bar_queries`).
+
+Each of these symbols, and each symbol of Alpaca's corporate actions, is also queried without
+symbol mapping, which returns only the sessions traded under the symbol itself and so dates every
+ticker change exactly (the securities step). Bars are partitioned by the symbol's first letter, so
+a failed fetch costs one letter, not the run.
 
 A partition is fetched whole once; a forced run then fetches only the sessions after each query's
 latest bar, for the queries still trading, which is how the live loop adds the last session every
@@ -27,6 +33,7 @@ from zoneinfo import ZoneInfo
 import polars as pl
 
 from disprop import checks
+from disprop.delistings import confirmed_notices
 from disprop.pipeline import Context, Step, today
 from disprop.sources.alpaca import (
     ASSETS_SCHEMA,
@@ -34,7 +41,7 @@ from disprop.sources.alpaca import (
     DAILY_BARS_SCHEMA,
     AlpacaClient,
 )
-from disprop.steps.listings import normalize_symbol
+from disprop.steps.listings import REPORT_FORMS, STOPPED_REPORTING, normalize_symbol
 
 log = logging.getLogger(__name__)
 
@@ -48,6 +55,18 @@ EASTERN = ZoneInfo("America/New_York")
 # A query without a bar this long before the last session has stopped trading.
 STOPPED_AFTER = timedelta(days=30)
 
+# How long before a company's last days its symbol was still its own.
+BEFORE_THE_END = timedelta(days=14)
+# A symbol without a trade for this long after a date did not trade then.
+NOT_TRADING_YET = timedelta(days=10)
+
+QUERIES_SCHEMA: dict[str, pl.DataType] = {
+    "cik": pl.Int64(),
+    "symbol": pl.String(),
+    "asof": pl.Date(),
+    # What the date rests on: the listings' basis, or before_the_end or first_trade.
+    "valid_on_basis": pl.String(),
+}
 DAILY_BARS_TABLE_SCHEMA: dict[str, pl.DataType] = {"asof": pl.Date(), **DAILY_BARS_SCHEMA}
 # Alpaca's asset list on the day it was fetched, with symbols written as the ticker map writes them.
 ALPACA_ASSETS_SCHEMA: dict[str, pl.DataType] = {"snapshot": pl.Date(), **ASSETS_SCHEMA}
@@ -69,14 +88,74 @@ def last_complete_session(sessions: pl.DataFrame, now: datetime) -> date:
     return latest
 
 
-def bar_queries(listings: pl.DataFrame, end: date) -> pl.DataFrame:
-    """One query per symbol and validity date, plus the market ETF as of the last session."""
-    market = pl.DataFrame({"symbol": [MARKET_SYMBOL], "asof": [end]})
-    return (
-        pl.concat([listings.select("symbol", pl.col("valid_on").alias("asof")), market])
-        .unique()
-        .sort("asof", "symbol")
+def query_dates(
+    listings: pl.DataFrame, reports: pl.DataFrame, notices: pl.DataFrame, own: pl.DataFrame
+) -> pl.DataFrame:
+    """The date to ask for each company's symbol: (cik, symbol, asof, valid_on_basis).
+
+    `reports` holds the days of each company's reports (`cik`, `date`), `notices` those of its
+    confirmed delisting notices (`cik`, `date`), and `own` the sessions that traded under each
+    symbol itself (`symbol`, `session`).
+    """
+    ends = (
+        reports.group_by("cik")
+        .agg(pl.col("date").max().alias("last_report"))
+        .filter(pl.col("last_report") < pl.col("last_report").max() - STOPPED_REPORTING)
+        .join(
+            notices.group_by("cik").agg(pl.col("date").max().alias("notice")), on="cik", how="left"
+        )
+        .select("cik", pl.min_horizontal("last_report", "notice").alias("gone"))
     )
+    dated = (
+        listings.join(ends, on="cik", how="left")
+        .with_columns(pl.min_horizontal("valid_on", pl.col("gone") - BEFORE_THE_END).alias("asof"))
+        .sort("asof")
+        .join_asof(
+            own.select("symbol", "session").sort("session"),
+            left_on="asof",
+            right_on="session",
+            by="symbol",
+            strategy="forward",
+            check_sortedness=False,
+        )
+    )
+    ended = pl.col("asof") < pl.col("valid_on")
+    # No trade for a while after the date, but one while the company still had the symbol.
+    waits = pl.col("session").is_between(
+        pl.col("asof") + NOT_TRADING_YET, pl.col("last_seen").dt.date(), closed="right"
+    )
+    return (
+        dated.select(
+            "cik",
+            "symbol",
+            pl.when(waits & ~ended).then("session").otherwise("asof").alias("asof"),
+            pl.when(ended)
+            .then(pl.lit("before_the_end"))
+            .when(waits)
+            .then(pl.lit("first_trade"))
+            .otherwise("valid_on_basis")
+            .alias("valid_on_basis"),
+        )
+        .cast(pl.Schema(QUERIES_SCHEMA))
+        .sort("cik", "symbol")
+    )
+
+
+def _bar_queries(context: Context, _: str) -> pl.DataFrame:
+    filings = context.tables.read("filings", columns=("cik", "form", "accepted_at"))
+    day = pl.col("accepted_at").dt.date().alias("date")
+    return query_dates(
+        context.tables.read("listings"),
+        filings.filter(pl.col("form").is_in(REPORT_FORMS)).select("cik", day),
+        confirmed_notices(filings).select("cik", pl.col("notice").dt.date().alias("date")),
+        context.tables.read("symbol_bars", columns=("symbol", "session")),
+    )
+
+
+def with_market(queries: pl.DataFrame, end: date) -> pl.DataFrame:
+    """The distinct queries, plus the market ETF as of the last session."""
+    market = pl.DataFrame({"symbol": [MARKET_SYMBOL], "asof": [end]})
+    return pl.concat([queries.select("symbol", "asof"), market]).unique().sort("asof", "symbol")
 
 
 def _letters(_: Context) -> list[str]:
@@ -127,7 +206,7 @@ def _fetch_bars(context: Context, partition: str, planned: pl.DataFrame, end: da
 
 def _daily_bars(context: Context, partition: str) -> pl.DataFrame:
     end = last_complete_session(context.tables.read("sessions"), datetime.now(UTC))
-    queries = bar_queries(context.tables.read("listings"), end).filter(
+    queries = with_market(context.tables.read("bar_queries"), end).filter(
         pl.col("symbol").str.starts_with(partition)
     )
     previous = (
@@ -236,6 +315,19 @@ def _alpaca_assets(context: Context, partition: str) -> pl.DataFrame:
     )
 
 
+BAR_QUERIES = Step(
+    name="bar_queries",
+    version="1",
+    compute=_bar_queries,
+    partitions=lambda _: ["all"],
+    inputs=("listings", "filings", "symbol_bars"),
+    checks=(
+        checks.schema(QUERIES_SCHEMA),
+        checks.not_null(*QUERIES_SCHEMA),
+        checks.unique("cik", "symbol"),
+    ),
+)
+
 DAILY_BARS = Step(
     name="daily_bars",
     version="1",
@@ -243,7 +335,7 @@ DAILY_BARS = Step(
     partitions=_letters,
     # Volatile: fetched whole once, then a forced run adds the sessions since; the inputs only
     # order the run.
-    inputs=("listings", "sessions"),
+    inputs=("bar_queries", "sessions"),
     volatile=True,
     checks=(
         checks.schema(DAILY_BARS_TABLE_SCHEMA),
@@ -293,4 +385,4 @@ ALPACA_ASSETS = Step(
     ),
 )
 
-STEPS = (DAILY_BARS, CORPORATE_ACTIONS, SYMBOL_BARS, ALPACA_ASSETS)
+STEPS = (CORPORATE_ACTIONS, SYMBOL_BARS, BAR_QUERIES, DAILY_BARS, ALPACA_ASSETS)

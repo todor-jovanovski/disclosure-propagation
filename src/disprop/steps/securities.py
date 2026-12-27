@@ -32,7 +32,7 @@ import polars as pl
 
 from disprop import checks
 from disprop.pipeline import Context, Step, latest, latest_partition
-from disprop.steps.listings import is_notes_title, normalize_symbol
+from disprop.steps.listings import is_notes_title, named_shares, normalize_symbol
 from disprop.steps.prices import MARKET_SYMBOL
 
 # A trading segment ends when more sessions than this pass without a trade.
@@ -326,6 +326,7 @@ def notes_symbols(cover_pages: pl.DataFrame) -> pl.DataFrame:
 # ETF" and "Qwest Corporation 6.500% Senior Notes due 2051", and names that call a security shares.
 FUND_NAME = r"(?i)\bETFs?\b|\bfunds?\b"
 NOTES_NAME = r"(?i)\bETNs?\b|\bnotes?\b|\bdebentures?\b"
+ETN_NAME = r"(?i)\bETNs?\b"
 EQUITY_NAME = r"(?i)common stock|common shares|ordinary shares|depositary"
 
 
@@ -377,6 +378,7 @@ def security_kinds(
     names: pl.DataFrame,
     fund_captures: pl.DataFrame,
     company_captures: pl.DataFrame,
+    shares: pl.DataFrame,
 ) -> pl.DataFrame:
     """Each security's kind: notes, fund or equity.
 
@@ -385,12 +387,16 @@ def security_kinds(
     sessions and `last_ordinal`; `notes` the (cik, symbol) pairs titled only as notes;
     `fund_symbols` the fund file's symbols that no company lists; `names` the (symbol, name) of
     every security trading now; `fund_captures` and `company_captures` the (captured, symbol) of
-    every archived capture of SEC's fund and company ticker files.
+    every archived capture of SEC's fund and company ticker files; `shares` the (cik, symbol)
+    pairs that a cover page names as shares.
 
     A security is notes if a company that found it titles one of its symbols only as notes, so a
     renamed note goes with it. A security still trading is notes or a fund if its name says so, and
     a fund if it trades under a fund symbol and its name does not call it shares. A security that
     stopped trading is a fund if an archived capture of the fund file lists its symbol of the time.
+    The issuer of an exchange-traded note still trading has issued others, whose names no list
+    keeps once they are called (UBS's MLPI, Credit Suisse's XIV), so its securities that no cover
+    page names as shares are notes too.
     """
     owned = owners.select("cik", "security").unique().join(intervals, on="security")
     noted = pl.concat(
@@ -405,6 +411,15 @@ def security_kinds(
         .with_columns(pl.col("name").fill_null(""))
     )
     named_notes = current.filter(pl.col("name").str.contains(NOTES_NAME))
+    issuers = (
+        owned.join(current.filter(pl.col("name").str.contains(ETN_NAME)), on="security", how="semi")
+        .get_column("cik")
+        .unique()
+    )
+    issued = owned.filter(pl.col("cik").is_in(issuers.implode()))
+    unnamed = issued.join(
+        issued.join(shares, on=["cik", "symbol"], how="semi"), on=["cik", "security"], how="anti"
+    )
     stopped = segments.filter(pl.col("last_ordinal") < pl.lit(latest) - MAX_IDLE_SESSIONS)
     funds = pl.concat(
         [
@@ -426,6 +441,7 @@ def security_kinds(
             pl.when(
                 security.is_in(noted.get_column("security").implode())
                 | security.is_in(named_notes.get_column("security").implode())
+                | security.is_in(unnamed.get_column("security").implode())
             )
             .then(pl.lit("notes"))
             .when(security.is_in(funds.get_column("security").implode()))
@@ -456,11 +472,8 @@ def _segments(context: Context) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFram
 
 def _security_owners(context: Context, _: str) -> pl.DataFrame:
     keys, _representatives, _bars, segments = _segments(context)
-    queries = context.tables.read("listings").select(
-        "cik", "symbol", pl.col("valid_on").alias("asof"), "valid_on_basis"
-    )
     return match_queries(
-        queries,
+        context.tables.read("bar_queries"),
         keys,
         segments,
         context.tables.read("sessions"),
@@ -522,6 +535,7 @@ def _securities(context: Context, _: str) -> pl.DataFrame:
         assets.filter(pl.col("status") == "active").select("symbol", "name"),
         fund_captures,
         company_captures,
+        named_shares(context.tables.read("cover_pages")),
     )
     is_market = pl.col("security").is_in(market.get_column("security").implode())
     return (
@@ -548,10 +562,10 @@ def _securities(context: Context, _: str) -> pl.DataFrame:
 
 SECURITY_OWNERS = Step(
     name="security_owners",
-    version="5",
+    version="6",
     compute=_security_owners,
     partitions=lambda _: ["all"],
-    inputs=("daily_bars", "listings", "sessions", "filings"),
+    inputs=("daily_bars", "bar_queries", "sessions", "filings"),
     checks=(
         checks.schema(OWNERS_SCHEMA),
         checks.not_null("cik", "symbol", "asof", "status"),
@@ -561,7 +575,7 @@ SECURITY_OWNERS = Step(
 
 SECURITIES = Step(
     name="securities",
-    version="9",
+    version="10",
     compute=_securities,
     partitions=lambda _: ["all"],
     inputs=(

@@ -217,12 +217,16 @@ def test_notes_symbols_are_titled_only_as_notes_by_their_company() -> None:
 
 
 def test_security_kinds_find_notes_through_renames_and_funds_still_trading_or_archived() -> None:
-    names_of = ["fngu", "fngb", "msft", "etf", "old", "ia", "unov", "gpja", "spcx", "hart", "circ"]
+    names_of = [
+        "fngu", "fngb", "msft", "etf", "old", "ia", "unov", "gpja", "spcx", "hart", "circ", "jpm",
+        "amj", "ppln",
+    ]  # fmt: skip
     owners = pl.DataFrame(
         {
-            "cik": [2, 2, 1, 4, 5, 6, 7, 8, 9, 10, 11],
+            "cik": [2, 2, 1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 12, 12],
             "symbol": [
-                "FNGU", "FNGB", "MSFT", "MGC", "OLD", "IA", "UNOV", "GPJA", "SPCX", "HART", "CIRC"
+                "FNGU", "FNGB", "MSFT", "MGC", "OLD", "IA", "UNOV", "GPJA", "SPCX", "HART", "CIRC",
+                "JPM", "AMJ", "PPLN",
             ],
             "security": names_of,
         }
@@ -247,7 +251,7 @@ def test_security_kinds_find_notes_through_renames_and_funds_still_trading_or_ar
     )
     # The old company's history ended long before a fund took its symbol; HART and CIRC stopped
     # trading too.
-    last = {"old": 10, "hart": 40, "circ": 40}
+    last = {"old": 10, "hart": 40, "circ": 40, "ppln": 40}
     segments = pl.DataFrame(
         {
             "security": names_of,
@@ -259,7 +263,7 @@ def test_security_kinds_find_notes_through_renames_and_funds_still_trading_or_ar
     notes = pl.DataFrame({"cik": [2], "symbol": ["FNGU"]})
     names = pl.DataFrame(
         {
-            "symbol": ["MSFT", "MGC", "UNOV", "GPJA", "SPCX"],
+            "symbol": ["MSFT", "MGC", "UNOV", "GPJA", "SPCX", "AMJ"],
             "name": [
                 "Microsoft Corporation Common Stock",
                 "Vanguard Morningstar Mega Cap ETF",
@@ -267,6 +271,7 @@ def test_security_kinds_find_notes_through_renames_and_funds_still_trading_or_ar
                 "Georgia Power Company Series 2017A 5.00 Percent Junior Subordinated Notes",
                 # The fund file still lists a closed fund's symbol that a new company took.
                 "Space Exploration Technologies Corp. Class A Common Stock",
+                "JPMorgan Chase Financial Company LLC Alerian MLP Index ETNs due 2044",
             ],
         }
     )
@@ -286,6 +291,7 @@ def test_security_kinds_find_notes_through_renames_and_funds_still_trading_or_ar
         names,
         fund_captures,
         company_captures,
+        pl.DataFrame({"cik": [1, 12], "symbol": ["MSFT", "JPM"]}),
     )
     assert dict(kinds.rows()) == {
         "fngu": "notes",
@@ -299,4 +305,9 @@ def test_security_kinds_find_notes_through_renames_and_funds_still_trading_or_ar
         "spcx": "equity",
         "hart": "fund",
         "circ": "equity",
+        # A bank that issues exchange-traded notes: its shares, a note named as one, and a note
+        # called since, which no list names any more.
+        "jpm": "equity",
+        "amj": "notes",
+        "ppln": "notes",
     }
