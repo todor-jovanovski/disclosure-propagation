@@ -67,7 +67,8 @@ The report holds the verdict on every outcome, the losses, ranges and coverage o
 
 ## Deliverables
 
-- A presentation and document built from this file, with results and a live demo of a forecast and its attributions in the app.
+- A document (Word and PDF) and a presentation with speaker notes, built from this file by scripts beside them in the author's `data/courses/`, with marked places for the results.
+- A live demo of a forecast and its attributions in the app.
 
 ## Status
 
@@ -84,4 +85,5 @@ The report holds the verdict on every outcome, the losses, ranges and coverage o
 - [x] TreeSHAP attributions of every forecast and each feature's importance (`attributions.py`)
 - [x] Portfolio ranges' coverage on the synthetic families (`portfolio_coverage.py`)
 - [x] The product's models, live forecasts and the Prospective forecast log (`product.py`, `prospective.py`), served by the API with their attributions and Track record
+- [x] Document and presentation, but for the results
 - [ ] Runs: the comparison, the baselines and the ablations once outcomes may join Events, then the Final holdout

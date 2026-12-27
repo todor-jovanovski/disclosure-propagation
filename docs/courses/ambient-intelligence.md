@@ -106,7 +106,8 @@ The log leaves the phone only when the user exports it from Settings, as JSON Li
 
 ## Deliverables
 
-- A presentation and document built from this file, a live demo, and the field-study results.
+- A document (Word and PDF) and a presentation with speaker notes, built from this file by scripts beside them in the author's `data/courses/`, with marked places for the field study's results.
+- A live demo, and the field-study results.
 
 ## Demo script
 
@@ -133,5 +134,6 @@ Steps 1 to 3 of the [Smart Mobile Applications demo](smart-mobile-applications.m
 - [ ] Run on an iPhone: the same, and whether a background launch reads as one; it needs a signing team of the author's own in Xcode
 - [x] Live updates for the field study, built ([ADR-0025](../adr/0025-live-filings-and-silent-push.md)): the live pipeline polls EDGAR and wakes the app with a silent push, and each decision logs what made the app check and how long after the filing it decided
 - [ ] Live updates running: the live loop deployed on the GPU machine, and the accounts remote push needs (the paid Apple Developer Program, an Expo project)
+- [x] Document and presentation, but for the field study's results
 - [ ] Pilot: a running replay of a past season on the phone before the field study
 - [ ] Field study and offline evaluation

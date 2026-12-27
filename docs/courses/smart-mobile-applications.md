@@ -41,7 +41,8 @@ Four tabs, each of which answers one question in a sentence before it shows anyt
 
 ## Deliverables
 
-- A presentation and document built from this file, and a live demo on a local build.
+- A document (Word and PDF) and a presentation with speaker notes, built from this file by scripts beside them in the author's `data/courses/`, with marked places for the results that wait for the models' run.
+- A live demo on a local build.
 - The demo script below.
 
 ## Demo script
@@ -74,5 +75,6 @@ Times are typed on the phone's clock; those below are Central European Summer Ti
 - [x] Remote push through Expo's service, built ([ADR-0025](../adr/0025-live-filings-and-silent-push.md)): the live loop wakes registered devices with silent pushes, and the app registers its push token on every launch and checks for updates when a push wakes it
 - [ ] Remote push running: an Expo project (`eas init`) and its push credentials, the paid Apple Developer Program for iOS, and a Firebase project for Android
 - [x] Demo script, replaying the real data of May 2022
+- [x] Document and presentation, but for the results
 - [x] Local iOS build run on the simulator against the real data
 - [x] Local Android build run on a phone against the real data, over USB
