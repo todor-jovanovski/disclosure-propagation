@@ -209,19 +209,19 @@ Read alone, these sentences should tell the whole story; where they do not, the 
 - In 2018 the symbol AXP was American Express in New York and AirXpanders in Sydney, and a careless match gave the first one's trades to the second.
 - Alpaca's answer for DOW begins with old Dow Chemical's trades, which went on as DuPont, and continues with those of the new Dow.
 - I treat every sighting of a symbol as a claim, and give a share to the companies whose claims are least contradicted.
-- The corrections gave `[163,959]` company-days back to the sample, among them years of Super Micro, Valaris and Rite Aid.
+- The corrections gave 742 companies 189,999 company-days back, among them years of Super Micro, Valaris and Rite Aid, and took 26,040 from companies that had carried another's trades.
 
 **Shows.** Figure 3.2: who held AXP, by naive match and by claims. Table 3.2: errors found, how, and what they changed.
 **From.** ADR-0029; notes 3. **State.** Ready.
 
 ### 3.4 The companies
 
-- The study covers every US-listed operating company on the day, about `[4,700]` in 2017 and `[5,200]` in 2026.
-- Those that failed or were bought are in it: prices were found for `[96]%` of them.
+- The study covers every US-listed operating company on the day, about 4,700 in 2017, 5,500 in 2022 and 5,200 in 2026.
+- Those that failed or were bought are in it: prices were found for 98% of them.
 - A company that fails loses more than its last price shows, so it gets the loss that studies of such delistings found (Shumway 1997).
 - Banks that report to bank regulators only, such as First Republic, are missing.
 
-**Shows.** Figure 3.3: companies per day, and the share of delisted ones found by year. **From.** Notes 3. **State.** Ready; numbers from the current store.
+**Shows.** Figure 3.3: companies per day, and the share of delisted ones found by year. **From.** Notes 3. **State.** Ready.
 
 ### 3.5 Events and the first day the market could react
 
@@ -411,7 +411,7 @@ Read alone, these sentences should tell the whole story; where they do not, the 
 ### 7.2 The model
 
 - Trees are fitted to seven quantiles of the move, in units of each stock's own volatility.
-- `[493]` numbers describe the two companies, the link, the content and the market.
+- 493 numbers describe the two companies, the link, the content and the market.
 - Each year from 2020 is forecast from the years before it.
 
 **Shows.** Figure 7.2: training, calibration and test years. Table 7.1: the features by group. **From.** Spec 11. **State.** Ready.

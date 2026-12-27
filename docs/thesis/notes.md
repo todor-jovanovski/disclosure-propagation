@@ -810,7 +810,7 @@ Filled in during implementation.
 
 - Delisted operating companies with recovered prices, 2016-2026: 2,472 of 2,521 (98.1%), by year 95-99% (`delisting_coverage` table), among those that filed a notice and a deregistration, which show the companies without prices too.
 - Prices: 23.1 million raw bars and 25.7 million bars traded under each symbol itself, 12,767 securities, one for each spell of trading (11,699 equity, 386 funds, 682 notes), 10,252 companies with equity, 16.5 million daily total returns, 99.93% of security-sessions with the symbol they traded under.
-- Universe size: 4,760 (June 2016) to 5,426 (June 2023) companies a day, 5,161 on 7 December 2026, 13.8 million company-days of 8,845 companies; without market capitalization on 1 June 2023: 263.
+- Universe size: 4,650 (21 September 2017) to 5,506 (31 August 2022) companies a day, 5,161 on 7 December 2026, 13.8 million company-days of 8,845 companies; without market capitalization on 1 June 2023: 263.
 - Results releases (8-K Item 2.02) of Universe companies since 2017: 163,217 by 6,264 companies.
 - Baseline range coverage 2017-2026 on days without Events: 79.8% (80% range) and 94.9% (95% range) over one day, 79.9% and 94.9% over five; by size tercile 79.7-80.0%.
 - Forecasting feature tables: 13.8 million company-days and 2,748 sessions, 2016-2026; Events per week up to 1,512 (2022), 99.3% of them Earnings Events.
