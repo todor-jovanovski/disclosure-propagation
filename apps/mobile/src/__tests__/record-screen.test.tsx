@@ -13,7 +13,7 @@ const group = (
   ranges: number,
   coverage: number | null
 ) => ({ kind: 'impact', outcome, horizon_days: 1, nominal, group: name, ranges, coverage });
-const mockRecord = {
+let mockRecord = {
   as_of: '2027-06-01T12:00:00Z',
   kind: 'impact',
   groups: [
@@ -49,4 +49,22 @@ test('the track record leads with the kind most ranges ended for, and splits it'
   await fireEvent.press(screen.getByText('5 days after'));
   expect(screen.getByText('Too few')).toBeOnTheScreen();
   expect(screen.getByText('420')).toBeOnTheScreen();
+});
+
+test('a replay to a time without forecasts leaves the kind chosen before', async () => {
+  const view = await render(<RecordScreen />);
+  await fireEvent.press(screen.getByText('5 days after'));
+  const baseline = { kind: 'baseline', outcome: 'return', nominal: 0.8 };
+  mockRecord = {
+    ...mockRecord,
+    kind: 'baseline',
+    groups: [
+      { ...baseline, horizon_days: 1, group: 'All companies', ranges: 9_000, coverage: 0.797 },
+      { ...baseline, horizon_days: 1, group: 'Larger companies', ranges: 3_000, coverage: 0.801 },
+    ],
+  };
+  await view.rerender(<RecordScreen />);
+
+  expect(screen.getByText('Larger companies')).toBeOnTheScreen();
+  expect(screen.getByText('80.1%')).toBeOnTheScreen();
 });

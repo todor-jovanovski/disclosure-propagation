@@ -58,7 +58,9 @@ function RecordSections({ record }: { record: Record }) {
   const ended = (one: string) =>
     Math.max(...record.groups.filter((group) => kindOf(group) === one).map(({ ranges }) => ranges));
   const kinds = [...new Set(record.groups.map(kindOf))].sort((a, b) => ended(b) - ended(a));
-  const [kind, setKind] = useState(kinds[0]);
+  // A replay can move to a moment that has other kinds than the one chosen before.
+  const [chosen, setChosen] = useState<string | null>(null);
+  const kind = chosen !== null && kinds.includes(chosen) ? chosen : kinds[0];
   const [nominal, setNominal] = useState(0.8);
   const shown = record.groups.filter(
     (group) => kindOf(group) === kind && Math.abs(group.nominal - nominal) < 1e-9
@@ -104,7 +106,7 @@ function RecordSections({ record }: { record: Record }) {
             <Segments
               options={kinds.map((one) => ({ value: one, label: one }))}
               value={kind}
-              onChange={setKind}
+              onChange={setChosen}
             />
           ) : null}
           <Segments

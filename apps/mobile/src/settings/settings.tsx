@@ -3,6 +3,7 @@ import * as SecureStore from 'expo-secure-store';
 import { createContext, use, useEffect, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 
+import { queryClient } from '@/api/query-client';
 import { replayMoment } from '@/settings/moment';
 
 const BASE_URL_KEY = 'api.baseUrl';
@@ -78,6 +79,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     asOf: replay ? replayMoment(replay.moment, replay.runningSince, new Date(now)) : null,
     setConnection(next) {
       const baseUrl = next.baseUrl.trim().replace(/\/+$/, '');
+      // What another server answered is not what this one would.
+      if (baseUrl !== connection?.baseUrl) queryClient.clear();
       Storage.setItemSync(BASE_URL_KEY, baseUrl);
       SecureStore.setItem(TOKEN_KEY, next.token.trim());
       setConnectionState({ baseUrl, token: next.token.trim() });
