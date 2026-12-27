@@ -3,6 +3,7 @@ import {
   ROLE_NAMES,
   companySymbol,
   shortName,
+  formatMoney,
   formatReturn,
   formatShortDate,
   formatSignedMoney,
@@ -98,8 +99,10 @@ function exposureAnswer(exposure: Exposure, value: number | null): string {
   if (!sources.length) return exposure.note ?? 'No company outside your portfolio reaches it.';
   const net = (favorable ?? 0) + (unfavorable ?? 0);
   if (exposure.kind === 'impact' && net !== 0) {
-    const amount = value ? formatSignedMoney(net * value) : formatReturn(net);
-    return `Releases at companies you do not hold are expected to add ${amount} to your portfolio.`;
+    const size = Math.abs(net);
+    const amount = value ? formatMoney(size * value) : formatReturn(size).replace('+', '');
+    const effect = net > 0 ? `add ${amount} to` : `take ${amount} from`;
+    return `Releases at companies you do not hold are expected to ${effect} your portfolio.`;
   }
   const [first] = sources;
   return sources.length === 1

@@ -57,7 +57,7 @@ test('with forecasts, exposure says what open releases elsewhere are expected to
   };
   await render(<ExposureScreen />);
 
-  expect(screen.getByText(/are expected to add -\$40 to your portfolio/)).toBeOnTheScreen();
+  expect(screen.getByText(/are expected to take \$40 from your portfolio/)).toBeOnTheScreen();
   expect(screen.getByText('By what the disclosures say')).toBeOnTheScreen();
   expect(screen.getByText('-0.4%')).toBeOnTheScreen();
   expect(screen.getByText('-$40')).toBeOnTheScreen();
