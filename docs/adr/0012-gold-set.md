@@ -33,7 +33,7 @@ Reported figures are checked automatically against XBRL facts filed later for th
 ## Consequences
 
 No human inter-annotator reliability can be reported; this is stated as a limitation.
-Blind-versus-pre-filled agreement and test-retest stability of the Research model under a reworded prompt serve as ambiguity signals, and ambiguous fields are coarsened before the full corpus runs.
+Blind-versus-pre-filled agreement and test-retest stability of the Research model under a reworded prompt, beyond what a second reading in the same words changes, serve as ambiguity signals, and ambiguous fields are coarsened before the full corpus runs.
 Construct-validity checks against the Source's own reaction, planned here at first, were dropped by [ADR-0028](0028-explanatory-specification-and-live-forecasts.md), so no outcome at all is seen before the Pre-registration freeze; Events of the development split stay excluded from H2b, because their labels shape the prompts.
 A labeling tool shows the pre-fill (or nothing, for blind items), the Verified quote and the annotation guide's rule for each field, so labeling applies written rules rather than domain expertise.
 Filter recall rests on 1,000 sampled passages rather than every rejected one, so it carries a sampling interval; and a filter changed after labeling selects passages nobody labeled, which are labeled before the filter's recall and the extraction's accuracy are measured again.

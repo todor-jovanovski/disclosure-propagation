@@ -810,6 +810,13 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   Not worth their complexity: reading only what the company's previous report did not say word for word (144 pairs of consecutive reports share 19% of the selected passages and 14% of their characters), and leaving out definitions of non-GAAP measures (15% of the earnings 8-Ks' characters, 12% of their windows).
 - 2026-12-27: Fixed before any model ran: vLLM writes the current date into every gpt-oss prompt, so the same call would have read differently each day and no rerun could have repeated the record; the server now gets a fixed date after the corpus's last filing (`VLLM_SYSTEM_START_DATE`).
   And `disprop model check` measured the pace on the 32 calls it had just sent, which a server answers from its prefix cache without ever filling its batch; it now sends 1,000 fresh calls of the two largest tasks.
+- 2026-12-27: Decision: the models run without vLLM's batch-invariant mode (ADR-0017), before any model ran.
+  The mode makes a rerun repeat every output, on the same kind of card and version, and makes no answer better; the cache already repeats the record anywhere, for 19 days of GPU instead of 27, and vLLM lists speculation and prefix caching with the mode as still to be supported.
+  What the thesis gives up is the sentence "whoever runs the models again gets the same outputs"; it says instead how closely a second reading agrees, field by field, which `disprop model stability` now measures beside the reworded prompt, whose effect would otherwise have been mixed with the server's own rounding.
+- 2026-12-27: Fixed with it: the cache was not yet the whole record.
+  A call cut off at its token budget was not kept, and the step that asked it splits its input; `link_records` and `unnamed_dependencies` both read the same extraction, so without the mode the second could have got a whole answer where the first had read halves, two tables of one reading disagreeing, and a table with such a call could not have been computed again without a GPU.
+  Reproduced on 25 of the sample's reports with a stand-in server that cut off half of the windows when first asked and answered them whole later: the two tables rested on different answers for 1,569 of 3,333 passages, and computing the first again from the cache changed as many of its records.
+  A cut-off call is now recorded as one, after which neither happens, `disprop model usage` counts them by task, and the first answer to a call is the one every step reads, also when two ask at once, which no two of the 14,429 Link extraction and Shock statement calls of the development and gold corpora do.
 
 ## 10. Discussion, limitations and future work
 

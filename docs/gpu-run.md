@@ -20,14 +20,13 @@ Pin every checkpoint by its Hugging Face commit, put that commit in `DISPROP_LLM
 ## How long it takes
 
 Measured on our corpora with a stand-in server that logs every prompt (o200k tokens, gpt-oss's encoding family), with output lengths assumed until the development run measures them, and at published rates for gpt-oss-20b under vLLM on one RTX 3090: about 10,500 prompt tokens a second (LocalMaxxing, vLLM 0.32, 8K context) and 1,572 to 2,276 generated tokens a second at 32 to 64 requests at once (OINF, vLLM 0.31, December 2026).
-Both rates were measured without batch invariance, which the server below turns on and which slows it down.
 
 | Run | Calls | Prompt tokens | Output tokens | One RTX 3090 |
 |---|---|---|---|---|
 | Development corpus (190 reports, 1,600 disclosures) | about 7,000 | 18 million | 4 million | 1 to 2 hours |
 | Gold corpus pre-fill (Qwen3), the labeled items only | about 3,000 | 7 million | 2 million | 1 to 3 hours on two cards |
 | Gold corpus, one candidate (278 reports, 534 disclosures) | about 10,000 | 22 million | 5 million | 2 to 3 hours (gpt-oss-20b); a day or more (Gemma 3 27B) |
-| Full corpus (64,101 reports, 598,373 disclosures) | about 5.8 million | 11.8 billion | 2.8 billion | 19 days, or 27 with batch invariance; 7 on both cards with every setting [below](#making-it-faster) |
+| Full corpus (64,101 reports, 598,373 disclosures) | about 5.8 million | 11.8 billion | 2.8 billion | 19 days as [served below](#serving); 7 on both cards with [every setting](#making-it-faster) |
 
 The full corpus splits as follows (billions of tokens, prompt and output): Link extraction 3.80 and 0.78 over 1.73 million windows (27 per report on the Gold set's 50 sampled reports), entity resolution about 1.35 and 0.24, Novelty about 2.00 and 0.37, Shock statements 2.39 and 0.96, Reported figures 1.05 and 0.19, classification 0.46 and 0.06, statement counterparties about 0.56 and 0.12, brand names 0.22 and 0.03.
 4.7 billion of the prompt tokens are the tasks' instructions, repeated in every call, which vLLM's prefix cache computes once per batch when it is on.
@@ -40,18 +39,18 @@ Its time follows from the token counts above, 10,500 prompt tokens a second and 
 
 | Server | One RTX 3090 | Both cards |
 |---|---|---|
-| Batch invariant, 64 calls at once, as below | 27 days | 13 |
-| Without batch invariance | 19 | 9 |
+| 64 calls at once, as [served below](#serving) | 19 days | 9 |
 | and with 128 calls at once | 16 | 8 |
 | and with n-gram speculation | 14 | 7 |
+| 64 calls at once, batch invariant | 27 | 13 |
 
 None of these changes what the model reads or is asked.
-Each changes the runtime, and with it every key of the cache, so they are settled on our card before the development run, with [`disprop model check`](#checking-the-server).
+They are settled on our card before the development run, with [`disprop model check`](#checking-the-server), since the cache holds answers for one runtime.
 
-- **Batch invariance** (`VLLM_BATCH_INVARIANT=1`) took 30% of the throughput on an RTX 4090 D and 35% on an H20, with Qwen3-1.7B under vLLM 0.27 ([issue 27433](https://github.com/vllm-project/vllm/issues/27433)), and the tuning that has eased it since covers newer cards than the RTX 3090; the table takes 30%.
-  The same issue still lists prefix caching with it as to be supported, and without prefix caching the run takes a quarter longer.
-  It makes a rerun from an empty cache repeat every output; without it a few outputs differ, and the cache is the record either way ([ADR-0017](adr/0017-pipeline-and-reproducibility.md)).
-  Turning it off is the author's decision.
+- **Batch invariance** (`VLLM_BATCH_INVARIANT=1`) stays off: with it a rerun from an empty cache repeats every output, but the cache is the record either way ([ADR-0017](adr/0017-pipeline-and-reproducibility.md)).
+  It took 30% of the throughput on an RTX 4090 D and 35% on an H20, with Qwen3-1.7B under vLLM 0.27 ([issue 27433](https://github.com/vllm-project/vllm/issues/27433)), and the tuning that has eased it since covers newer cards than the RTX 3090; the table takes 30%.
+  The same issue still lists prefix caching and speculation with it as to be supported, and without prefix caching it would take 34 days.
+  One more restart, with the variable set and `--no-async-scheduling`, measures its cost on our card, so that the choice rests on a number of our own.
 - **128 calls at once** (`--max-num-seqs 128`) share a step's fixed cost among twice as many.
   Our calls average 2,500 tokens, a third of them instructions held once, so the 281,000 tokens of KV cache hold them.
 - **N-gram speculation** (`--speculative-config '{"method":"ngram","num_speculative_tokens":4,"prompt_lookup_max":4,"prompt_lookup_min":2}'`) drafts the next tokens from text that already occurred, which suits outputs that quote their input and repeat their keys.
@@ -84,23 +83,18 @@ The critical path runs through the author's labels, not through the GPU: the mai
 ## Serving
 
 ```sh
-# gpt-oss-20b on GPU 0. Batch invariance makes a call's output independent of what it is batched
-# with (ADR-0017); async scheduling must be off for it, since it composes batches by timing.
-# gpt-oss is told the current date in every prompt, so a fixed one keeps outputs from changing by
-# the day; it lies after the corpus's last filing.
-CUDA_VISIBLE_DEVICES=0 VLLM_BATCH_INVARIANT=1 VLLM_SYSTEM_START_DATE=2027-01-01 \
+# gpt-oss-20b on GPU 0. gpt-oss is told the current date in every prompt, so a fixed one keeps
+# outputs from changing by the day; it lies after the corpus's last filing.
+CUDA_VISIBLE_DEVICES=0 VLLM_SYSTEM_START_DATE=2027-01-01 \
 vllm serve openai/gpt-oss-20b \
   --revision 6cee5e81ee83917806bbde320786a8fb61efebee \
   --host 127.0.0.1 --port 8100 \
   --max-model-len 16384 --max-num-seqs 64 \
   --reasoning-parser openai_gptoss \
-  --attention-config.backend TRITON_ATTN \
-  --no-async-scheduling \
   --enable-prompt-tokens-details
 ```
 
-- vLLM documents batch invariance for compute capability 8.0 and up with gpt-oss-20b among its tested models, but lists the feature as beta and has had faults in it (async scheduling, which `--no-async-scheduling` turns off; attention backends), so `disprop model check` must confirm it on this card.
-- Prefix caching is on by default; keep it only if the check still finds every output identical with it, else add `--no-enable-prefix-caching` and accept about a quarter more GPU time.
+- Prefix caching, on by default, computes the tasks' instructions once; without it the full corpus would take 24 days instead of 19.
 - From vLLM 0.34 the KV cache is sized from the memory free after warm-up, which suits a card other users share; set `--gpu-memory-utilization` only if their servers start after this one.
 - Reach the server from the Mac through an SSH tunnel (`ssh -N -L 8100:127.0.0.1:8100 <machine>`), so it never listens beyond the machine.
 
@@ -110,13 +104,16 @@ vllm serve openai/gpt-oss-20b \
 DISPROP_LLM_BASE_URL=http://127.0.0.1:8100/v1
 DISPROP_LLM_MODEL=openai/gpt-oss-20b
 DISPROP_LLM_REVISION=6cee5e81ee83917806bbde320786a8fb61efebee
-DISPROP_LLM_RUNTIME=vllm-<version>-<image digest>-batch-invariant-2027-01-01
+DISPROP_LLM_RUNTIME=vllm-<version>-<image digest>-2027-01-01
 DISPROP_LLM_EXTRA={"reasoning_effort": "low"}
 DISPROP_LLM_CONCURRENCY=64
 ```
 
 The concurrency is the number of calls in flight across all partitions a model step computes at once, so it should equal the server's `--max-num-seqs`, times the cards behind it.
-The runtime names whatever changes outputs besides the weights: the version, the image, batch invariance, speculation and the fixed date.
+The runtime names whatever changes outputs besides the weights: the version, the image, speculation and the fixed date.
+
+The models' answers are kept in `data/llm/cache.sqlite`, the record: a call is asked once, and one cut off at its token budget stays cut off until its task's budget and version change.
+When the store moves to another machine, the cache moves with it (`disprop backup` copies both), or that machine asks everything again and gets some other answers.
 
 ## Checking the server
 
@@ -124,8 +121,10 @@ The runtime names whatever changes outputs besides the weights: the version, the
 uv run disprop model check            # the Research model; --role prefill for Qwen3
 ```
 
-It sends 32 calls of the two largest tasks, Link extraction and Shock statements, one at a time, then all at once twice in different orders, and prints how many outputs agree; then 1,000 calls the server has not seen, as many at once as configured, and prints its pace.
-A server that answers every call alone as batched is batch invariant for these tasks; if some differ, rerun with prefix caching off, and if they still differ, the cache remains the record but reruns will not reproduce it exactly, which the thesis then states with the measured agreement.
+It sends 32 calls of the two largest tasks, Link extraction and Shock statements, one at a time, then all at once twice in different orders, and prints how many outputs agree word for word; then 1,000 calls the server has not seen, as many at once as configured, and prints its pace and how many of them were cut off at their token budget.
+Some outputs will differ: a server rounds differently with the calls it computes at once, which can tip the choice of a word and with it what follows.
+How much that matters to the statements, `disprop model stability` measures [below](#the-development-and-gold-corpora).
+Many cut off would mean budgets too small for this model, which are raised, each with its task's version, before anything larger runs.
 
 The same command chooses among the settings of [Making it faster](#making-it-faster): restart the server with one more of them at a time, keep it if the pace rises, and only then run the development corpus.
 The full corpus takes about 35,000 days divided by the output tokens a second that it prints.
@@ -159,7 +158,8 @@ For the Gold set, `DISPROP_CORPUS=gold` runs the same steps for a candidate, and
 Three checks follow, none of which reads an outcome:
 
 - `uv run disprop hypotheses network` compares the Links with the customers filers tag in XBRL and with the baseline networks (RQ1); the 10,892 tagged mentions that name a company are resolved already.
-- `uv run disprop model stability` reads 50 disclosures again under a reworded prompt and prints how often each field stays the same.
+- `uv run disprop model stability` reads 50 disclosures twice more, in the same words and under a reworded prompt, and prints how often each field stays the same.
+  The first shows how closely a rerun agrees with the record, which the thesis reports; what the second changes beyond it comes from the wording.
 - `disprop model run` also asks, for one Event disclosure in ten, which company it thinks filed the masked text (`reidentifications`).
 
 ## The full corpus

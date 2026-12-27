@@ -4,16 +4,13 @@ After=network-online.target
 
 [Service]
 EnvironmentFile=%h/.config/disprop/deploy.env
-# As docs/gpu-run.md serves it, so that live outputs are the backfill's.
-Environment=VLLM_BATCH_INVARIANT=1
+# As docs/gpu-run.md serves it, so that live filings are read as the backfill's were.
 Environment=VLLM_SYSTEM_START_DATE=2027-01-01
 ExecStart=%h/vllm/.venv/bin/vllm serve openai/gpt-oss-20b \
   --revision 6cee5e81ee83917806bbde320786a8fb61efebee \
   --host 127.0.0.1 --port 8100 \
   --max-model-len 16384 --max-num-seqs 64 \
   --reasoning-parser openai_gptoss \
-  --attention-config.backend TRITON_ATTN \
-  --no-async-scheduling \
   --enable-prompt-tokens-details
 Restart=on-failure
 RestartSec=60

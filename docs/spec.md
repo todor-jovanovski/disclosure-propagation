@@ -400,7 +400,7 @@ Economy-wide statements carry no Link-specific prediction, because the market mo
 - The Gold set pre-fill comes from Qwen3, which can never be a Research model because its cutoff is undocumented.
   It is served like the Research models, on a server set apart in the settings (`DISPROP_PREFILL_*`), and runs their tasks on the unmasked text the author labels, so its quotes can be found there.
 - Fine-tuning with LoRA is allowed only on human-decided Gold set development labels.
-- Models are served behind an OpenAI-compatible server (vLLM on the in-house GPU machine, in batch-invariant mode where supported; never on the Mac, which cannot hold them), and the content-addressed output cache is the record ([ADR-0017](adr/0017-pipeline-and-reproducibility.md)).
+- Models are served behind an OpenAI-compatible server (vLLM on the in-house GPU machine, without its batch-invariant mode; never on the Mac, which cannot hold them), and the content-addressed output cache is the record: a call's first answer counts, and a rerun of the models does not repeat it exactly ([ADR-0017](adr/0017-pipeline-and-reproducibility.md)).
 
 ## 9. Gold set and RQ1 validation
 
@@ -424,7 +424,7 @@ Economy-wide statements carry no Link-specific prediction, because the market mo
 - The rules for every field are in the [annotation guide](annotation-guide.md), which the tool shows next to each field.
 - The drawn sample and the labels are kept in git under `gold/` ([ADR-0023](adr/0023-gold-set-in-git.md)).
 - Reported figures are checked automatically against XBRL facts.
-- Blind-versus-pre-filled agreement and test-retest stability under a reworded prompt (`disprop model stability`) serve as ambiguity signals, and ambiguous fields are coarsened before the full corpus runs; no outcome is read for it ([ADR-0028](adr/0028-explanatory-specification-and-live-forecasts.md)).
+- Blind-versus-pre-filled agreement and test-retest stability under a reworded prompt, beyond what a second reading in the same words changes (`disprop model stability`), serve as ambiguity signals, and ambiguous fields are coarsened before the full corpus runs; no outcome is read for it ([ADR-0028](adr/0028-explanatory-specification-and-live-forecasts.md)).
 - Events of the development split, whose labels shape the prompts, are excluded from H2b.
 
 ### 9.2 Evaluation layers
