@@ -11,7 +11,8 @@ A Target qualifies if its price was at least $5 at the close before Day 0 and it
 A firm whose trading ends inside a horizon keeps the abnormal returns through its last session and
 is flagged: an acquired firm's last close already sits at the deal's terms, and a firm delisted for
 its performance takes its replacement return on the session after (`disprop.delistings`). An
-outcome whose window the prices do not cover to its end yet is unknown.
+outcome whose window the prices do not cover to its end yet is unknown, and Drift waits for the
+factors too, which are published up to two months late.
 Nothing here may run on the store before the Pre-registration tag (`preregistration`).
 """
 
@@ -210,9 +211,16 @@ def outcomes(
             .alias("qualified")
         )
     )
-    # The last session with returns, and the session after the security's last one, which carries
-    # its final return, both from Day 0.
-    covered = sessions.filter(pl.col("session") <= data_end).height - 1 - pl.col("day0_ordinal")
+    # The last session that each abnormal return covers, and the session after the security's last
+    # one, which carries its final return, all from Day 0.
+    known_until = {
+        "ar_market": data_end,
+        "ar_factors": pl.Series([data_end, factors.get_column("date").max()]).min(),
+    }
+    covered = {
+        name: sessions.filter(pl.col("session") <= day).height - 1 - pl.col("day0_ordinal")
+        for name, day in known_until.items()
+    }
     after = pl.col("ends_ordinal").cast(pl.Int64) + 1 - pl.col("day0_ordinal")
     expressions = []
     for outcome in measured_outcomes:
@@ -224,7 +232,7 @@ def outcomes(
         # A sum over a window without any abnormal return or final return is unknown, not zero.
         summed_up = (pl.col(outcome.days) > 0) | final.is_not_null()
         expressions += [
-            pl.when(summed_up & (outcome.last <= covered))
+            pl.when(summed_up & (outcome.last <= covered[outcome.summed]))
             .then(pl.col(outcome.name).fill_null(0.0) + final.fill_null(0.0))
             .alias(outcome.name),
             pl.col(outcome.days).fill_null(0),

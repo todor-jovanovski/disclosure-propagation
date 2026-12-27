@@ -165,6 +165,19 @@ def test_an_outcome_is_unknown_until_the_prices_cover_its_window() -> None:
     # The Announcement window's second session is still to come.
     assert following["announcement_car"] is None
 
+    # The factors end a week before the prices, so Drift ends with them.
+    data["factors"] = data["factors"].filter(pl.col("date") <= days[DAY0 + 4])
+    [again] = outcomes(
+        measured.head(1),
+        data["panel"],
+        data["returns"],
+        data["market"],
+        data["factors"],
+        data["sessions"],
+        data["finals"],
+    ).rows(named=True)
+    assert again["announcement_car"] == early["announcement_car"] and again["drift_5"] is None
+
 
 def test_a_target_in_two_roles_moved_once() -> None:
     data = store(np.random.default_rng(8))
