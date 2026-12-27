@@ -216,7 +216,7 @@ Read alone, these sentences should tell the whole story; where they do not, the 
 
 ### 3.4 The companies
 
-- The study covers every US-listed operating company on the day, about 4,700 in 2017 and 5,100 in 2026.
+- The study covers every US-listed operating company on the day, about `[4,700]` in 2017 and `[5,200]` in 2026.
 - Those that failed or were bought are in it: prices were found for `[96]%` of them.
 - A company that fails loses more than its last price shows, so it gets the loss that studies of such delistings found (Shumway 1997).
 - Banks that report to bank regulators only, such as First Republic, are missing.
@@ -479,7 +479,7 @@ Read alone, these sentences should tell the whole story; where they do not, the 
 
 ### 8.4 What the tests themselves can do
 
-- A common test calls correct ranges wrong in 32% of cases when a hundred forecasts share one day's news.
+- A common test calls correct ranges wrong in 32% of cases when thirty forecasts share one day's news.
 - Every test here counts days, not forecasts.
 
 **From.** Notes 7. **State.** Ready.
