@@ -89,28 +89,9 @@ def _gate(span: str) -> None:
 
 def _effective_spreads(context: Context, _: str) -> pl.DataFrame:
     tables = context.tables
-    securities = (
-        tables.read("securities")
-        .filter(pl.col("kind") == "equity")
-        .select("security", "query_symbol", "query_asof", "first_session", "last_session")
-        .unique()
-    )
-    bars = (
-        pl.scan_parquet(tables.glob("daily_bars"))
-        .join(
-            securities.lazy(),
-            left_on=["symbol", "asof"],
-            right_on=["query_symbol", "query_asof"],
-        )
-        .filter(
-            pl.col("session").is_between(pl.col("first_session"), pl.col("last_session")),
-            pl.col("volume") > 0,
-            pl.col("low") > 0,
-        )
-        .select("security", "session", "high", "low", "close")
-        .collect()
-    )
-    return effective_spreads(bars)
+    equity = tables.read("securities").filter(pl.col("kind") == "equity")
+    bars = tables.read("security_bars", columns=("security", "session", "high", "low", "close"))
+    return effective_spreads(bars.join(equity, on="security", how="semi").filter(pl.col("low") > 0))
 
 
 def _events(context: Context, corpus: str, span: str) -> pl.DataFrame:
@@ -445,7 +426,7 @@ EFFECTIVE_SPREADS = Step(
     version="1",
     compute=_effective_spreads,
     partitions=lambda _: ["all"],
-    inputs=("daily_bars", "securities"),
+    inputs=("security_bars", "securities"),
     checks=(
         checks.schema(EFFECTIVE_SPREADS_SCHEMA),
         checks.not_null(*EFFECTIVE_SPREADS_SCHEMA),

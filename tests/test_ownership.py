@@ -152,6 +152,37 @@ def test_a_new_holder_takes_over_when_the_shares_it_had_before_end() -> None:
     assert found["tyc"] == [(2, date.min)]
 
 
+def test_a_merged_blank_checks_shares_pass_on_with_their_new_symbol() -> None:
+    # Altimeter Growth became Grab on 2 December 2021; Grab's first report came later.
+    merged = date(2021, 12, 2)
+    filed = reports((1, date(2020, 10, 1), date(2021, 11, 10)), (2, date(2021, 12, 13), DATA_END))
+    covers = [(1, "AGC", date(2021, 11, 10)), *yearly(2, 2022, 2023, "GRAB")]
+    symbols = [(0, "AGC", date(2020, 12, 1)), (0, "GRAB", merged)]
+    traded = pl.concat([sessions("other"), sessions("s", date(2020, 12, 1))])
+    found = held({"s": [1, 2]}, filed, covers, [], traded, symbols)
+    assert found["s"] == [(1, date(2020, 12, 1)), (2, merged)]
+
+
+def test_a_symbol_changed_long_after_the_old_registrant_fell_silent_says_nothing() -> None:
+    # Coca-Cola European Partners took over CCE in 2016 and renamed it CCEP in 2018.
+    silent = date(2016, 8, 1)
+    filed = reports((1, START, silent), (2, date(2016, 5, 1), DATA_END))
+    symbols = [(0, "CCE", DATA_START), (0, "CCEP", date(2018, 11, 7))]
+    covers = [*yearly(1, 2015, 2016, "CCE"), *yearly(2, 2020, 2023, "CCEP")]
+    found = held({"s": [1, 2]}, filed, covers, [], symbols=symbols)
+    assert found["s"] == [(1, START), (2, silent + timedelta(days=1))]
+
+
+def test_a_symbol_changed_long_before_the_old_registrant_fell_silent_says_nothing() -> None:
+    # BrightSphere left OMAM for BSIG in 2018 and moved from London to Delaware in July 2019.
+    moved = date(2019, 7, 12)
+    filed = reports((1, START, moved), (2, date(2019, 7, 15), DATA_END))
+    symbols = [(0, "OMAM", DATA_START), (0, "BSIG", date(2018, 3, 26))]
+    covers = [*yearly(1, 2015, 2018, "OMAM")[:3], *yearly(2, 2020, 2023, "BSIG")]
+    found = held({"s": [1, 2]}, filed, covers, [], symbols=symbols)
+    assert found["s"] == [(1, START), (2, moved + timedelta(days=1))]
+
+
 def test_where_nobody_claims_a_security_the_reports_tell_the_successor() -> None:
     filed = reports((1, START, date(2016, 2, 3)), (2, date(2016, 3, 17), date(2017, 7, 24)))
     traded = sessions("s", last=date(2017, 7, 24))

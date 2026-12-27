@@ -60,6 +60,8 @@ NIGHTLY_AT = time(1, 0)
 NIGHTLY_BY = time(5, 0)
 # The steps between the daily bars and the serving database's prices, in dependency order.
 NIGHTLY_STEPS = (
+    "query_histories",
+    "security_bars",
     "security_owners",
     "securities",
     "daily_returns",

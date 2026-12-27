@@ -11,8 +11,9 @@ on the cover page of a report or in SEC's ticker file, and denies it with a cove
 other symbols only. The holders of a security are the sequence of its companies that the fewest of
 these contradict, where a company can hardly hold a security before its first report, and each
 change of holder has to settle a contradiction. Between the last claim of one holder and the first
-of the next, the change falls on the end of the shares the new holder had before, else on the last
-report of the old one, else on the first report of the new one.
+of the next, the change falls on the end of the shares the new holder had before, else on the day
+the security changed its symbol and the old holder fell silent, as when a blank check merges, else
+on the last report of the old one, else on the first report of the new one.
 
 SEC's ticker file also rules companies out. A company that reported while the file gave the
 security to another, and that no capture ever gives it to, is no holder, unless it came before
@@ -41,6 +42,8 @@ NEW_LISTING = timedelta(days=92)
 # The captures of SEC's ticker file before this day all hold its contents of about LISTED_AS_OF.
 REFRESHED = date(2019, 10, 1)
 LISTED_AS_OF = date(2015, 10, 1)
+# A company that reports files something at least every quarter.
+LONGEST_SILENCE = timedelta(days=100)
 # A claim still counts this long after the security's last trade, as the file is captured monthly.
 CLAIM_SLACK = timedelta(days=31)
 
@@ -247,16 +250,23 @@ def _cheapest(costs: np.ndarray) -> list[int]:
     return path[::-1]
 
 
-def _takeover(before: _Company, after: _Company, since: date, start: date) -> date:
+def _takeover(
+    before: _Company, after: _Company, since: date, start: date, renamed: Sequence[date]
+) -> date:
     """When `after` took over from `before`, which held the security from `since`: some day between
     the last claim before `start`, the first day the least contradicted sequence gives `after`,
-    and the first claim from then on."""
+    and the first claim from then on. `renamed` holds the days the security changed its symbol."""
     last_claim = max((day for day in before.claims if since <= day < start), default=since)
     first_claim = min((day for day in after.claims if day >= start), default=start)
     ended = max((day for day in after.ended if last_claim <= day < first_claim), default=None)
     if ended is not None:
         return ended + timedelta(days=1)
     last_report = before.last_report_without(after)
+    new_symbol = max((day for day in renamed if last_claim < day <= first_claim), default=None)
+    if new_symbol is not None and (
+        last_report is None or abs(last_report - new_symbol) <= LONGEST_SILENCE
+    ):
+        return new_symbol
     if last_report is not None and last_claim <= last_report < first_claim:
         return last_report + timedelta(days=1)
     first_report = after.first_report
@@ -266,10 +276,15 @@ def _takeover(before: _Company, after: _Company, since: date, start: date) -> da
 
 
 def holders(
-    days: Sequence[date], companies: Sequence[_Company], *, is_listing: bool
+    days: Sequence[date],
+    companies: Sequence[_Company],
+    *,
+    is_listing: bool,
+    renamed: Sequence[date] = (),
 ) -> list[tuple[int, date]]:
     """The companies that held a security over its `days`, each with the day it took over;
-    `is_listing` says that the security began to trade on the first."""
+    `is_listing` says that the security began to trade on the first, and `renamed` holds the days
+    it changed its symbol."""
     # Between companies that nothing tells apart, the one that registered last.
     ranked = sorted(companies, key=lambda c: (c.first_report or date.min, -c.cik), reverse=True)
     path = _cheapest(_costs(days, ranked, is_listing))
@@ -279,7 +294,7 @@ def holders(
     ]
     found = [(held[0][0].cik, days[0])]
     for (before, _), (after, start) in pairwise(held):
-        found.append((after.cik, _takeover(before, after, found[-1][1], start)))
+        found.append((after.cik, _takeover(before, after, found[-1][1], start, renamed)))
     return found
 
 
@@ -349,6 +364,12 @@ def stretches(
         cik: dict(zip(securities, days, strict=True))
         for cik, securities, days in lives.group_by("cik").agg("security", "ended").iter_rows()
     }
+    renamed = {
+        str(security): days[1:]
+        for security, days in symbols.group_by("security")
+        .agg(pl.col("valid_from").unique().sort())
+        .iter_rows()
+    }
     rows: list[tuple[str, int, date]] = []
     for (security,), group in disputed.sort("security", "cik").group_by(
         "security", maintain_order=True
@@ -367,9 +388,8 @@ def stretches(
         days = sessions[security]
         is_listing = days[0] != data_start
         grid = days if is_listing else before_start + days
-        rows += [
-            (security, cik, since) for cik, since in holders(grid, companies, is_listing=is_listing)
-        ]
+        held_by = holders(grid, companies, is_listing=is_listing, renamed=renamed[security])
+        rows += [(security, cik, since) for cik, since in held_by]
     alone = matched.filter(~shared).select("security", "cik", pl.lit(date.min).alias("since"))
     found = pl.DataFrame(rows, schema=STRETCHES_SCHEMA, orient="row")
     held = pl.concat([alone.cast(pl.Schema(STRETCHES_SCHEMA)), found]).sort("security", "since")

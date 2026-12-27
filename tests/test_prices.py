@@ -17,7 +17,7 @@ def listing(cik: int, symbol: str, valid_on: date, last_seen: date) -> dict:
     }
 
 
-def test_a_symbol_is_asked_for_on_a_day_its_company_had_it_and_it_traded() -> None:
+def test_a_symbol_is_asked_for_on_days_its_company_had_it_and_it_traded() -> None:
     listed = date(2020, 7, 10)
     listings = pl.DataFrame(
         [
@@ -58,12 +58,15 @@ def test_a_symbol_is_asked_for_on_a_day_its_company_had_it_and_it_traded() -> No
 
     dates = query_dates(listings, reports, notices, own)
 
-    assert {row[0]: row[1:] for row in dates.select("symbol", "asof", "valid_on_basis").rows()} == {
-        "CA": (date(2018, 11, 5) - timedelta(days=14), "before_the_end"),
-        "SCTY": (date(2016, 11, 21) - timedelta(days=14), "before_the_end"),
-        "SBFM": (date(2022, 2, 15), "first_trade"),
-        "KO": (listed, "ticker_file"),
-        "OTCQ": (listed, "ticker_file"),
-        "LATER": (listed, "ticker_file"),
-        "ADPT": (date(2017, 8, 28), "ticker_file"),
-    }
+    assert dates.select("symbol", "asof", "valid_on_basis").rows() == [
+        # A company that is gone, before its end as well.
+        ("CA", date(2018, 11, 5) - timedelta(days=14), "before_the_end"),
+        ("CA", listed, "ticker_file"),
+        ("SCTY", date(2016, 11, 21) - timedelta(days=14), "before_the_end"),
+        ("SCTY", date(2017, 3, 1), "ticker_file"),
+        ("SBFM", date(2022, 2, 15), "first_trade"),
+        ("KO", listed, "ticker_file"),
+        ("OTCQ", listed, "ticker_file"),
+        ("LATER", listed, "ticker_file"),
+        ("ADPT", date(2017, 8, 28), "ticker_file"),
+    ]

@@ -19,8 +19,8 @@ from dataclasses import dataclass
 
 import polars as pl
 
+from disprop.sessions import with_ordinals
 from disprop.steps.abnormal import event_abnormal_returns, security_panels
-from disprop.steps.securities import with_ordinals
 
 HORIZONS = (5, 20)
 MIN_PRICE = 5.0

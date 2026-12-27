@@ -4,9 +4,10 @@ Each common-equity symbol in the ticker map is queried as of a date on which it 
 so Alpaca returns the whole history of the security that held the symbol then, across renames. That
 is its `valid_on` date, except where the ticker file lies about it: the file kept companies for
 years after they were gone, when another may already trade under their symbol (CA, KEM, ATHN), and
-lists others long before their shares trade. A company that has stopped reporting is therefore asked
-for as of two weeks before its delisting notice or last report, and a symbol that nobody traded
-under before the date as of its first session (`bar_queries`).
+lists others long before their shares trade. A company that has stopped reporting is therefore also
+asked for as of two weeks before its delisting notice or last report, of which the securities step
+keeps what is its own, and a symbol that nobody traded under before the date as of its first session
+(`bar_queries`).
 
 Each of these symbols, and each symbol of Alpaca's corporate actions, is also queried without
 symbol mapping, which returns only the sessions traded under the symbol itself and so dates every
@@ -57,6 +58,7 @@ STOPPED_AFTER = timedelta(days=30)
 
 # How long before a company's last days its symbol was still its own.
 BEFORE_THE_END = timedelta(days=14)
+BEFORE_THE_END_BASIS = "before_the_end"
 # A symbol without a trade for this long after a date did not trade then.
 NOT_TRADING_YET = timedelta(days=10)
 
@@ -91,7 +93,7 @@ def last_complete_session(sessions: pl.DataFrame, now: datetime) -> date:
 def query_dates(
     listings: pl.DataFrame, reports: pl.DataFrame, notices: pl.DataFrame, own: pl.DataFrame
 ) -> pl.DataFrame:
-    """The date to ask for each company's symbol: (cik, symbol, asof, valid_on_basis).
+    """The dates to ask for each company's symbol: (cik, symbol, asof, valid_on_basis).
 
     `reports` holds the days of each company's reports (`cik`, `date`), `notices` those of its
     confirmed delisting notices (`cik`, `date`), and `own` the sessions that traded under each
@@ -108,35 +110,37 @@ def query_dates(
     )
     dated = (
         listings.join(ends, on="cik", how="left")
-        .with_columns(pl.min_horizontal("valid_on", pl.col("gone") - BEFORE_THE_END).alias("asof"))
+        .with_columns((pl.col("gone") - BEFORE_THE_END).alias("before_the_end"))
         .join(
             own.group_by("symbol").agg(pl.col("session").min().alias("first_trade")),
             on="symbol",
             how="left",
         )
     )
-    ended = pl.col("asof") < pl.col("valid_on")
+    ended = (pl.col("before_the_end") < pl.col("valid_on")).fill_null(False)
     # A symbol nobody traded under until a while after the date, but the company did later.
-    waits = pl.col("first_trade").is_between(
-        pl.col("asof") + NOT_TRADING_YET,
+    waits = ~ended & pl.col("first_trade").is_between(
+        pl.col("valid_on") + NOT_TRADING_YET,
         pl.min_horizontal(pl.col("last_seen").dt.date(), "gone"),
         closed="right",
     )
-    return (
-        dated.select(
-            "cik",
-            "symbol",
-            pl.when(waits & ~ended).then("first_trade").otherwise("asof").alias("asof"),
-            pl.when(ended)
-            .then(pl.lit("before_the_end"))
-            .when(waits)
-            .then(pl.lit("first_trade"))
-            .otherwise("valid_on_basis")
-            .alias("valid_on_basis"),
-        )
-        .cast(pl.Schema(QUERIES_SCHEMA))
-        .sort("cik", "symbol")
+    listed = dated.select(
+        "cik",
+        "symbol",
+        pl.when(waits).then("first_trade").otherwise("valid_on").alias("asof"),
+        pl.when(waits)
+        .then(pl.lit("first_trade"))
+        .otherwise("valid_on_basis")
+        .alias("valid_on_basis"),
     )
+    earlier = dated.filter(ended).select(
+        "cik",
+        "symbol",
+        pl.col("before_the_end").alias("asof"),
+        pl.lit(BEFORE_THE_END_BASIS).alias("valid_on_basis"),
+    )
+    schema = pl.Schema(QUERIES_SCHEMA)
+    return pl.concat([listed.cast(schema), earlier.cast(schema)]).sort("cik", "symbol", "asof")
 
 
 def _bar_queries(context: Context, _: str) -> pl.DataFrame:
@@ -315,14 +319,14 @@ def _alpaca_assets(context: Context, partition: str) -> pl.DataFrame:
 
 BAR_QUERIES = Step(
     name="bar_queries",
-    version="2",
+    version="3",
     compute=_bar_queries,
     partitions=lambda _: ["all"],
     inputs=("listings", "filings", "symbol_bars"),
     checks=(
         checks.schema(QUERIES_SCHEMA),
         checks.not_null(*QUERIES_SCHEMA),
-        checks.unique("cik", "symbol"),
+        checks.unique("cik", "symbol", "asof"),
     ),
 )
 

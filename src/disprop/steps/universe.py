@@ -102,7 +102,8 @@ def one_company_per_trade(
     found in 2016 goes on as Alcoa Corporation's after the separation, while the old Alcoa became
     Arconic and later Howmet. Where securities of different companies share at least
     MIN_SHARED_TRADES trades, each shared session belongs to the company with the latest evidence
-    of holding its security by then. `owned` holds (security, session, cik), `traded` (security,
+    of holding its security by then, and where that is a joint report's, to the one whose evidence
+    goes on for longer. `owned` holds (security, session, cik), `traded` (security,
     session, close, volume) and `evidence` (security, cik, date).
     """
     trade = ["session", "close", "volume"]
@@ -127,10 +128,19 @@ def one_company_per_trade(
         .select("security", "session")
         .unique()
     )
-    newest = pl.col("evidenced").fill_null(date.min)
+    contested = shared.join(repeated, on=["security", "session"]).join(
+        known.group_by("security", "cik").agg(pl.col("evidenced").max().alias("last_evidenced")),
+        on=["security", "cik"],
+        how="left",
+    )
+    winners = (
+        contested.sort("evidenced", "last_evidenced", "cik", descending=True, nulls_last=True)
+        .unique(trade, keep="first", maintain_order=True)
+        .select(*trade, pl.col("cik").alias("winner"))
+    )
     losers = (
-        shared.join(repeated, on=["security", "session"])
-        .filter(newest < newest.max().over(trade))
+        contested.join(winners, on=trade)
+        .filter(pl.col("cik") != pl.col("winner"))
         .select("security", "session", "cik")
     )
     return owned.join(losers, on=["security", "session", "cik"], how="anti")
@@ -442,7 +452,7 @@ def _universe(context: Context, _: str) -> pl.DataFrame:
 
 UNIVERSE = Step(
     name="universe",
-    version="7",
+    version="10",
     compute=_universe,
     partitions=lambda _: ["all"],
     inputs=(

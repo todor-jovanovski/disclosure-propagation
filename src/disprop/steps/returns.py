@@ -20,6 +20,7 @@ import polars as pl
 
 from disprop import checks
 from disprop.pipeline import Context, Step
+from disprop.sessions import with_ordinals
 from disprop.splits import (
     SHARE_KINDS,
     moves,
@@ -27,7 +28,6 @@ from disprop.splits import (
     restated_changes,
     restated_ratios,
 )
-from disprop.steps.securities import with_ordinals
 from disprop.steps.universe import EXCLUDED_SIC
 
 CASH_DIVIDEND = "cash_dividend"
@@ -351,23 +351,9 @@ def suspect_returns() -> pl.Expr:
 def _daily_returns(context: Context, _: str) -> pl.DataFrame:
     securities = context.tables.read("securities")
     sessions = context.tables.read("sessions")
-    representatives = securities.select(
-        "security", "query_symbol", "query_asof", "first_session", "last_session"
-    ).unique()
-    traded = (
-        pl.scan_parquet(context.tables.glob("daily_bars"))
-        .join(
-            representatives.lazy(),
-            left_on=["symbol", "asof"],
-            right_on=["query_symbol", "query_asof"],
-        )
-        .filter(
-            pl.col("session").is_between(pl.col("first_session"), pl.col("last_session")),
-            pl.col("volume") > 0,
-        )
-        .select("security", "session", "open", "close", "volume")
-        .collect()
-    )
+    traded = context.tables.read(
+        "security_bars", columns=("security", "session", "open", "close", "volume")
+    ).join(securities, on="security", how="semi")
     off_calendar = traded.join(sessions.select("session"), on="session", how="anti")
     if off_calendar.height:
         raise RuntimeError(f"{off_calendar.height} bars fall outside NYSE sessions")
@@ -403,7 +389,7 @@ DAILY_RETURNS = Step(
     compute=_daily_returns,
     partitions=lambda _: ["all"],
     inputs=(
-        "daily_bars",
+        "security_bars",
         "securities",
         "security_owners",
         "corporate_actions",

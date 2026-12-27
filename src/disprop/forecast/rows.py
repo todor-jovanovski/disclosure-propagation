@@ -30,9 +30,9 @@ from disprop.network import LEVELS
 from disprop.pipeline import Context, Read
 from disprop.preregistration import FINAL_HOLDOUT_START, require_frozen, require_opened
 from disprop.sectors import SECTORS
+from disprop.sessions import with_ordinals
 from disprop.steps.events import MATERIAL_ITEMS
 from disprop.steps.novelty import KIND_STRENGTH
-from disprop.steps.securities import with_ordinals
 
 # What `load_rows` reads, which a step that calls it declares.
 ROW_INPUTS = (

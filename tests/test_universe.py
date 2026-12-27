@@ -90,6 +90,31 @@ def test_a_trade_two_securities_carry_belongs_to_the_company_with_the_latest_evi
     assert days[3] == [day(12), day(13)]
 
 
+def test_a_trade_with_a_joint_reports_evidence_belongs_to_the_company_that_goes_on() -> None:
+    # Healthcare Trust of America bought Healthcare Realty and took its name and symbol: the first
+    # report after it names HR for both, the later ones for the buyer alone.
+    shared = traded("old-hr", "HR", range(10, 20), 23.0)
+    bars = pl.concat(
+        [
+            traded("old-hr", "HR", range(10), 30.0),
+            shared,
+            traded("hta", "HTA", range(10), 28.0),
+            shared.with_columns(pl.lit("hta").alias("security")),
+        ]
+    )
+    evidence = pl.DataFrame(
+        {
+            "security": ["old-hr", "old-hr", "hta", "hta", "hta"],
+            "cik": [1, 1, 2, 2, 2],
+            "date": [day(0), day(10), day(0), day(10), day(60)],
+        }
+    )
+    owned = session_owners(bars, holders(("old-hr", 1, 0), ("hta", 2, 0)))
+    owners = one_company_per_trade(owned, bars, evidence)
+    held = dict(owners.group_by("cik").len().rows())
+    assert held == {1: 10, 2: 20}
+
+
 def test_a_security_no_cover_page_names_as_shares_gives_way_to_one_that_does() -> None:
     # Credit Suisse's shares and a note linked to volatility that SEC's file listed under it, which
     # traded on for two days; the notes of another company, whose cover pages name no shares.
