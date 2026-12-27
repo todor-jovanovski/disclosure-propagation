@@ -1,11 +1,14 @@
 """When companies were delisted, and what the shares of those that failed returned (spec 3.2).
 
 A delisting notice (Form 25) covers one class of securities. A company that stays listed files one
-for a matured note, an expired warrant or a move to another exchange, often followed by the
-deregistration (Form 15) of a class or a subsidiary, so filings alone would strike Micron, JPMorgan
-and some two hundred others off. A company is delisted when a notice and a deregistration within
-four months of it are filed and its shares have stopped trading, which is known at a moment once
-both are filed and five sessions have passed without a trade, until the shares trade again.
+for a matured note, an expired warrant or a move to another exchange, so notices alone would strike
+Micron, JPMorgan and some two hundred others off. Nor does a deregistration (Form 15) tell them
+apart: a listed company deregisters single classes too, and one that is bankrupt or bought, with
+bonds in public hands, goes on reporting without one (SVB Financial, Baker Hughes). What tells is
+the trading: a company is delisted when its shares have not traded for five sessions and a notice
+came from thirty days before the last one on, or without a notice when they have not for sixty.
+That is known at a moment once both are in, and holds until the shares trade again. For a company
+whose trades the store does not hold, a notice and a deregistration within four months stand for it.
 
 A stock's trades end at its last session on an exchange. For an acquired firm that is no loss of
 information, since its last close already sits at the deal's terms. For a firm delisted for its
@@ -31,13 +34,18 @@ DELISTING_FORMS = ("25", "25-NSE")
 DEREGISTRATION_FORMS = ("15-12B", "15-12G", "15-15D")
 # How long before and after its notice a class is deregistered, and by when its trades have ended.
 DEREGISTRATION_WINDOW = (timedelta(days=-30), timedelta(days=120))
-# Sessions without a trade after which a company's shares have stopped trading.
+# Sessions without a trade after which a company's shares have stopped trading, with a delisting
+# notice and without one, and how long before their last session the notice can come.
 SILENT_SESSIONS = 5
+LONG_SILENCE = 60
+NOTICE_LEAD = timedelta(days=30)
 
 DELISTINGS_SCHEMA: dict[str, pl.DataType] = {
     "cik": pl.Int64(),
-    # The notice that first showed it.
+    # Null for one that no notice came with.
     "notice": pl.Datetime("us", "UTC"),
+    # Whether a deregistration came with the notice.
+    "deregistered": pl.Boolean(),
     # Null for a company whose trades the store does not hold.
     "last_session": pl.Date(),
     # The close of the last session, or the notice without one.
@@ -100,15 +108,21 @@ def confirmed_notices(filings: pl.DataFrame) -> pl.DataFrame:
 
 
 def _silences(traded: pl.DataFrame, sessions: pl.DataFrame) -> pl.DataFrame:
-    """The stretches in which each company's shares did not trade: their last session before it
-    (null before the first), its close, when SILENT_SESSIONS had passed, and the close of the
-    session that ended it (null while it lasts). `sessions` ends with the store's trades."""
+    """The stretches in which each company's shares did not trade: their last session before it,
+    its close, when SILENT_SESSIONS and when LONG_SILENCE had passed (null while they have not),
+    and the close of the session that ended it (null while it lasts). `sessions` ends with the
+    store's trades."""
     calendar = sessions.sort("session").select(
         pl.int_range(pl.len()).alias("number"), "session", "close_at"
     )
-    trades = traded.join(calendar, on="session").sort("cik", "number")
-    silences = (
-        trades.with_columns(
+    passed = [
+        calendar.select(pl.col("number") - count, pl.col("close_at").alias(name))
+        for count, name in ((SILENT_SESSIONS, "silent_at"), (LONG_SILENCE, "long_silent_at"))
+    ]
+    return (
+        traded.join(calendar, on="session")
+        .sort("cik", "number")
+        .with_columns(
             pl.col("number").shift(-1).over("cik").alias("next_number"),
             pl.col("close_at").shift(-1).over("cik").alias("resumed_at"),
         )
@@ -117,18 +131,17 @@ def _silences(traded: pl.DataFrame, sessions: pl.DataFrame) -> pl.DataFrame:
             > SILENT_SESSIONS
         )
         # A silence the store's sessions do not cover yet finds no session here.
-        .join(
-            calendar.select(
-                pl.col("number") - SILENT_SESSIONS, pl.col("close_at").alias("silent_at")
-            ),
-            on="number",
-        )
+        .join(passed[0], on="number")
+        .join(passed[1], on="number", how="left")
         .select(
-            "cik", pl.col("session").alias("last_session"), "close_at", "silent_at", "resumed_at"
+            "cik",
+            pl.col("session").alias("last_session"),
+            "close_at",
+            "silent_at",
+            "long_silent_at",
+            "resumed_at",
         )
     )
-    unlisted = trades.group_by("cik").agg(pl.col("close_at").min().alias("resumed_at"))
-    return pl.concat([silences, unlisted], how="diagonal")
 
 
 def delistings(filings: pl.DataFrame, traded: pl.DataFrame, sessions: pl.DataFrame) -> pl.DataFrame:
@@ -138,26 +151,70 @@ def delistings(filings: pl.DataFrame, traded: pl.DataFrame, sessions: pl.DataFra
     traded (`cik`, `session`) and `sessions` the calendar (`session`, `close_at`). Cut to what was
     known at a moment, the three give the same delistings for every moment up to it.
     """
-    notices = confirmed_notices(filings)
     held = sessions.filter(pl.col("session") <= traded.get_column("session").max())
-    trades = traded.select("cik", "session").unique().join(notices, on="cik", how="semi")
-    silent = notices.join(_silences(trades, held), on="cik", how="left").with_columns(
-        pl.max_horizontal("confirmed_at", "silent_at").alias("delisted_from")
+    trades = traded.select("cik", "session").unique()
+    notices = filings.filter(pl.col("form").is_in(DELISTING_FORMS)).select(
+        "cik", pl.col("accepted_at").alias("notice")
     )
-    _, after = DEREGISTRATION_WINDOW
+    confirmed = confirmed_notices(filings)
+    deregistered = confirmed.select("cik", "notice", pl.lit(True).alias("deregistered"))
+    fallen_silent = (
+        _silences(trades, held)
+        .with_columns((pl.col("close_at") - NOTICE_LEAD).alias("_from"))
+        .sort("_from")
+        .join_asof(
+            notices.sort("notice"),
+            left_on="_from",
+            right_on="notice",
+            by="cik",
+            strategy="forward",
+            check_sortedness=False,
+        )
+        # A notice that came after the shares traded again is not of this silence.
+        .with_columns(
+            pl.when(pl.col("resumed_at").is_null() | (pl.col("notice") < pl.col("resumed_at")))
+            .then("notice")
+            .alias("notice")
+        )
+        .with_columns(
+            pl.min_horizontal(
+                pl.when(pl.col("notice").is_not_null()).then(
+                    pl.max_horizontal("notice", "silent_at")
+                ),
+                "long_silent_at",
+            ).alias("delisted_from")
+        )
+        .join(deregistered, on=["cik", "notice"], how="left")
+        .with_columns(pl.col("close_at").alias("ended_at"))
+    )
+    # Before a company's first trade in the store, or without any, its filings alone tell.
+    first_trades = trades.group_by("cik").agg(pl.col("session").min()).join(held, on="session")
+    unseen = (
+        confirmed.join(
+            first_trades.select("cik", pl.col("close_at").alias("resumed_at")),
+            on="cik",
+            how="left",
+        )
+        .sort("confirmed_at", "notice")
+        .unique("cik", keep="first", maintain_order=True)
+        .select(
+            "cik",
+            "notice",
+            pl.lit(True).alias("deregistered"),
+            pl.lit(None, pl.Date).alias("last_session"),
+            pl.col("notice").alias("ended_at"),
+            pl.col("confirmed_at").alias("delisted_from"),
+            "resumed_at",
+        )
+    )
     return (
-        silent.filter(
-            pl.col("last_session").is_null()
-            | (pl.col("last_session") <= (pl.col("notice") + after).dt.date()),
+        pl.concat([fallen_silent.select(unseen.columns), unseen])
+        .filter(
+            pl.col("delisted_from").is_not_null(),
             pl.col("resumed_at").is_null() | (pl.col("resumed_at") > pl.col("delisted_from")),
         )
-        .sort("delisted_from", "notice")
-        .group_by("cik", "last_session")
-        .agg(
-            pl.col("notice").first(),
-            pl.coalesce("close_at", "notice").first().alias("ended_at"),
-            pl.col("delisted_from").first(),
-            pl.col("resumed_at").first().alias("delisted_to"),
+        .with_columns(
+            pl.col("resumed_at").alias("delisted_to"), pl.col("deregistered").fill_null(False)
         )
         .select(DELISTINGS_SCHEMA.keys())
         .cast(pl.Schema(DELISTINGS_SCHEMA))

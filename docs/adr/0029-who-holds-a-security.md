@@ -31,7 +31,8 @@ SEC's ticker file also rules out the companies it never gives a symbol that it g
 While a company holds a security that its cover pages name as its shares, the others that they never do are none of its classes, and the issuer of an exchange-traded note still trading has issued every other security of its that no cover page names.
 
 **When a company is delisted** (`disprop.delistings`).
-A notice and a deregistration within four months of it are filed, and its shares have not traded for five sessions, until they trade again.
+Its shares have not traded for five sessions and a delisting notice came from thirty days before the last one on, or without a notice they have not for sixty, until they trade again.
+For a company whose trades the store does not hold, a notice and a deregistration within four months stand for it.
 Each part is known on the day, so the delistings found from what was known at a moment equal those found from everything.
 
 **Which day a ticker is asked for.**
@@ -49,6 +50,8 @@ A delisted company that no ticker source names is read for its symbol in its las
 - DuPont held Dow's trades from February 2020, and Credit Suisse's price from 2016 to 2018 was that of a note linked to volatility.
 - Delisting notices cover single classes.
   Micron, JPMorgan, Procter & Gamble, Dell and some 210 others withdrew notes, warrants or a second listing, deregistered them and trade on, and lost every Link for good.
+
+- Asking for a deregistration too would miss a third of the delistings: a bankrupt or acquired company with bonds in public hands goes on reporting without one, as SVB Financial, Baker Hughes and Smartsheet did, and its Links would stay open for up to 15 months.
 
 ## Considered Options
 

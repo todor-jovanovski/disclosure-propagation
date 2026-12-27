@@ -323,7 +323,8 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   Rejected: estimating the replacement from the sample's own delistings with known final prices, as the spec planned, since free prices end with the listing, so there are none.
   With the histories completed the same day (below), the rule finds 756 securities, 463 on Nasdaq and 293 on NYSE and NYSE American, 302 after a bankruptcy.
 - 2026-12-27: Drawing NVIDIA's network in the app showed Micron missing from it, which no test had, and led to three corrections of who traded what (ADR-0029), all before any outcome was computed.
-  A delisting notice covers one class of shares: Micron, JPMorgan, Procter & Gamble, Dell and some 210 listed companies withdrew notes, warrants or a second listing and lost every Link for good; a delisting now also needs the shares to stop trading.
+  A delisting notice covers one class of shares: Micron, JPMorgan, Procter & Gamble, Dell and some 210 listed companies withdrew notes, warrants or a second listing and lost every Link for good; a delisting now needs the shares to stop trading, with a notice around their last session or after sixty silent ones.
+  A deregistration is no longer asked for: 1,450 companies whose shares ended had none, since bankrupt and acquired companies with public debt go on reporting (SVB Financial, Baker Hughes, Smartsheet), and their Links stayed open for up to 15 months.
   A company listed abroad puts its foreign symbol on its cover page: AirXpanders, listed in Sydney as AXP, held American Express's trades from July 2017 to February 2020; a security's trades now go to the companies whose claims on it are least contradicted.
   Of 109 pairs of companies that carried the same trades on 4,162 company-days, none is left.
 - 2026-12-27: Alpaca's answer to a ticker's query is not the security's whole history, which checking the most traded symbols of each year against the Universe showed.
@@ -797,7 +798,7 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
 
 Filled in during implementation.
 
-- Delisted operating companies with recovered prices, 2016-2026: 2,477 of 2,534 (97.7%), by year 95-99% (`delisting_coverage` table).
+- Delisted operating companies with recovered prices, 2016-2026: 2,472 of 2,521 (98.1%), by year 95-99% (`delisting_coverage` table), among those that filed a notice and a deregistration, which show the companies without prices too.
 - Prices: 23.1 million raw bars and 25.7 million bars traded under each symbol itself, 12,767 securities, one for each spell of trading (11,699 equity, 386 funds, 682 notes), 10,252 companies with equity, 16.5 million daily total returns, 99.93% of security-sessions with the symbol they traded under.
 - Universe size: 4,760 (June 2016) to 5,426 (June 2023) companies a day, 5,161 on 7 December 2026, 13.8 million company-days of 8,845 companies; without market capitalization on 1 June 2023: 260.
 - Results releases (8-K Item 2.02) of Universe companies since 2017: 162,031 by 6,235 companies before the histories were completed.

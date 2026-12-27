@@ -43,13 +43,13 @@ def _final_returns(context: Context, _: str) -> pl.DataFrame:
 
 DELISTINGS = Step(
     name="delistings",
-    version="1",
+    version="2",
     compute=_delistings,
     partitions=lambda _: ["all"],
     inputs=("filings", "live_filings", "universe", "sessions"),
     checks=(
         checks.schema(DELISTINGS_SCHEMA),
-        checks.not_null("cik", "notice", "ended_at", "delisted_from"),
+        checks.not_null("cik", "deregistered", "ended_at", "delisted_from"),
         checks.unique("cik", "last_session"),
     ),
 )

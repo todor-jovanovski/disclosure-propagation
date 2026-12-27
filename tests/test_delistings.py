@@ -80,10 +80,13 @@ def _traded(cik: int, first: date, last: date) -> pl.DataFrame:
 
 START, NOTICE, CONFIRMED = date(2022, 1, 3), date(2022, 3, 7), date(2022, 3, 17)
 # The first firm is acquired; the second retires a class of notes and trades on; the third is
-# delisted and trades again in July; the store holds no trades of the fourth.
+# delisted and trades again in July; the store holds no trades of the fourth. The fifth trades
+# throughout, the sixth is bankrupt and never deregisters, and the seventh is halted without a
+# notice.
 FILINGS = _notified(
     *((cik, form, day) for cik in (1, 2, 3, 4)
       for form, day in (("25-NSE", NOTICE), ("15-12B", CONFIRMED))),
+    (6, "25-NSE", date(2022, 4, 4)),
 )  # fmt: skip
 TRADED = pl.concat(
     [
@@ -92,30 +95,49 @@ TRADED = pl.concat(
         _traded(3, START, NOTICE),
         _traded(3, date(2022, 7, 1), WEEKDAYS[-1]),
         _traded(5, START, WEEKDAYS[-1]),
+        _traded(6, START, date(2022, 3, 4)),
+        _traded(7, START, date(2022, 3, 4)),
     ]
 )
 
 
-def test_a_company_is_delisted_once_its_filings_are_in_and_its_shares_stop_trading() -> None:
+def _sessions_after(day: date, count: int) -> datetime:
+    return _closes([one for one in WEEKDAYS if one > day][count - 1])
+
+
+def test_a_company_is_delisted_once_its_shares_stop_trading_around_a_notice() -> None:
     found = delistings(FILINGS, TRADED, CALENDAR)
-    assert found.select("cik", "last_session", "ended_at", "delisted_from", "delisted_to").rows() \
-        == [
-        (1, date(2022, 3, 4), _closes(date(2022, 3, 4)), _closes(CONFIRMED), None),
-        (3, NOTICE, _closes(NOTICE), _closes(CONFIRMED), _closes(date(2022, 7, 1))),
-        (4, None, _closes(NOTICE), _closes(CONFIRMED), None),
-    ]  # fmt: skip
+    last = date(2022, 3, 4)
+    assert found.drop("notice").rows() == [
+        (1, True, last, _closes(last), _sessions_after(last, 5), None),
+        (3, True, NOTICE, _closes(NOTICE), _sessions_after(NOTICE, 5), _closes(date(2022, 7, 1))),
+        (4, True, None, _closes(NOTICE), _closes(CONFIRMED), None),
+        # Known with its notice, a month after its shares stopped.
+        (6, False, last, _closes(last), _closes(date(2022, 4, 4)), None),
+        (7, False, last, _closes(last), _sessions_after(last, 60), None),
+    ]
 
 
-def test_a_company_that_trades_on_after_its_deregistration_is_delisted_once_it_falls_silent() \
-        -> None:  # fmt: skip
-    # Deregistered with the notice, whose effect comes ten days later, until when it trades.
-    filings = _notified((1, "25", NOTICE), (1, "15-12G", NOTICE))
+def test_a_company_that_trades_on_after_its_notice_is_delisted_once_it_falls_silent() -> None:
+    # The notice's effect comes ten days later, until when it trades.
+    filings = _notified((1, "25", NOTICE))
     traded = pl.concat([_traded(1, START, CONFIRMED), _traded(5, START, WEEKDAYS[-1])])
 
     [row] = delistings(filings, traded, CALENDAR).rows(named=True)
 
     # Five sessions after Thursday 17 March.
     assert (row["last_session"], row["delisted_from"]) == (CONFIRMED, _closes(date(2022, 3, 24)))
+
+
+def test_a_pause_in_trading_is_no_delisting() -> None:
+    # Seven sessions without a trade, with a class of notes withdrawn after they ended.
+    traded = pl.concat(
+        [
+            _traded(1, START, date(2022, 3, 4)),
+            _traded(1, date(2022, 3, 16), WEEKDAYS[-1]),
+        ]
+    )
+    assert delistings(_notified((1, "25", CONFIRMED)), traded, CALENDAR).is_empty()
 
 
 def test_delistings_known_at_a_moment_are_those_found_from_what_was_known_then() -> None:
@@ -128,7 +150,9 @@ def test_delistings_known_at_a_moment_are_those_found_from_what_was_known_then()
             CALENDAR,
         )
         then = full.filter(pl.col("delisted_from") <= moment).with_columns(
-            pl.when(pl.col("delisted_to") <= moment).then(pl.col("delisted_to"))
+            pl.when(pl.col("delisted_to") <= moment).then(pl.col("delisted_to")),
+            # The deregistration can come later than the delisting is known.
+            pl.when(day >= CONFIRMED).then("deregistered").otherwise(False).alias("deregistered"),
         )
         assert known.equals(then), day
 

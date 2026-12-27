@@ -263,7 +263,7 @@ These rules seed the annotation guide.
 - When both firms disclose the same relationship, the Link keeps both sides' Dependency.
 - Each report's evidence keeps the strongest statement of each attribute among its passages, and a Link's attributes at a moment come from each side's latest evidence before it within the current Validity period; the flow is the latest one stated.
 - The Links at a moment are computed from the evidence, the reports read for Links and the delistings known then.
-- A company is delisted when a notice (Form 25) and a deregistration (Form 15) within four months of it are filed and its shares have not traded for five sessions, until they trade again: each notice covers one class, and some 210 listed companies withdrew notes, warrants or a second listing and trade on ([ADR-0029](adr/0029-who-holds-a-security.md)).
+- A company is delisted when its shares have not traded for five sessions and a delisting notice (Form 25) was filed from thirty days before the last one on, or without a notice when they have not for sixty, until they trade again; for a company whose trades the store does not hold, a notice and a deregistration (Form 15) within four months stand for it. A notice alone covers one class, and some 210 listed companies withdrew notes, warrants or a second listing and trade on ([ADR-0029](adr/0029-who-holds-a-security.md)).
 
 ### 5.7 Baseline networks
 

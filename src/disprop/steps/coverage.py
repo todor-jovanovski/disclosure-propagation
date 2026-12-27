@@ -1,8 +1,9 @@
 """How many delisted companies the ticker map recovers prices for (spec 3.2), by year.
 
-Every operating company that was delisted counts (`disprop.delistings`); blank checks, commodity
-pools and funds are left out. It is recovered when its shares traded in the store within 90 days
-before its delisting notice. Cover-page tickers became mandatory only in 2019-2021, so earlier years
+Every operating company that filed a delisting notice and a deregistration with it counts, since
+filings alone show those too that the store holds no trades of; blank checks, commodity pools and
+funds are left out. It is recovered when its shares traded in the store within 90 days before its
+notice. Cover-page tickers became mandatory only in 2019-2021, so earlier years
 show the survivorship gap of free data.
 """
 
@@ -31,7 +32,9 @@ def delisting_coverage(delistings: pl.DataFrame, sic_history: pl.DataFrame) -> p
     """
     recovered = pl.col("last_session") >= (pl.col("notice") - RECOVERY_WINDOW).dt.date()
     return (
-        delistings.filter(pl.col("last_session").is_not_null() | pl.col("delisted_to").is_null())
+        delistings.filter(
+            "deregistered", pl.col("last_session").is_not_null() | pl.col("delisted_to").is_null()
+        )
         .sort("notice")
         .join_asof(
             sic_history.sort("known_at"),
@@ -58,7 +61,7 @@ def _delisting_coverage(context: Context, _: str) -> pl.DataFrame:
 
 DELISTING_COVERAGE = Step(
     name="delisting_coverage",
-    version="3",
+    version="4",
     compute=_delisting_coverage,
     partitions=lambda _: ["all"],
     inputs=("delistings", "sic_history"),
