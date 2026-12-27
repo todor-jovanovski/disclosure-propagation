@@ -70,7 +70,15 @@ def _outcomes(context: Context, corpus: str) -> pl.DataFrame:
     ).join(events.select("event_id", "day0", "window_end"), on="event_id")
     returns, market, factors = benchmark_inputs(context)
     universe = tables.read("universe", columns=("session", "cik", "security", "close", "volume"))
-    return outcomes(measured, universe, returns, market, factors, tables.read("sessions"))
+    return outcomes(
+        measured,
+        universe,
+        returns,
+        market,
+        factors,
+        tables.read("sessions"),
+        tables.read("final_returns"),
+    )
 
 
 EVENT_PAIRS = Step(
@@ -107,6 +115,7 @@ OUTCOMES = Step(
         "daily_returns",
         "securities",
         "french_factors",
+        "final_returns",
         "sessions",
     ),
     checks=(

@@ -214,7 +214,7 @@ def test_h1_recovers_linked_co_movement_and_its_dependency_gradient() -> None:
         rows, schema_overrides={"revenue_share": pl.Float64, "supplier_dependency": pl.String}
     )
 
-    fit, p_values = h1_fit(panel, {"mentioned": 2.0})
+    fit, p_values = h1_fit(panel)
 
     estimates = dict(zip(fit.names, fit.coefficients, strict=True))
     assert estimates["customer_growth_x_linked"] == pytest.approx(0.3, abs=0.1)

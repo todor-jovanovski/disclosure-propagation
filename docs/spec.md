@@ -116,7 +116,7 @@ A headline counts for a company only if its symbol was one of the company's tick
 - Market capitalization multiplies the latest share count known before the session by the price per ordinary share; a depositary share's ratio comes from its cover-page title when stated, else from its program's Form F-6 registrations, and a foreign issuer without a program lists its ordinary shares.
 - A Target qualifies for an Event if its price was at least $5 at the close before Day 0 and it traded on Day 0.
 - A Target with its own Event inside the window is excluded from Transfer estimation and kept with a flag.
-- A Target that delists inside a Drift horizon receives its final return; performance-related delistings without one receive an exchange-specific replacement return estimated from the sample's own performance delistings with known final prices, following Shumway (1997).
+- A Target that delists inside a Drift horizon receives its final return; an acquired firm's last close already sits at the deal's terms, and a performance delisting (a delisting notice without a merger, after a bankruptcy filing within a year or with closes below $1) takes a replacement return on the session after its last one, -30% on NYSE and NYSE American (Shumway 1997) and -55% on Nasdaq (Shumway and Warther 1999), because free prices end with the listing (`final_returns`).
 - Results are reported by size tercile, with a robustness run that includes stocks below $5.
 - A size tercile is a third of the session's Universe companies by market capitalization, and a company outside the Universe is placed by the same breakpoints, so a tercile is one size range wherever it is used.
 - The share of delisted firms that the ticker map recovers is measured and reported, because coverage before mandatory cover-page tagging (2019-2021) is incomplete.
@@ -662,7 +662,7 @@ Notes for writing accumulate in [docs/thesis/notes.md](thesis/notes.md).
 | Research model decision rule | Highest mean of Link extraction F1 and Channel classification macro-F1 on the development split; ties go to the smaller model |
 | Gold set blind share | 20% of items labeled without the pre-fill |
 | Link evidence expiry | 15 months without renewal |
-| Ordinal Dependency mapping | Numeric scale per level, set on the development split |
+| Dependency scale | The Supplier's in percent of revenue: the stated share, else 23 for its largest customer, 13 for a significant one and 6 for one mentioned, the median shares in XBRL concentration facts; the Customer's from 0.25 (mentioned) through 0.5 and 0.75 to 1 (sole source) (`disprop.dependency`) |
 | Intensity weights for the Explanatory track | Magnitude 1, 2, 3 for minor, moderate, major; Novelty 1 for new and changed, 0.25 for reiterated |
 | Control pair size tolerance | Within 0.5 in log market capitalization |
 | Equivalence margin | One tenth of the mean absolute estimate across predicted-nonzero cells of the same role |

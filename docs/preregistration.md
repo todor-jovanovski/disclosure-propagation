@@ -45,7 +45,8 @@ Computed by `disprop.outcomes` on each firm's primary security of Day 0, with Da
 - The market model regresses daily returns on SPY's with Dimson betas (one lead, one lag) over sessions -250 to -21 relative to Day 0, with at least 120 one-session returns; the factor model regresses excess returns on the daily factors over the same sessions.
 - Drift starts after the Announcement window, so it never overlaps Transfer; for an Event whose window is Day 0 alone, it covers Days +1 to +5 and +1 to +20.
 - A window without any abnormal return has no outcome; sessions without a trade enter through the next trade's return, compared with the benchmark over the same span.
-- A firm whose trading ends inside a Drift horizon keeps its abnormal returns through its last session, which carries the final return its merger terms or worthless removal give.
+- A firm whose trading ends inside a Drift horizon keeps its abnormal returns through its last session: an acquired firm's last close already sits at the deal's terms, and a firm delisted for its performance takes a replacement return on the session after, -30% on NYSE and NYSE American (Shumway 1997) and -55% on Nasdaq (Shumway and Warther 1999).
+  A delisting is one for performance when a Form 25 notice came with the last session, no record says the stock was merged or redeemed, and the company reported a bankruptcy (Item 1.03) in the year before or the median of its last 20 closes was below $1 (`disprop.delistings`).
 
 ## Fundamental co-movement (H1)
 
@@ -54,7 +55,7 @@ Computed by `disprop.fundamentals`: the `revenue_growth` and `h1_pairs` steps re
 - Unit: a calendar quarter and a Supply link open at its end as known then, the Supplier against its Customer, and up to three Control pairs: Universe firms of the Supplier's SIC three-digit industry on the quarter's last session, with no Link to the Customer open then, nearest in log market capitalization within 0.5, against the same Customer; five are ranked, ties to the lower CIK, and the first three with growth in the quarter serve.
 - Outcome: the supplier-side firm's year-over-year log growth in quarterly revenue; regressor: the Customer's growth in the same calendar quarter, alone and interacted with the linked indicator and with the Supplier's Dependency on the Customer.
 - Terms: Customer growth, the linked indicator, their product, the Dependency, and its product with Customer growth; control firms' Dependency is zero.
-- Dependency: the revenue share in percent where the evidence states one, else the level's value on the ordinal Dependency scale; linked pairs whose Dependency the scale cannot place are left out.
+- Dependency: the revenue share in percent where the evidence states one, else its level's median share in XBRL concentration facts: 23 for the largest customer, 13 for a significant one, 6 for one mentioned (`disprop.dependency`); linked pairs without a stated Dependency are left out.
 - Revenue: XBRL quarterly facts, a fourth quarter derived from its year less the first nine months where untagged, the concept chosen as for the surprise measures over the twelve quarters through the quarter, in the currency of most of the company's revenue facts, each fiscal quarter assigned to the calendar quarter its period ends in.
 - Both growth variables are winsorized at their 1st and 99th percentiles in the panel, since revenue growth has long tails (the 1st and 99th percentiles of all company-quarters are -2.47 and +3.04).
 - Fixed effects: the supplier-side firm's industry by calendar quarter; standard errors clustered by quarter and by supplier-side firm, as in the Explanatory track; one-sided tests of a positive linked and Dependency interaction.
@@ -167,9 +168,7 @@ Spec section 21 holds every parameter fixed before the freeze; these are the one
 
 ## To settle before the freeze
 
-- The ordinal Dependency mapping (spec 21: a numeric scale per level, set on the development split), in percent of revenue for the Supplier's Dependency, since H1 reads the revenue share where the evidence states one.
 - The tuning of the linear twin; LightGBM's settings above are proposed with ADR-0027 and stand unless changed before the tag.
-- The replacement return for a performance-related delisting without a final return (spec 3.2 follows Shumway 1997, but the free prices carry no trades after a delisting from which to estimate it).
 - The full corpus's scope (every Event, or Events of linked Sources with a random sample of the rest) and the main Research model, which the Gold set's development split decides (spec 21).
 - Any field coarsened after the ambiguity checks of the Gold set (spec 9.1).
 

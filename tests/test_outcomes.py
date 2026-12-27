@@ -46,7 +46,7 @@ def store(rng: np.random.Generator) -> dict[str, pl.DataFrame]:
         (1, "s1", 50.0, 0.08, 0.01, len(sessions)),
         (2, "s2", 3.0, 0.0, 0.0, len(sessions)),
         (3, "s3", 40.0, 0.0, 0.0, len(sessions)),
-        # Acquired 10 sessions after Day 0, its last return the merger's final one.
+        # Its listing ends 10 sessions after Day 0.
         (4, "s4", 30.0, 0.0, 0.0, DAY0 + 10),
     ]:
         ret = 0.0002 + 1.5 * market + rng.normal(0, 0.005, len(sessions))
@@ -75,6 +75,7 @@ def store(rng: np.random.Generator) -> dict[str, pl.DataFrame]:
         "factors": factors,
         "returns": pl.DataFrame(returns),
         "panel": pl.DataFrame(panel),
+        "finals": pl.DataFrame(schema={"security": pl.String(), "final_return": pl.Float64()}),
     }
 
 
@@ -98,6 +99,7 @@ def test_outcomes_keep_day0_estimates_and_measure_drift_after_the_window() -> No
         data["market"],
         data["factors"],
         data["sessions"],
+        data["finals"],
     )
     rows = {row["cik"]: row for row in result.iter_rows(named=True)}
 
@@ -110,9 +112,24 @@ def test_outcomes_keep_day0_estimates_and_measure_drift_after_the_window() -> No
     # A penny stock and a firm that did not trade on Day 0 do not qualify.
     assert not rows[2]["qualified"] and rows[2]["close_before"] == 3.0
     assert not rows[3]["traded_day0"] and not rows[3]["qualified"]
-    acquired = rows[4]
-    assert acquired["ended_in_horizon"] and acquired["drift_20_days"] == 9
-    assert acquired["drift_20"] < -0.4
+    ended = rows[4]
+    assert ended["ended_in_horizon"] and ended["drift_20_days"] == 9
+    assert ended["drift_20"] < -0.4
+
+    # Delisted for its performance, it also takes its replacement return, once, on the session
+    # after its last one: inside the 20 sessions of Drift, outside the first five.
+    failed = outcomes(
+        measured,
+        data["panel"],
+        data["returns"],
+        data["market"],
+        data["factors"],
+        data["sessions"],
+        pl.DataFrame({"security": ["s4"], "final_return": [-0.55]}),
+    ).row(3, named=True)
+    assert failed["drift_20"] == pytest.approx(ended["drift_20"] - 0.55)
+    assert failed["drift_5"] == pytest.approx(ended["drift_5"])
+    assert failed["announcement_car"] == pytest.approx(ended["announcement_car"])
 
 
 def test_a_target_in_two_roles_moved_once() -> None:
@@ -137,6 +154,7 @@ def test_a_target_in_two_roles_moved_once() -> None:
             data["market"],
             data["factors"],
             data["sessions"],
+            data["finals"],
         ).sort("event_id", "role")
 
     both = measure(measured)

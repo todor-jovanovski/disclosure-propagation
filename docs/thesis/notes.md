@@ -315,6 +315,12 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   In November 2026, 31,128 of 40,910 headlines carry a symbol some US company used, and 24,937 are attributed to 4,739 companies; most rejected ones are about another market's company of that symbol (Intesa Sanpaolo's ISP, Allianz's ALV, Siemens' SIE), and a few name the company otherwise ("Supermicro", "ADP"), a miss that costs a Context feed less than a wrong headline.
   From 29 April to 21 December 2026 Alpaca holds 328,164 headlines (from 26,908 in December's first three weeks to 55,143 in May), of which 201,215 are attributed to 5,520 companies; Apple's fiscal fourth-quarter release of 2 November 2026 shows on its Event with "Apple Reports Record Fiscal Fourth-Quarter Results", published at 00:01 UTC after the close.
   One month's fetch stalled for over an hour on requests the server held open and then dropped; the same month fetched again in eight minutes, 871 pages of 50, so a stalled month is simply fetched again.
+- 2026-12-27: Fixed before any outcome was computed: the outcomes' documents said a delisted firm's last session carries the final return its merger terms or worthless removal give, but no step read those records, so Drift would have ended at the last exchange price and made failures look better than they were (Shumway 1997).
+  For acquired firms nothing is lost: over 875 cash mergers the last close lies a median 0.07% from the deal's price (5th to 95th percentile of the gap -2.1% to +1.0%).
+  Performance delistings now take a replacement return on the session after the last one, -30% on NYSE and NYSE American (Shumway 1997) and -55% on Nasdaq (Shumway and Warther 1999, "The Delisting Bias in CRSP's Nasdaq Data and Its Implications for the Size Effect").
+  Alpaca's merger records are thin before 2020, so a performance delisting is recognized by what it is rather than by a missing merger: a Form 25 notice, no merger record, and a bankruptcy 8-K within a year or a median close below $1; that gives 733 securities of 2016-2026, 454 on Nasdaq and 279 on NYSE and NYSE American, 299 after a bankruptcy and 434 below the minimum bid.
+  The exchange is the one whose CIK starts the notice's accession number, which moves a net 184 of them from NYSE to Nasdaq against the ticker files alone.
+  Rejected: estimating the replacement from the sample's own delistings with known final prices, as the spec planned, since free prices end with the listing, so there are none.
 
 ## 4. Measuring the company network (RQ1)
 
@@ -515,6 +521,11 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
 - 2026-12-20: Decision: an Event's Targets are the firms linked to its Source by a Link open at its first acceptance as known then, without recomputing every period at every Event: renewals are known when the reports that make them are filed, so the periods computed from all evidence agree on whether a Link was open at a moment with those computed from what was known then, and only delisting ends need the moment, since a notice ends a firm's Links only once a deregistration confirms it, up to 120 days later.
   The app's view (`links_known_at`) recomputes the periods per request, which would take hours for 300,000 Events.
 - 2026-12-20: The two-way clustered covariance of the Explanatory track reproduces statsmodels' one-way cluster covariances term by term on a synthetic panel with industry-by-date dummies, once fixest's convention of not counting a fixed effect nested in the clusters is applied, and combines them as Cameron, Gelbach and Miller (2011) do.
+
+- 2026-12-27: Decision: the Supplier's Dependency takes the scale of revenue shares that filers themselves tag, instead of one set by hand on the Gold set's development split.
+  In the annual figures of 15,304 annual reports with customer concentration facts (10-K, 20-F and 40-F, 2015-2026), a filer's largest tagged customer brings a median 23% of revenue (interquartile range 14-42%), its other tagged customers 13% (10-18%), and customers tagged below 10%, the threshold at which one must be reported (ASC 280-10-50-42), 6% (4-8%).
+  So the largest customer counts as 23, a significant one as 13 and one merely mentioned as 6 percent where no share is stated.
+  It reads no outcome and no label, so it could be fixed before either exists.
 
 ## 7. Forecasting calibrated impact (RQ4)
 

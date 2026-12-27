@@ -8,8 +8,9 @@ horizon. A Drift horizon starts after the Announcement window closes, so Drift n
 Transfer; for an Event whose window is Day 0 alone it is Days +1 to +h.
 
 A Target qualifies if its price was at least $5 at the close before Day 0 and it traded on Day 0.
-A firm whose trading ends inside a Drift horizon keeps the abnormal returns through its last
-session, which carries the final return its merger terms or worthless removal give, and is flagged.
+A firm whose trading ends inside a horizon keeps the abnormal returns through its last session and
+is flagged: an acquired firm's last close already sits at the deal's terms, and a firm delisted for
+its performance takes its replacement return on the session after (`disprop.delistings`).
 Nothing here may run on the store before the Pre-registration tag (`preregistration`).
 """
 
@@ -132,13 +133,15 @@ def outcomes(
     market: pl.DataFrame,
     factors: pl.DataFrame,
     sessions: pl.DataFrame,
+    finals: pl.DataFrame,
     horizons: Sequence[int] = HORIZONS,
 ) -> pl.DataFrame:
     """The outcomes of each measured row (`event_id`, `cik`, `role`, `day0`, `window_end`).
 
     `panel` is the Universe table's company panel, `returns` every security's returns
     (`security`, `session`, `ret`, `gap`, suspect sessions left out), `market` the market's
-    one-session returns and `factors` the daily factors with the risk-free rate.
+    one-session returns, `factors` the daily factors with the risk-free rate and `finals` the
+    performance delistings' replacement returns (`security`, `final_return`).
     """
     rows = _measured_securities(_window_ordinals(measured, sessions), panel)
     widest = rows.get_column("window_offset").max()
@@ -183,6 +186,7 @@ def outcomes(
     )
     result = (
         rows.join(last_session, on="security", how="left")
+        .join(finals.select("security", "final_return"), on="security", how="left")
         .join(
             sessions.select("session").sort("session").with_row_index("ends_ordinal"),
             left_on="ends_on",
@@ -205,13 +209,21 @@ def outcomes(
             .alias("qualified")
         )
     )
-    # Sums over windows without any abnormal return are unknown, not zero.
-    result = result.with_columns(
-        expression
-        for outcome in measured_outcomes
-        for expression in (
-            pl.when(pl.col(outcome.days) > 0).then(pl.col(outcome.name)).alias(outcome.name),
-            pl.col(outcome.days).fill_null(0),
+    # The session after the security's last one, from Day 0, which carries its final return.
+    after = pl.col("ends_ordinal").cast(pl.Int64) + 1 - pl.col("day0_ordinal")
+    expressions = []
+    for outcome in measured_outcomes:
+        final = (
+            pl.when(after.is_between(outcome.first, outcome.last))
+            .then(pl.col("final_return"))
+            .otherwise(None)
         )
-    )
+        # A sum over a window without any abnormal return or final return is unknown, not zero.
+        expressions += [
+            pl.when((pl.col(outcome.days) > 0) | final.is_not_null())
+            .then(pl.col(outcome.name).fill_null(0.0) + final.fill_null(0.0))
+            .alias(outcome.name),
+            pl.col(outcome.days).fill_null(0),
+        ]
+    result = result.with_columns(expressions)
     return result.select(OUTCOMES_SCHEMA.keys()).cast(pl.Schema(OUTCOMES_SCHEMA))
