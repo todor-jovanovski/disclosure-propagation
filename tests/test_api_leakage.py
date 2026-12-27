@@ -43,6 +43,8 @@ MOMENTS = [
     at(date(2022, 7, 28), 11),
     at(date(2022, 7, 28), 12),
     at(date(2022, 9, 15), 12),
+    at(date(2022, 10, 7), 12),
+    at(date(2022, 10, 11), 12),
     at(date(2022, 10, 21), 12),
     at(date(2022, 10, 27), 21, 5),
     at(date(2022, 11, 15), 12),
@@ -223,7 +225,7 @@ def test_the_moments_exercise_what_they_should(store: tuple[Tables, TestClient])
         links = answers(full, moment)["/v1/companies/1"][1]["network"]["links"]
         return [link["name"] for link in links if link["role"] == "competitor"]
 
-    # Gamma's last trade and delisting notice came on 3 October, its deregistration on 1 November.
-    assert competitors(at(date(2022, 10, 27), 21, 5)) == ["Gamma Holdings"]
-    assert competitors(at(date(2022, 11, 15), 15)) == []
+    # Gamma's last trade and delisting notice came on 3 October, and five sessions tell.
+    assert competitors(at(date(2022, 10, 7), 12)) == ["Gamma Holdings"]
+    assert competitors(at(date(2022, 10, 11), 12)) == []
     assert all(status == 200 for status, _ in answers(full, MOMENTS[-1]).values())

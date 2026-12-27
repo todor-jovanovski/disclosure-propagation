@@ -5,7 +5,7 @@ release it files exit costs, which join the release's Event. Beta (cik 2) is ren
 ticker on 1 June 2022, files a Material Event, and an officer change that still awaits
 classification. Gamma (cik 3) lists on 1 March 2022, so its history is short; it files a 6-K
 release, classified as an Earnings Event, and its shares stop trading in October 2022 on a
-delisting notice that its deregistration confirms only in November.
+delisting notice, which five sessions without a trade confirm, a month before its deregistration.
 
 The model steps' tables: Alpha's and Beta's annual reports of 2021 and 2022 are read for Links.
 Beta supplies Alpha, both say so each year; Alpha names Acme Supplies, an External entity, as a
