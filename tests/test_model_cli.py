@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
 
@@ -6,7 +7,8 @@ from pydantic import BaseModel
 from typer.testing import CliRunner
 
 from disprop import model_cli, research_model
-from disprop.llm import Completion, Task
+from disprop.llm import Completion, Task, TruncatedOutputError
+from disprop.statements import ShockStatement, ShockStatements
 
 
 class Answer(BaseModel):
@@ -37,21 +39,30 @@ class Server:
 
 
 @pytest.fixture
-def check(monkeypatch: pytest.MonkeyPatch):
-    """Runs `disprop model check` against a server, with numbered calls and four at once."""
+def invoke(monkeypatch: pytest.MonkeyPatch) -> Callable[..., str]:
+    """Runs a `disprop model` command against a server, four calls at once."""
 
-    def run(server: Server, *arguments: str) -> str:
-        context = SimpleNamespace(settings=SimpleNamespace(llm_concurrency=4, corpus="development"))
+    def run(server: object, *arguments: str) -> str:
+        context = SimpleNamespace(
+            settings=SimpleNamespace(llm_concurrency=4, corpus="development"),
+            map_calls=lambda call, items: [call(item) for item in items],
+        )
         monkeypatch.setattr("disprop.cli._runner", lambda: SimpleNamespace(context=context))
         monkeypatch.setattr(research_model, "client", lambda *_: server)
-        monkeypatch.setattr(
-            model_cli, "_calls", lambda _, count: [(TASK, f"call {n}") for n in range(count)]
-        )
-        result = CliRunner().invoke(model_cli.app, ["check", *arguments])
+        result = CliRunner().invoke(model_cli.app, arguments)
         assert result.exit_code == 0, result.output
         return result.output
 
     return run
+
+
+@pytest.fixture
+def check(invoke: Callable[..., str], monkeypatch: pytest.MonkeyPatch) -> Callable[..., str]:
+    """Runs `disprop model check` on numbered calls."""
+    monkeypatch.setattr(
+        model_cli, "_calls", lambda _, count: [(TASK, f"call {n}") for n in range(count)]
+    )
+    return lambda server, *arguments: invoke(server, "check", *arguments)
 
 
 def test_the_pace_is_measured_on_calls_the_server_has_not_seen(check) -> None:
@@ -79,3 +90,48 @@ def test_a_call_cut_off_at_its_budget_does_not_stop_the_check(check) -> None:
     output = check(Server(cut_off="call 5"), "--calls", "3", "--load", "20")
 
     assert "cut off at the token budget: 1 of 20" in output
+
+
+class Reader:
+    """Reads one statement a window: a rerun hears another Tone, a reworded prompt another Scope
+    too, and a paragraph on its own is cut off."""
+
+    def run(self, task: Task[ShockStatements], message: str) -> ShockStatements:
+        if message == "too long":
+            raise TruncatedOutputError(message)
+        again, reworded = task.version != "1", "perturbed" in task.version
+        statement = ShockStatement(
+            quote=message,
+            channel="demand",
+            subject="orders",
+            quantity_direction="down",
+            tone="positive" if again and message == "orders fell" else "negative",
+            scope="market_wide" if reworded else "firm_specific",
+            timing="realized",
+            magnitude="minor",
+            stated_change="",
+            control_subtype="not_applicable",
+            counterparties=[],
+        )
+        return ShockStatements(statements=[statement])
+
+
+def test_stability_tells_the_wording_from_a_rerun(
+    invoke: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    texts = ["orders fell", "demand was weak", "too long"]
+    windows = [[("release", text)] for text in texts]
+    monkeypatch.setattr(
+        "disprop.steps.events.event_disclosure_accessions", lambda _: ["0000000001-22-000001"]
+    )
+    monkeypatch.setattr(
+        model_cli, "_statement_windows", lambda *_: (windows, lambda window: window[0][1])
+    )
+
+    rows = invoke(Reader(), "stability").splitlines()
+
+    assert rows[0] == "3 windows, of which 1 left out as cut off"
+    found = {" ".join(row.split()[:-2]): row.split()[-2:] for row in rows[2:]}
+    assert found["in the record too"] == ["100.0%", "100.0%"]
+    assert found["same tone"] == ["50.0%", "50.0%"]
+    assert found["same scope"] == ["100.0%", "0.0%"]

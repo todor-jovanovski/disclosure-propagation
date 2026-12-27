@@ -3,7 +3,7 @@
 import pytest
 
 from disprop.reidentification import SAMPLED_IN, Guess, recognizes, sampled
-from disprop.stability import Agreement, match, perturbed
+from disprop.stability import Agreement, match, perturbed, repeated
 from disprop.statements import STATEMENT_TASK, ShockStatement
 
 NAMES = ("ford motor", "ford motor credit")
@@ -62,7 +62,9 @@ def test_agreement_pairs_the_same_claims() -> None:
     assert Agreement().overlap == 1.0 and Agreement().fields() == {}
 
 
-def test_a_perturbed_task_is_cached_apart() -> None:
-    reworded = perturbed(STATEMENT_TASK)
-    assert reworded.system.endswith(STATEMENT_TASK.system)
-    assert reworded.version != STATEMENT_TASK.version and reworded.output is STATEMENT_TASK.output
+def test_the_other_readings_are_cached_apart() -> None:
+    again, reworded = repeated(STATEMENT_TASK), perturbed(STATEMENT_TASK)
+    assert again.system == STATEMENT_TASK.system
+    assert reworded.system != again.system and reworded.system.endswith(again.system)
+    assert len({STATEMENT_TASK.version, again.version, reworded.version}) == 3
+    assert again.output is reworded.output is STATEMENT_TASK.output

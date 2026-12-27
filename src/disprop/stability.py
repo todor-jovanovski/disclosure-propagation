@@ -1,19 +1,25 @@
 """How far the Shock statements depend on the prompt's wording (spec 9.1).
 
-The Research model reads the same windows twice, once with the task's instructions as they are and
-once with a preface that changes nothing they ask for. Decoding is deterministic, so whatever
-differs comes from the wording, and a field that flips under it is ambiguous: with the author's
-blind labels it decides which fields are coarsened before the full corpus runs.
+The Research model reads the same windows three times: as the step does, once more in the same
+words, and with a preface that changes nothing the instructions ask for. The second reading shows
+how far the server alone changes an answer, by rounding (ADR-0017); what the third changes beyond
+it comes from the wording, and a field that flips under it is ambiguous: with the author's blind
+labels it decides which fields are coarsened before the full corpus runs.
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 
 from pydantic import BaseModel
 
 from disprop.entities import normalize_name
-from disprop.llm import Task
-from disprop.statements import ShockStatement
+from disprop.llm import LlmClient, Task, TruncatedOutputError
+from disprop.statements import (
+    STATEMENT_TASK,
+    ShockStatement,
+    ShockStatements,
+    split_statements,
+)
 
 PREFACE = (
     "Below are your instructions, then a text to apply them to. Read both to the end before you "
@@ -32,9 +38,33 @@ FIELDS = (
 SHARED_WORDS = 0.6
 
 
+def repeated[T: BaseModel](task: Task[T]) -> Task[T]:
+    """The same task as a version of its own, so that its calls are asked a second time."""
+    return replace(task, version=f"{task.version}-repeated")
+
+
 def perturbed[T: BaseModel](task: Task[T]) -> Task[T]:
     """The task with the same instructions behind a preface, as a version of its own."""
     return replace(task, version=f"{task.version}-perturbed", system=PREFACE + task.system)
+
+
+def readings(
+    client: LlmClient,
+    window: Sequence[tuple[str, str]],
+    message: Callable[[Sequence[tuple[str, str]]], str],
+) -> list[list[ShockStatement]] | None:
+    """A window's statements as recorded, read again and reworded, or None if one of its
+    paragraphs is cut off on its own; a window cut off is read in halves, as the step reads it."""
+
+    def read(task: Task[ShockStatements]) -> list[ShockStatement]:
+        parts = split_statements(lambda part: client.run(task, message(part)), window)
+        return [statement for _, output in parts for statement in output.statements]
+
+    tasks = (STATEMENT_TASK, repeated(STATEMENT_TASK), perturbed(STATEMENT_TASK))
+    try:
+        return [read(task) for task in tasks]
+    except TruncatedOutputError:
+        return None
 
 
 @dataclass

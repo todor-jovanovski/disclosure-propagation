@@ -1,18 +1,19 @@
 """Command line for the language-model servers: `uv run disprop model --help`.
 
-`check` measures, before a long run, whether a server answers a call the same alone as batched
-with others, which the cache as the record assumes of batch-invariant serving (ADR-0017), and how
-many tokens it reads and writes a second at the configured concurrency, by which the server's
-settings are chosen (docs/gpu-run.md). `usage` reads the cache: the calls each task has made,
-those cut off at their token budget and the tokens they took, and the pace of the last hour.
-`stability` measures how much the Shock statements depend on the prompt's wording (spec 9.1).
+`check` measures, before a long run, how often a server answers a call the same alone as batched
+with others, since a rerun would repeat the record no more closely (ADR-0017), and how many tokens
+it reads and writes a second at the configured concurrency, by which its settings are chosen
+(docs/gpu-run.md). `usage` reads the cache: the calls each task has made, those cut off at their
+token budget and the tokens they took, and the pace of the last hour. `stability` measures how
+much the Shock statements change when they are read again, and when the prompt is reworded
+(spec 9.1).
 """
 
 import json
 import sqlite3
 import time
 from collections import defaultdict
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -32,6 +33,8 @@ app = typer.Typer(
 
 # A task and the message to send it.
 type _Call = tuple[Task[Any], str]
+# Consecutive paragraphs of a disclosure, each with its document's description.
+type _Window = Sequence[tuple[str, str]]
 
 
 def _cached_tokens(usage: Mapping[str, Any]) -> int:
@@ -88,8 +91,10 @@ def _link_calls(context: Context) -> Iterator[_Call]:
             yield LINK_TASK, render(filer, label, window)
 
 
-def _statement_messages(context: Context, accession: str, *, masked: bool = True) -> list[str]:
-    """The Shock statement task's messages for a disclosure, as the step renders them."""
+def _statement_windows(
+    context: Context, accession: str, *, masked: bool = True
+) -> tuple[Sequence[_Window], Callable[[_Window], str]]:
+    """A disclosure's windows for the Shock statement task, and how the step writes one to it."""
     from disprop.statements import narrative, render, window_text, windows
     from disprop.steps.disclosures import disclosure, disclosure_blocks
     from disprop.steps.masking import source_mask
@@ -97,10 +102,11 @@ def _statement_messages(context: Context, accession: str, *, masked: bool = True
     filing = disclosure(context, accession)
     mask = source_mask(context, filing["cik"], filing["accepted_at"]) if masked else str
     accepted = filing["accepted_at"].date().isoformat()
-    return [
-        render(filing["form"], filing["items"] or [], accepted, mask(window_text(window)))
-        for window in windows(narrative(disclosure_blocks(context, accession)))
-    ]
+
+    def message(window: _Window) -> str:
+        return render(filing["form"], filing["items"] or [], accepted, mask(window_text(window)))
+
+    return windows(narrative(disclosure_blocks(context, accession))), message
 
 
 def _statement_calls(context: Context) -> Iterator[_Call]:
@@ -116,8 +122,9 @@ def _statement_calls(context: Context) -> Iterator[_Call]:
     disclosures = tables.read("disclosures", [context.settings.corpus])
     for accession in disclosures.filter(pl.col("event_class") == "earnings")["accession"]:
         if tables.exists("disclosure_documents", accession):
-            for message in _statement_messages(context, accession, masked=False):
-                yield STATEMENT_TASK, message
+            windows, message = _statement_windows(context, accession, masked=False)
+            for window in windows:
+                yield STATEMENT_TASK, message(window)
 
 
 def _calls(context: Context, count: int) -> list[_Call]:
@@ -187,7 +194,7 @@ def check(
         int, typer.Option(help="Further calls sent at once, which measure the pace; 0 for none.")
     ] = 1_000,
 ) -> None:
-    """Whether the server answers alone as it does batched, and its pace under a full load.
+    """How often the server answers alone as it does batched, and its pace under a full load.
 
     The pace is measured on calls the server has not seen, since it answers a repeated one from
     its prefix cache.
@@ -223,36 +230,38 @@ def check(
 
 @app.command()
 def stability(
-    disclosures: Annotated[int, typer.Option(help="Event disclosures to read twice.")] = 50,
+    disclosures: Annotated[int, typer.Option(help="Event disclosures to read again.")] = 50,
 ) -> None:
-    """How far the Shock statements change when the prompt's wording does, not its meaning."""
+    """How far the Shock statements change when they are read again, and under a reworded prompt."""
     from disprop import research_model
     from disprop.cli import _runner
-    from disprop.stability import Agreement, perturbed
-    from disprop.statements import STATEMENT_TASK
+    from disprop.stability import FIELDS, Agreement, readings
     from disprop.steps.events import event_disclosure_accessions
 
     context = _runner().context
     client = research_model.client(context)
-    messages = [
-        message
+    sent = [
+        (window, message)
         for accession in event_disclosure_accessions(context)[:disclosures]
-        for message in _statement_messages(context, accession)
+        for windows, message in [_statement_windows(context, accession)]
+        for window in windows
     ]
-    agreement = Agreement()
-    reworded = perturbed(STATEMENT_TASK)
-    for one, other in context.map_calls(
-        lambda message: (
-            client.run(STATEMENT_TASK, message).statements,
-            client.run(reworded, message).statements,
-        ),
-        messages,
-    ):
-        agreement.add(one, other)
-    typer.echo(f"{len(messages)} windows: {agreement.first} and {agreement.second} statements")
-    typer.echo(f"in both readings: {agreement.overlap:.1%}")
-    for name, share in agreement.fields().items():
-        typer.echo(f"same {name}: {share:.1%}")
+    read = context.map_calls(lambda each: readings(client, *each), sent)
+    again, reworded = Agreement(), Agreement()
+    for recorded, second, other in filter(None, read):
+        again.add(recorded, second)
+        reworded.add(recorded, other)
+
+    def row(name: str, first: str, second: str, third: str) -> None:
+        typer.echo(f"{name:<24} {first:>10} {second:>10} {third:>10}")
+
+    typer.echo(f"{len(sent)} windows, of which {read.count(None)} left out as cut off")
+    row("", "recorded", "read again", "reworded")
+    row("statements", f"{again.first:,}", f"{again.second:,}", f"{reworded.second:,}")
+    row("in the record too", "", f"{again.overlap:.1%}", f"{reworded.overlap:.1%}")
+    kept = again.fields(), reworded.fields()
+    for name in FIELDS if all(kept) else ():
+        row(f"same {name}", "", *(f"{fields[name]:.1%}" for fields in kept))
 
 
 @dataclass
