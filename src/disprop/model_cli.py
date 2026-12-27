@@ -2,24 +2,27 @@
 
 `check` measures, before a long run, whether a server answers a call the same alone as batched
 with others, which the cache as the record assumes of batch-invariant serving (ADR-0017), and how
-many tokens it reads and writes a second at the configured concurrency. `usage` reads the cache:
-the calls each task has made and the tokens they took, and the pace of the last hour. `stability`
-measures how much the Shock statements depend on the prompt's wording (spec 9.1).
+many tokens it reads and writes a second at the configured concurrency, by which the server's
+settings are chosen (docs/gpu-run.md). `usage` reads the cache: the calls each task has made and
+the tokens they took, and the pace of the last hour. `stability` measures how much the Shock
+statements depend on the prompt's wording (spec 9.1).
 """
 
 import json
 import sqlite3
 import time
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from itertools import islice
 from typing import Annotated, Any
 
 import typer
 
-from disprop.llm import Completion
+from disprop.llm import Completion, LlmClient, Task
+from disprop.pipeline import Context
 
 app = typer.Typer(
     no_args_is_help=True,
@@ -27,28 +30,49 @@ app = typer.Typer(
 )
 
 
+# A task and the message to send it.
+type _Call = tuple[Task[Any], str]
+
+
+def _cached_tokens(usage: Mapping[str, Any]) -> int:
+    """The prompt tokens a server took from its prefix cache, where it reports them."""
+    details = usage.get("prompt_tokens_details")
+    return int(details.get("cached_tokens") or 0) if isinstance(details, dict) else 0
+
+
 @dataclass(frozen=True)
 class _Pass:
     completions: list[Completion]
     seconds: float
 
-    def rate(self, key: str) -> float:
-        return sum(int(c.usage.get(key) or 0) for c in self.completions) / self.seconds
+    def tokens(self, key: str) -> int:
+        return sum(int(completion.usage.get(key) or 0) for completion in self.completions)
+
+    def same_as(self, other: "_Pass") -> int:
+        """How many calls got the same output in both passes."""
+        pairs = zip(self.completions, other.completions, strict=True)
+        return sum(one.content == another.content for one, another in pairs)
+
+    def pace(self) -> str:
+        prompt = self.tokens("prompt_tokens")
+        cached = sum(_cached_tokens(completion.usage) for completion in self.completions)
+        return (
+            f"{len(self.completions) / self.seconds:.2f} calls/s,"
+            f" {prompt / self.seconds:,.0f} prompt tokens/s"
+            f" ({cached / max(prompt, 1):.0%} from the prefix cache),"
+            f" {self.tokens('completion_tokens') / self.seconds:,.0f} output tokens/s"
+        )
 
 
-def _prompts(calls: int) -> list[str]:
-    """Link extraction messages from the corpus's reports, rendered as the step renders them."""
-    from disprop.cli import _runner
-    from disprop.extraction import WindowPassage, render, windows
+def _link_calls(context: Context) -> Iterator[_Call]:
+    """Link extraction's calls over the corpus's reports, as the step makes them."""
+    from disprop.extraction import LINK_TASK, WindowPassage, render, windows
     from disprop.steps.annual_reports import filer_name
 
-    context = _runner().context
     tables = context.tables
-    corpus = context.settings.corpus
-    if not tables.exists("annual_reports", corpus):
-        raise typer.BadParameter(f"the {corpus} corpus has no annual reports yet")
-    messages: list[str] = []
-    for report in tables.read("annual_reports", [corpus]).iter_rows(named=True):
+    if not tables.exists("annual_reports", context.settings.corpus):
+        return
+    for report in tables.read("annual_reports", [context.settings.corpus]).iter_rows(named=True):
         accession = report["accession"]
         if not tables.exists("annual_report_passages", accession):
             continue
@@ -60,16 +84,58 @@ def _prompts(calls: int) -> list[str]:
         documents = tables.read("annual_report_documents", [accession])
         filer = filer_name(context, documents, report["cik"])
         label = f"{report['form']} accepted {report['accepted_at'].date().isoformat()}"
-        messages += [render(filer, label, window) for window in windows(candidates)]
-        if len(messages) >= calls:
-            return messages[:calls]
-    raise typer.BadParameter(f"the {corpus} corpus has only {len(messages)} extraction windows")
+        for window in windows(candidates):
+            yield LINK_TASK, render(filer, label, window)
 
 
-def _run(send: Any, messages: Sequence[str], workers: int) -> _Pass:
+def _statement_messages(context: Context, accession: str, *, masked: bool = True) -> list[str]:
+    """The Shock statement task's messages for a disclosure, as the step renders them."""
+    from disprop.statements import narrative, render, window_text, windows
+    from disprop.steps.disclosures import disclosure, disclosure_blocks
+    from disprop.steps.masking import source_mask
+
+    filing = disclosure(context, accession)
+    mask = source_mask(context, filing["cik"], filing["accepted_at"]) if masked else str
+    accepted = filing["accepted_at"].date().isoformat()
+    return [
+        render(filing["form"], filing["items"] or [], accepted, mask(window_text(window)))
+        for window in windows(narrative(disclosure_blocks(context, accession)))
+    ]
+
+
+def _statement_calls(context: Context) -> Iterator[_Call]:
+    """The Shock statement task's calls over the corpus's earnings releases, without Masking,
+    which needs brand names the model has yet to read."""
+    import polars as pl
+
+    from disprop.statements import STATEMENT_TASK
+
+    tables = context.tables
+    if not tables.exists("disclosures", context.settings.corpus):
+        return
+    disclosures = tables.read("disclosures", [context.settings.corpus])
+    for accession in disclosures.filter(pl.col("event_class") == "earnings")["accession"]:
+        if tables.exists("disclosure_documents", accession):
+            for message in _statement_messages(context, accession, masked=False):
+                yield STATEMENT_TASK, message
+
+
+def _calls(context: Context, count: int) -> list[_Call]:
+    """Different calls of the two tasks that take the most GPU time, in turn."""
+    pairs = zip(_link_calls(context), _statement_calls(context), strict=False)
+    calls = list(islice((call for pair in pairs for call in pair), count))
+    if len(calls) < count:
+        raise typer.BadParameter(
+            f"the {context.settings.corpus} corpus has only {len(calls)} calls to send:"
+            " fetch its documents with `disprop model run --documents`"
+        )
+    return calls
+
+
+def _send(client: LlmClient, calls: Sequence[_Call], workers: int) -> _Pass:
     started = time.monotonic()
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        completions = list(pool.map(send, messages))
+        completions = list(pool.map(lambda call: client.complete(*call), calls))
     return _Pass(completions, time.monotonic() - started)
 
 
@@ -114,43 +180,42 @@ def run(
 @app.command()
 def check(
     role: Annotated[str, typer.Option(help="research or prefill: which server.")] = "research",
-    calls: Annotated[int, typer.Option(help="Extraction windows to send.")] = 32,
+    calls: Annotated[
+        int, typer.Option(help="Calls sent alone and in two batches, whose outputs are compared.")
+    ] = 32,
+    load: Annotated[
+        int, typer.Option(help="Further calls sent at once, which measure the pace; 0 for none.")
+    ] = 1_000,
 ) -> None:
-    """Whether the server answers alone as it does batched, and its throughput when batched."""
+    """Whether the server answers alone as it does batched, and its pace under a full load.
+
+    The pace is measured on calls the server has not seen, since it answers a repeated one from
+    its prefix cache.
+    """
     from disprop import research_model
     from disprop.cli import _runner
-    from disprop.extraction import LINK_TASK
 
     if role not in ("research", "prefill"):
         raise typer.BadParameter("role is research or prefill")
     context = _runner().context
     client = research_model.client(context, "research" if role == "research" else "prefill")
     concurrency = context.settings.llm_concurrency
-    messages = _prompts(calls)
+    sent = _calls(context, calls + load)
+    compared, fresh = sent[:calls], sent[calls:]
 
-    def send(message: str) -> Completion:
-        return client.complete(LINK_TASK, message)
-
-    alone = _run(send, messages, 1)
-    batched = _run(send, messages, concurrency)
-    reversed_batch = _run(send, list(reversed(messages)), concurrency)
-    reversed_batch.completions.reverse()
-    same = sum(
-        a.content == b.content for a, b in zip(alone.completions, batched.completions, strict=True)
-    )
-    repeated = sum(
-        a.content == b.content
-        for a, b in zip(batched.completions, reversed_batch.completions, strict=True)
-    )
-    typer.echo(f"{calls} extraction calls, {concurrency} at once when batched")
-    typer.echo(f"same output alone and batched: {same} of {calls}")
-    typer.echo(f"same output in two batches of different order: {repeated} of {calls}")
-    typer.echo(
-        f"alone: {calls / alone.seconds:.2f} calls/s;"
-        f" batched: {calls / batched.seconds:.2f} calls/s,"
-        f" {batched.rate('prompt_tokens'):,.0f} prompt and"
-        f" {batched.rate('completion_tokens'):,.0f} completion tokens/s"
-    )
+    if compared:
+        alone = _send(client, compared, 1)
+        batched = _send(client, compared, concurrency)
+        reordered = _send(client, compared[::-1], concurrency)
+        reordered = _Pass(reordered.completions[::-1], reordered.seconds)
+        typer.echo(f"same output alone and batched: {alone.same_as(batched)} of {calls}")
+        typer.echo(
+            f"same output in two batches of different order: {batched.same_as(reordered)}"
+            f" of {calls}"
+        )
+        typer.echo(f"alone: {alone.pace()}")
+    if fresh:
+        typer.echo(f"{concurrency} at once: {_send(client, fresh, concurrency).pace()}")
 
 
 @app.command()
@@ -161,22 +226,16 @@ def stability(
     from disprop import research_model
     from disprop.cli import _runner
     from disprop.stability import Agreement, perturbed
-    from disprop.statements import STATEMENT_TASK, narrative, render, window_text, windows
-    from disprop.steps.disclosures import disclosure, disclosure_blocks
+    from disprop.statements import STATEMENT_TASK
     from disprop.steps.events import event_disclosure_accessions
-    from disprop.steps.masking import source_mask
 
     context = _runner().context
     client = research_model.client(context)
-    messages: list[str] = []
-    for accession in event_disclosure_accessions(context)[:disclosures]:
-        filing = disclosure(context, accession)
-        mask = source_mask(context, filing["cik"], filing["accepted_at"])
-        accepted = filing["accepted_at"].date().isoformat()
-        messages += [
-            render(filing["form"], filing["items"] or [], accepted, mask(window_text(window)))
-            for window in windows(narrative(disclosure_blocks(context, accession)))
-        ]
+    messages = [
+        message
+        for accession in event_disclosure_accessions(context)[:disclosures]
+        for message in _statement_messages(context, accession)
+    ]
     agreement = Agreement()
     reworded = perturbed(STATEMENT_TASK)
     for one, other in context.map_calls(
@@ -214,13 +273,11 @@ def usage(
             counts = counts if isinstance(counts, dict) else {}
             prompt = int(counts.get("prompt_tokens") or 0)
             completion = int(counts.get("completion_tokens") or 0)
-            details = counts.get("prompt_tokens_details") or {}
-            cached = int(details.get("cached_tokens") or 0) if isinstance(details, dict) else 0
             total = totals[(task, model)]
             total[0] += 1
             total[1] += prompt
             total[2] += completion
-            total[3] += cached
+            total[3] += _cached_tokens(counts)
             if datetime.fromisoformat(created) >= since:
                 total[4] += prompt
                 total[5] += completion

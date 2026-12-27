@@ -19,18 +19,56 @@ Pin every checkpoint by its Hugging Face commit, put that commit in `DISPROP_LLM
 
 ## How long it takes
 
-Measured on our corpora with a stand-in server that logs every prompt (o200k tokens, gpt-oss's encoding family), with output lengths assumed until the development run measures them, and at published rates for gpt-oss-20b under vLLM on one RTX 3090: about 10,000 prompt tokens a second (LocalMaxxing, vLLM 0.32, 8K context) and 1,600 to 2,300 generated tokens a second at 32 to 64 requests at once (OINF, vLLM 0.31, December 2026).
+Measured on our corpora with a stand-in server that logs every prompt (o200k tokens, gpt-oss's encoding family), with output lengths assumed until the development run measures them, and at published rates for gpt-oss-20b under vLLM on one RTX 3090: about 10,500 prompt tokens a second (LocalMaxxing, vLLM 0.32, 8K context) and 1,572 to 2,276 generated tokens a second at 32 to 64 requests at once (OINF, vLLM 0.31, December 2026).
+Both rates were measured without batch invariance, which the server below turns on and which slows it down.
 
 | Run | Calls | Prompt tokens | Output tokens | One RTX 3090 |
 |---|---|---|---|---|
 | Development corpus (190 reports, 1,600 disclosures) | about 7,000 | 18 million | 4 million | 1 to 2 hours |
 | Gold corpus pre-fill (Qwen3), the labeled items only | about 3,000 | 7 million | 2 million | 1 to 3 hours on two cards |
 | Gold corpus, one candidate (278 reports, 534 disclosures) | about 10,000 | 22 million | 5 million | 2 to 3 hours (gpt-oss-20b); a day or more (Gemma 3 27B) |
-| Full corpus (64,101 reports, 598,373 disclosures) | about 5.8 million | 11.8 billion | 2.8 billion | 3 to 5 weeks; half on both cards |
+| Full corpus (64,101 reports, 598,373 disclosures) | about 5.8 million | 11.8 billion | 2.8 billion | 19 days, or 27 with batch invariance; 7 on both cards with every setting [below](#making-it-faster) |
 
 The full corpus splits as follows (billions of tokens, prompt and output): Link extraction 3.80 and 0.78 over 1.73 million windows (27 per report on the Gold set's 50 sampled reports), entity resolution about 1.35 and 0.24, Novelty about 2.00 and 0.37, Shock statements 2.39 and 0.96, Reported figures 1.05 and 0.19, classification 0.46 and 0.06, statement counterparties about 0.56 and 0.12, brand names 0.22 and 0.03.
 4.7 billion of the prompt tokens are the tasks' instructions, repeated in every call, which vLLM's prefix cache computes once per batch when it is on.
 Resolution, Novelty and counterparties depend on outputs no stand-in can give (how many counterparties the records name, how many Channels have earlier statements), and the share of screened 6-Ks and officer changes that are Events is taken as one half and a third; the development run measures all of them: `disprop model usage` prints each task's calls, prompt and output tokens per call and the pace of the last hour, from which the full corpus's time follows.
+
+## Making it faster
+
+Only the full corpus runs long enough to matter.
+Its time follows from the token counts above, 10,500 prompt tokens a second and a decoding step of 12.6 ms plus 0.147 ms a call, which fits OINF's load test at 32 and 64 calls:
+
+| Server | One RTX 3090 | Both cards |
+|---|---|---|
+| Batch invariant, 64 calls at once, as below | 27 days | 13 |
+| Without batch invariance | 19 | 9 |
+| and with 128 calls at once | 16 | 8 |
+| and with n-gram speculation | 14 | 7 |
+
+None of these changes what the model reads or is asked.
+Each changes the runtime, and with it every key of the cache, so they are settled on our card before the development run, with [`disprop model check`](#checking-the-server).
+
+- **Batch invariance** (`VLLM_BATCH_INVARIANT=1`) took 30% of the throughput on an RTX 4090 D and 35% on an H20, with Qwen3-1.7B under vLLM 0.27 ([issue 27433](https://github.com/vllm-project/vllm/issues/27433)), and the tuning that has eased it since covers newer cards than the RTX 3090; the table takes 30%.
+  The same issue still lists prefix caching with it as to be supported, and without prefix caching the run takes a quarter longer.
+  It makes a rerun from an empty cache repeat every output; without it a few outputs differ, and the cache is the record either way ([ADR-0017](adr/0017-pipeline-and-reproducibility.md)).
+  Turning it off is the author's decision.
+- **128 calls at once** (`--max-num-seqs 128`) share a step's fixed cost among twice as many.
+  Our calls average 2,500 tokens, a third of them instructions held once, so the 281,000 tokens of KV cache hold them.
+- **N-gram speculation** (`--speculative-config '{"method":"ngram","num_speculative_tokens":4,"prompt_lookup_max":4,"prompt_lookup_min":2}'`) drafts the next tokens from text that already occurred, which suits outputs that quote their input and repeat their keys.
+  vLLM's proposer, replayed on three windows of the gold corpus with outputs written by hand, gives 2.4 to 2.8 tokens a step instead of one.
+  A group that extracts quotes as JSON with gpt-oss-120b measured 1.4 times the throughput and identical outputs ([its notes](https://github.com/GiesDSRS/batch-invariant-vllm-a100/blob/main/serve/FLAGS.md)); the table assumes that decoding gets 1.25 times faster, since reasoning is hardly drafted and wrong drafts cost time.
+- **More cards** split the work evenly, so eight take an eighth of the time at the same price: RunPod lists an RTX 3090 at $0.50 an hour (15 December 2026), about $170 for the whole corpus in under two days.
+  A rented card would serve the same weights and image, which is what ADR-0017 asks of a host, but [ADR-0021](adr/0021-deployment.md) rents nothing.
+
+Reading less saves more, but changes the thesis' data, so each cut is the author's to decide:
+
+| Cut | Saves | Loses |
+|---|---|---|
+| Shock cards only for Events whose Source has a Link, and for a random sample of the rest | About a sixth of the time | The other Events' Shock cards, which RQ2, the forecasts of Source reactions and the app use |
+| Link extraction only from passages that state a concentration or name a Listed firm | A sixth: 58 to 60% of its windows | Counterparties that are not Listed firms, and 3 of the 450 customers that filers tag in XBRL and name in the selected passages of 323 reports |
+| Shock statements only from a disclosure's first four windows | 54 to 64% of the 6-Ks' windows, 2 to 3% of the earnings 8-Ks' | Not known before the development run, which can compare the Shock cards with and without the later windows |
+
+Leaving out what the company's previous report said word for word is not worth its complexity: consecutive reports share 14% of the characters read.
 
 ## Order of the runs
 
@@ -48,7 +86,10 @@ The critical path runs through the author's labels, not through the GPU: the mai
 ```sh
 # gpt-oss-20b on GPU 0. Batch invariance makes a call's output independent of what it is batched
 # with (ADR-0017); async scheduling must be off for it, since it composes batches by timing.
-CUDA_VISIBLE_DEVICES=0 VLLM_BATCH_INVARIANT=1 vllm serve openai/gpt-oss-20b \
+# gpt-oss is told the current date in every prompt, so a fixed one keeps outputs from changing by
+# the day; it lies after the corpus's last filing.
+CUDA_VISIBLE_DEVICES=0 VLLM_BATCH_INVARIANT=1 VLLM_SYSTEM_START_DATE=2027-01-01 \
+vllm serve openai/gpt-oss-20b \
   --revision 6cee5e81ee83917806bbde320786a8fb61efebee \
   --host 127.0.0.1 --port 8100 \
   --max-model-len 16384 --max-num-seqs 64 \
@@ -58,8 +99,8 @@ CUDA_VISIBLE_DEVICES=0 VLLM_BATCH_INVARIANT=1 vllm serve openai/gpt-oss-20b \
   --enable-prompt-tokens-details
 ```
 
-- vLLM documents batch invariance for compute capability 8.0 and up with gpt-oss-20b among its tested models, but lists the feature as beta and has had faults in it (async scheduling, which `--no-async-scheduling` turns off; attention backends), so `disprop model check` must confirm it on this card, and run once without `VLLM_BATCH_INVARIANT` to measure what it costs.
-- Prefix caching is on by default; keep it only if the check still finds every output identical with it, else add `--no-enable-prefix-caching` and accept about a sixth more GPU time.
+- vLLM documents batch invariance for compute capability 8.0 and up with gpt-oss-20b among its tested models, but lists the feature as beta and has had faults in it (async scheduling, which `--no-async-scheduling` turns off; attention backends), so `disprop model check` must confirm it on this card.
+- Prefix caching is on by default; keep it only if the check still finds every output identical with it, else add `--no-enable-prefix-caching` and accept about a quarter more GPU time.
 - From vLLM 0.34 the KV cache is sized from the memory free after warm-up, which suits a card other users share; set `--gpu-memory-utilization` only if their servers start after this one.
 - Reach the server from the Mac through an SSH tunnel (`ssh -N -L 8100:127.0.0.1:8100 <machine>`), so it never listens beyond the machine.
 
@@ -69,12 +110,13 @@ CUDA_VISIBLE_DEVICES=0 VLLM_BATCH_INVARIANT=1 vllm serve openai/gpt-oss-20b \
 DISPROP_LLM_BASE_URL=http://127.0.0.1:8100/v1
 DISPROP_LLM_MODEL=openai/gpt-oss-20b
 DISPROP_LLM_REVISION=6cee5e81ee83917806bbde320786a8fb61efebee
-DISPROP_LLM_RUNTIME=vllm-<version>-<image digest>-batch-invariant
+DISPROP_LLM_RUNTIME=vllm-<version>-<image digest>-batch-invariant-2027-01-01
 DISPROP_LLM_EXTRA={"reasoning_effort": "low"}
 DISPROP_LLM_CONCURRENCY=64
 ```
 
-The concurrency is the number of calls in flight across all partitions a model step computes at once, so it should equal the server's `--max-num-seqs`.
+The concurrency is the number of calls in flight across all partitions a model step computes at once, so it should equal the server's `--max-num-seqs`, times the cards behind it.
+The runtime names whatever changes outputs besides the weights: the version, the image, batch invariance, speculation and the fixed date.
 
 ## Checking the server
 
@@ -82,8 +124,11 @@ The concurrency is the number of calls in flight across all partitions a model s
 uv run disprop model check            # the Research model; --role prefill for Qwen3
 ```
 
-It sends 32 of the corpus's extraction windows one at a time, then all at once twice in different orders, and prints how many outputs agree and the throughput.
+It sends 32 calls of the two largest tasks, Link extraction and Shock statements, one at a time, then all at once twice in different orders, and prints how many outputs agree; then 1,000 calls the server has not seen, as many at once as configured, and prints its pace.
 A server that answers every call alone as batched is batch invariant for these tasks; if some differ, rerun with prefix caching off, and if they still differ, the cache remains the record but reruns will not reproduce it exactly, which the thesis then states with the measured agreement.
+
+The same command chooses among the settings of [Making it faster](#making-it-faster): restart the server with one more of them at a time, keep it if the pace rises, and only then run the development corpus.
+The full corpus takes about 35,000 days divided by the output tokens a second that it prints.
 
 Then a smoke test of each task on filings whose answers are known:
 
@@ -125,9 +170,9 @@ Two baselines need no language model and run beside the model steps:
 
 - `business_words` then `product_similarity`, the product-similarity network by month, take minutes once the 10-Ks' blocks exist (a year of months in about 20 seconds on the Mac).
 - `finbert_tone`, the FinBERT tone of every Event disclosure, with the `finbert` extra on the CUDA machine (`uv sync --extra finbert`): about 60 million sentences, at the development corpus's rate per disclosure; the Mac's GPU classifies about 230 a second, about three days, so it belongs on a CUDA card beside vLLM, where BERT's 110 million parameters take little of the memory.
-Before it starts, the author decides its scope, since the estimate above is several weeks of one card:
+Before it starts, the author decides its scope, since it takes one card two weeks at best:
 
-- Shock cards for every Event, or for Events whose Source has a Link and a random sample of the rest, which keeps RQ2's Source reactions and RQ3's Transfer while cutting about a fifth of the GPU time.
+- Shock cards for every Event, or for Events whose Source has a Link and a random sample of the rest, which keeps RQ2's Source reactions and RQ3's Transfer while cutting about a sixth of the GPU time.
 - Whether the main model must also fit the compute: Gemma 3 27B would take months for the full corpus on these cards, while the decision rule weighs only accuracy.
 - Both cards for the full corpus, as one server with `--data-parallel-size 2`: two replicas behind one endpoint, halving the time.
 
