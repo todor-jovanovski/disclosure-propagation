@@ -34,6 +34,7 @@ def _forecasts(rng: np.random.Generator, sessions: int, common: float) -> pl.Dat
                     "lower_80": median - 1.2816 * spread,
                     "upper_80": median + 1.2816 * spread,
                     "outcome": median + spread * error,
+                    "resolved": number,
                 }
             )
     return pl.DataFrame(rows)
@@ -58,8 +59,27 @@ def test_ranges_cover_whether_or_not_errors_move_together(common: float) -> None
         assert row["coverage"] == pytest.approx(row["nominal"], abs=0.035), row
 
 
+def test_a_range_draws_only_errors_known_by_its_session() -> None:
+    forecasts = _forecasts(np.random.default_rng(2), 500, 0.0)
+    known = portfolio_ranges(firm_days(forecasts), _universe(), 2021)
+    # Two months' outcomes, far off, that all resolve on day 402: the ranges until then ignore them.
+    unknown = pl.col("ordinal").is_between(340, 400)
+    late = forecasts.with_columns(
+        pl.when(unknown).then(5.0).otherwise("outcome").alias("outcome"),
+        pl.when(unknown).then(402).otherwise("resolved").alias("resolved"),
+    )
+    found = portfolio_ranges(firm_days(late), _universe(), 2021)
+
+    def widest(ranges: pl.DataFrame, *ordinals: int) -> float:
+        width = (pl.col("upper_95") - pl.col("lower_95")).max()
+        return ranges.filter(pl.col("ordinal").is_in(ordinals)).select(width).item()
+
+    assert widest(found, 401, 402) < 2 * widest(known, 401, 402)
+    assert widest(found, 403) > 2 * widest(known, 403)
+
+
 def test_a_firm_reached_twice_moves_once_and_its_own_event_comes_first() -> None:
-    day = {"session": date(2021, 5, 3), "ordinal": 1, "vix_tercile": 1, "cik": 1}
+    day = {"session": date(2021, 5, 3), "ordinal": 1, "vix_tercile": 1, "cik": 1, "resolved": 1}
     forecasts = pl.DataFrame(
         [
             {**day, "role": "supplier", "q50": 0.02, "lower_80": -0.02, "upper_80": 0.06,

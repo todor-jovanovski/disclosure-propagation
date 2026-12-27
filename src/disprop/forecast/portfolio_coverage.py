@@ -4,8 +4,9 @@ Every session of the walk-forward years from the second on, each synthetic portf
 for the impact of the day's Events on it, from the Release-moment forecasts of the main forecaster,
 and its realized impact. A holding with an Event of its own counts by its Source reaction, any other
 by its Transfer; a Target that several Sources' Events reach on one day moves once, so its forecasts
-are averaged. The errors resampled are those of earlier sessions in the same VIX tercile, a whole
-Day 0 date at a time, all of them out of sample; the first test year provides the first ones.
+are averaged. The errors resampled are those of earlier sessions in the same VIX tercile whose
+outcomes are all known, a whole Day 0 date at a time, all of them out of sample; the first test
+year provides the first ones.
 
 - `portfolio_ranges`: each portfolio's range and impact on each session that reaches it.
 - `portfolio_coverage`: each family's coverage, tested over its portfolios together with a session
@@ -75,7 +76,7 @@ MIN_RANGES = 100
 
 def firm_days(forecasts: pl.DataFrame) -> pl.DataFrame:
     """One row per firm and session from the Release forecasts: its kind, forecast median, half the
-    width of its 80% range, its outcome and its standardized error."""
+    width of its 80% range, its outcome, the session it resolved in and its standardized error."""
     kind = pl.when(pl.col("role") == "source").then(pl.lit("source")).otherwise(pl.lit("target"))
     return (
         forecasts.with_columns(kind.alias("kind"))
@@ -84,6 +85,7 @@ def firm_days(forecasts: pl.DataFrame) -> pl.DataFrame:
             pl.col("q50").mean().alias("median"),
             ((pl.col("upper_80") - pl.col("lower_80")) / 2).mean().alias("half"),
             pl.col("outcome").mean(),
+            pl.col("resolved").max(),
         )
         # A firm with its own Event is measured on that alone.
         .sort("ordinal", "cik", "kind")
@@ -107,6 +109,11 @@ def portfolio_ranges(days: pl.DataFrame, universe: pl.DataFrame, first_year: int
     )
     by_session = days.partition_by("ordinal", as_dict=True)
     tercile = np.array([by_session[(int(ordinal),)].item(0, "vix_tercile") for ordinal in ordinals])
+    # A disclosure made after a close can react over two sessions, so a session's errors are known
+    # once its last outcome is.
+    resolved = np.array(
+        [by_session[(int(ordinal),)].get_column("resolved").max() for ordinal in ordinals]
+    )
     rows = []
     portfolios: dict[int, list] = {}
     for index, ordinal in enumerate(ordinals):
@@ -119,7 +126,7 @@ def portfolio_ranges(days: pl.DataFrame, universe: pl.DataFrame, first_year: int
             portfolios[session.year] = (
                 synthetic_portfolios(firms, SEED + session.year) if firms.height else []
             )
-        earlier = np.arange(index)
+        earlier = np.flatnonzero(resolved < ordinal)
         alike = earlier[tercile[earlier] == tercile[index]]
         candidates = alike if len(alike) >= MIN_SESSIONS else earlier
         generator = np.random.default_rng([SEED, int(ordinal)])
@@ -265,7 +272,7 @@ def _range_reads(_: Context, partition: str) -> dict[str, Read]:
 
 PORTFOLIO_RANGES = Step(
     name="portfolio_ranges",
-    version="1",
+    version="2",
     compute=_portfolio_ranges,
     partitions=_partitions,
     inputs=("forecasts", "universe", "company_features"),
