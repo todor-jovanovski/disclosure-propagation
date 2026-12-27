@@ -1,3 +1,4 @@
+import { SCHEMA_HASH } from '@disprop/shared';
 import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persister';
 import { QueryClient } from '@tanstack/react-query';
 import Storage from 'expo-sqlite/kv-store';
@@ -14,4 +15,6 @@ export const queryClient = new QueryClient({
 export const persistOptions = {
   persister: createAsyncStoragePersister({ storage: Storage, key: 'query-cache' }),
   maxAge: WEEK,
+  // An answer saved under another schema can lack fields the screens read, so it is discarded.
+  buster: SCHEMA_HASH,
 };
