@@ -3,7 +3,8 @@
 `check` measures, before a long run, whether a server answers a call the same alone as batched
 with others, which the cache as the record assumes of batch-invariant serving (ADR-0017), and how
 many tokens it reads and writes a second at the configured concurrency. `usage` reads the cache:
-the calls each task has made and the tokens they took, and the pace of the last hour.
+the calls each task has made and the tokens they took, and the pace of the last hour. `stability`
+measures how much the Shock statements depend on the prompt's wording (spec 9.1).
 """
 
 import json
@@ -112,6 +113,46 @@ def check(
         f" {batched.rate('prompt_tokens'):,.0f} prompt and"
         f" {batched.rate('completion_tokens'):,.0f} completion tokens/s"
     )
+
+
+@app.command()
+def stability(
+    disclosures: Annotated[int, typer.Option(help="Event disclosures to read twice.")] = 50,
+) -> None:
+    """How far the Shock statements change when the prompt's wording does, not its meaning."""
+    from disprop import research_model
+    from disprop.cli import _runner
+    from disprop.stability import Agreement, perturbed
+    from disprop.statements import STATEMENT_TASK, narrative, render, window_text, windows
+    from disprop.steps.disclosures import disclosure, disclosure_blocks
+    from disprop.steps.events import event_disclosure_accessions
+    from disprop.steps.masking import source_mask
+
+    context = _runner().context
+    client = research_model.client(context)
+    messages: list[str] = []
+    for accession in event_disclosure_accessions(context)[:disclosures]:
+        filing = disclosure(context, accession)
+        mask = source_mask(context, filing["cik"], filing["accepted_at"])
+        accepted = filing["accepted_at"].date().isoformat()
+        messages += [
+            render(filing["form"], filing["items"] or [], accepted, mask(window_text(window)))
+            for window in windows(narrative(disclosure_blocks(context, accession)))
+        ]
+    agreement = Agreement()
+    reworded = perturbed(STATEMENT_TASK)
+    for one, other in context.map_calls(
+        lambda message: (
+            client.run(STATEMENT_TASK, message).statements,
+            client.run(reworded, message).statements,
+        ),
+        messages,
+    ):
+        agreement.add(one, other)
+    typer.echo(f"{len(messages)} windows: {agreement.first} and {agreement.second} statements")
+    typer.echo(f"in both readings: {agreement.overlap:.1%}")
+    for name, share in agreement.fields().items():
+        typer.echo(f"same {name}: {share:.1%}")
 
 
 @app.command()

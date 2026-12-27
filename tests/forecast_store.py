@@ -9,6 +9,7 @@ opposite one for a Competitor, under noise as wide as the firm's own volatility.
 comes from a price.
 """
 
+from collections.abc import Callable
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 
@@ -16,17 +17,21 @@ import numpy as np
 import polars as pl
 
 from disprop.config import Settings
+from disprop.delistings import FINAL_RETURNS_SCHEMA
+from disprop.drift_portfolios import EFFECTIVE_SPREADS_SCHEMA
 from disprop.forecast.features import (
     COMPANY_FEATURES_SCHEMA,
     REGIME_FEATURES_SCHEMA,
     event_features,
 )
+from disprop.gold.corpus import SAMPLE_SCHEMA
 from disprop.network import link_evidence
 from disprop.outcomes import OUTCOMES_SCHEMA
 from disprop.pipeline import Context, Runner
 from disprop.product_similarity import PRODUCT_PEERS_SCHEMA
 from disprop.raw import RawStore
 from disprop.registry import build_registry
+from disprop.steps.abnormal import FACTORS
 from disprop.steps.annual_reports import ANNUAL_REPORTS_SCHEMA
 from disprop.steps.cards import SHOCK_CARDS_SCHEMA
 from disprop.steps.disclosures import DISCLOSURES_SCHEMA
@@ -87,7 +92,7 @@ def _panel(rng: np.random.Generator) -> tuple[pl.DataFrame, pl.DataFrame]:
             universe.append(
                 {"session": session, "cik": cik, "security": f"s{cik}",
                  "close": float(close[index]), "ret": float(returns[index]), "market_cap": cap,
-                 "sic": _sic(cik), "sic_backfilled": False, "in_universe": True}
+                 "sic": _sic(cik), "sic_backfilled": False, "volume": 1000, "in_universe": True}
             )  # fmt: skip
             features.append(
                 {"cik": cik, "session": session,
@@ -288,6 +293,38 @@ def _product_peers(year: int) -> pl.DataFrame:
     )  # fmt: skip
 
 
+def _write_prices(write: Callable[..., None], universe: pl.DataFrame, rng: np.random.Generator):
+    """What outcomes computed from prices read: placebos measure real windows of these returns,
+    which know nothing of any shock."""
+    market = rng.normal(0, 0.01, len(SESSIONS))
+    returns = universe.select("security", "session", "close", "ret").with_columns(
+        pl.lit(0, pl.Int32).alias("gap"), pl.lit(False).alias("suspect")
+    )
+    index = pl.DataFrame(
+        {"security": "market", "session": SESSIONS, "close": 100.0, "ret": market, "gap": 0,
+         "suspect": False},
+        schema=returns.schema,
+    )  # fmt: skip
+    write("daily_returns", pl.concat([returns, index]), "all")
+    names = [*(f"s{cik}" for cik in COMPANIES), "market"]
+    write(
+        "securities",
+        pl.DataFrame({"security": names, "is_market": [name == "market" for name in names]}),
+        "all",
+    )
+    factors = {name: rng.normal(0, 0.004, len(SESSIONS)) for name in FACTORS[1:]}
+    write(
+        "french_factors",
+        pl.DataFrame({"date": SESSIONS, "rf": 0.0, "mkt_rf": market, **factors}),
+        "all",
+    )
+    write("final_returns", pl.DataFrame(schema=FINAL_RETURNS_SCHEMA), "all")
+    write("effective_spreads", pl.DataFrame(
+        {"security": ["s1"], "month": [date(2017, 1, 1)], "spread": [0.001], "pairs": [20]},
+        schema=EFFECTIVE_SPREADS_SCHEMA), "all")  # fmt: skip
+    write("gold_sample", pl.DataFrame(schema=SAMPLE_SCHEMA), "all")
+
+
 def build(root: Path) -> Runner:
     """The store up to the outcomes, with its runner; Event pairs come from their own step."""
     settings = Settings(_env_file=None, data_dir=root, corpus=CORPUS)  # type: ignore[call-arg]
@@ -329,6 +366,7 @@ def build(root: Path) -> Runner:
         "all",
     )
     write("event_features", event_features(events, filed, company, regime, sessions))
+    _write_prices(write, universe, rng)
     write("filings", pl.DataFrame(schema=FILINGS_SCHEMA), "all")
 
     reports = _annual_reports()
