@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from pathlib import Path
 
 import httpx
@@ -7,6 +8,7 @@ from pydantic import BaseModel, ValidationError
 
 from disprop.http import HttpClient, HttpError
 from disprop.llm import (
+    Completion,
     LlmCache,
     LlmClient,
     ModelConfig,
@@ -32,7 +34,7 @@ CONFIG = ModelConfig(
 
 
 def server(
-    contents: list[str], requests: list[dict], finish_reasons: list[str] | None = None
+    contents: Sequence[str | None], requests: list[dict], finish_reasons: list[str] | None = None
 ) -> HttpClient:
     replies = iter(contents)
     reasons = iter(finish_reasons or ["stop"] * len(contents))
@@ -45,7 +47,7 @@ def server(
     return HttpClient(user_agent="t", limits={}, transport=httpx.MockTransport(handler))
 
 
-def test_requests_are_deterministic_structured_and_cached(tmp_path: Path) -> None:
+def test_requests_are_greedy_structured_and_cached(tmp_path: Path) -> None:
     requests: list[dict] = []
     answer = '{"supplier": "TSMC", "quote": "we rely on TSMC"}'
     client = LlmClient(server([answer], requests), CONFIG, LlmCache(tmp_path / "cache.sqlite"))
@@ -109,15 +111,31 @@ def test_once_the_server_is_unreachable_only_cached_calls_are_answered(tmp_path:
     assert attempts == ["first", "first"]
 
 
-def test_output_cut_off_at_the_budget_raises_and_is_not_cached(tmp_path: Path) -> None:
+# A model cut off while it still reasons has written nothing.
+@pytest.mark.parametrize("content", ['{"supplier": "A", "quo', None])
+def test_a_call_cut_off_at_its_budget_stays_cut_off(tmp_path: Path, content: str | None) -> None:
     requests: list[dict] = []
     answer = '{"supplier": "A", "quote": "q"}'
-    http = server(['{"supplier": "A", "quo', answer], requests, ["length", "stop"])
+    http = server([content, answer], requests, ["length", "stop"])
     client = LlmClient(http, CONFIG, LlmCache(tmp_path / "cache.sqlite"))
-    with pytest.raises(TruncatedOutputError):
-        client.run(TASK, "text")
-    assert client.run(TASK, "text").supplier == "A"
-    assert len(requests) == 2
+    for _ in range(2):
+        with pytest.raises(TruncatedOutputError):
+            client.run(TASK, "text")
+    assert len(requests) == 1
+
+
+def test_the_first_answer_to_a_call_is_the_one_everyone_gets(tmp_path: Path) -> None:
+    cache = LlmCache(tmp_path / "cache.sqlite")
+    answers = {name: f'{{"supplier": "{name}", "quote": "q"}}' for name in ("early", "late")}
+    early = LlmClient(server([answers["early"]], []), CONFIG, cache)
+
+    def answer_last(_: httpx.Request) -> httpx.Response:
+        assert early.run(TASK, "text").supplier == "early"
+        choice = {"message": {"content": answers["late"]}, "finish_reason": "stop"}
+        return httpx.Response(200, json={"choices": [choice]})
+
+    http = HttpClient(user_agent="t", limits={}, transport=httpx.MockTransport(answer_last))
+    assert LlmClient(http, CONFIG, cache).run(TASK, "text").supplier == "early"
 
 
 def test_a_completion_for_a_check_neither_reads_nor_fills_the_cache(tmp_path: Path) -> None:
@@ -146,11 +164,11 @@ def test_usage_reports_each_tasks_calls_and_tokens_from_the_cache(
     cache = LlmCache(tmp_path / "llm" / "cache.sqlite")
     usage = {"prompt_tokens": 1_000, "completion_tokens": 200}
     usage_cached = {**usage, "prompt_tokens_details": {"cached_tokens": 500}}
-    cache.put("a", TASK, CONFIG, "{}", usage)
-    cache.put("b", TASK, CONFIG, "{}", usage_cached)
+    cache.record("a", TASK, CONFIG, Completion("{}", usage))
+    cache.record("b", TASK, CONFIG, Completion("{", usage_cached, cut_off=True))
 
     result = CliRunner().invoke(app, ["model", "usage"])
 
     assert result.exit_code == 0, result.output
     row = next(line for line in result.output.splitlines() if line.startswith("extract"))
-    assert row.split()[1:6] == ["openai/gpt-oss-20b", "2", "1,000", "200", "25%"]
+    assert row.split()[1:7] == ["openai/gpt-oss-20b", "2", "1", "1,000", "200", "25%"]

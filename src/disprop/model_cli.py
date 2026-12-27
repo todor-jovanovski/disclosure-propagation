@@ -3,9 +3,9 @@
 `check` measures, before a long run, whether a server answers a call the same alone as batched
 with others, which the cache as the record assumes of batch-invariant serving (ADR-0017), and how
 many tokens it reads and writes a second at the configured concurrency, by which the server's
-settings are chosen (docs/gpu-run.md). `usage` reads the cache: the calls each task has made and
-the tokens they took, and the pace of the last hour. `stability` measures how much the Shock
-statements depend on the prompt's wording (spec 9.1).
+settings are chosen (docs/gpu-run.md). `usage` reads the cache: the calls each task has made,
+those cut off at their token budget and the tokens they took, and the pace of the last hour.
+`stability` measures how much the Shock statements depend on the prompt's wording (spec 9.1).
 """
 
 import json
@@ -21,7 +21,7 @@ from typing import Annotated, Any
 
 import typer
 
-from disprop.llm import Completion, LlmClient, Task
+from disprop.llm import CUT_OFF, Completion, LlmClient, Task
 from disprop.pipeline import Context
 
 app = typer.Typer(
@@ -215,7 +215,10 @@ def check(
         )
         typer.echo(f"alone: {alone.pace()}")
     if fresh:
-        typer.echo(f"{concurrency} at once: {_send(client, fresh, concurrency).pace()}")
+        loaded = _send(client, fresh, concurrency)
+        cut_off = sum(completion.cut_off for completion in loaded.completions)
+        typer.echo(f"{concurrency} at once: {loaded.pace()}")
+        typer.echo(f"cut off at the token budget: {cut_off} of {load}")
 
 
 @app.command()
@@ -252,6 +255,19 @@ def stability(
         typer.echo(f"same {name}: {share:.1%}")
 
 
+@dataclass
+class _Usage:
+    """What a task has asked of a model, and the tokens of the recent window."""
+
+    calls: int = 0
+    cut_off: int = 0
+    prompt: int = 0
+    output: int = 0
+    cached: int = 0
+    recent_prompt: int = 0
+    recent_output: int = 0
+
+
 @app.command()
 def usage(
     hours: Annotated[
@@ -265,32 +281,34 @@ def usage(
     if not path.exists():
         raise typer.BadParameter(f"no cache at {path}")
     since = datetime.now(UTC) - timedelta(hours=hours)
-    totals: dict[tuple[str, str], list[int]] = defaultdict(lambda: [0, 0, 0, 0, 0, 0])
+    totals: dict[tuple[str, str], _Usage] = defaultdict(_Usage)
     with sqlite3.connect(path) as db:
-        rows = db.execute("SELECT task, model, usage, created_at FROM outputs")
-        for task, model, recorded, created in rows:
+        rows = db.execute(
+            "SELECT task, model, output = ?, usage, created_at FROM outputs", (CUT_OFF,)
+        )
+        for task, model, cut_off, recorded, created in rows:
             counts = json.loads(recorded) if recorded else None
             counts = counts if isinstance(counts, dict) else {}
             prompt = int(counts.get("prompt_tokens") or 0)
-            completion = int(counts.get("completion_tokens") or 0)
+            output = int(counts.get("completion_tokens") or 0)
             total = totals[(task, model)]
-            total[0] += 1
-            total[1] += prompt
-            total[2] += completion
-            total[3] += _cached_tokens(counts)
+            total.calls += 1
+            total.cut_off += cut_off
+            total.prompt += prompt
+            total.output += output
+            total.cached += _cached_tokens(counts)
             if datetime.fromisoformat(created) >= since:
-                total[4] += prompt
-                total[5] += completion
+                total.recent_prompt += prompt
+                total.recent_output += output
     seconds = hours * 3600
     typer.echo(
-        f"{'task':<22} {'model':<24} {'calls':>8} {'prompt/call':>11} {'output/call':>11}"
-        f" {'cached':>7} {'prompt/s':>9} {'output/s':>9}"
+        f"{'task':<22} {'model':<24} {'calls':>8} {'cut off':>7} {'prompt/call':>11}"
+        f" {'output/call':>11} {'cached':>7} {'prompt/s':>9} {'output/s':>9}"
     )
-    for (task, model), (count, prompt, completion, cached, recent_in, recent_out) in sorted(
-        totals.items()
-    ):
+    for (task, model), total in sorted(totals.items()):
         typer.echo(
-            f"{task:<22} {model[:24]:<24} {count:>8,} {prompt / count:>11,.0f}"
-            f" {completion / count:>11,.0f} {cached / max(prompt, 1):>7.0%}"
-            f" {recent_in / seconds:>9,.0f} {recent_out / seconds:>9,.0f}"
+            f"{task:<22} {model[:24]:<24} {total.calls:>8,} {total.cut_off:>7,}"
+            f" {total.prompt / total.calls:>11,.0f} {total.output / total.calls:>11,.0f}"
+            f" {total.cached / max(total.prompt, 1):>7.0%}"
+            f" {total.recent_prompt / seconds:>9,.0f} {total.recent_output / seconds:>9,.0f}"
         )

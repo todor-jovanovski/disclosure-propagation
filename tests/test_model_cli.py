@@ -17,11 +17,13 @@ TASK = Task(name="extract", version="1", system="Extract.", output=Answer, max_t
 
 
 class Server:
-    """Answers with the message itself, but for one it answers differently each time."""
+    """Answers with the message itself, but for one it answers differently each time and one it
+    cuts off."""
 
-    def __init__(self, unstable: str = "") -> None:
+    def __init__(self, unstable: str = "", cut_off: str = "") -> None:
         self.received: list[str] = []
         self._unstable = unstable
+        self._cut_off = cut_off
 
     def complete(self, _: Task[Any], message: str) -> Completion:
         self.received.append(message)
@@ -31,7 +33,7 @@ class Server:
             "completion_tokens": 10,
             "prompt_tokens_details": {"cached_tokens": 25},
         }
-        return Completion(content, usage)
+        return Completion(content, usage, cut_off=message == self._cut_off)
 
 
 @pytest.fixture
@@ -71,3 +73,9 @@ def test_a_call_answered_differently_in_a_batch_is_counted(check) -> None:
     assert "same output alone and batched: 2 of 3" in output
     assert "same output in two batches of different order: 2 of 3" in output
     assert "at once:" not in output
+
+
+def test_a_call_cut_off_at_its_budget_does_not_stop_the_check(check) -> None:
+    output = check(Server(cut_off="call 5"), "--calls", "3", "--load", "20")
+
+    assert "cut off at the token budget: 1 of 20" in output

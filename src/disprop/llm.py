@@ -1,10 +1,14 @@
 """Language-model calls through any OpenAI-compatible server, cached as the record (ADR-0017).
 
-A call's cache key covers everything that determines its output: the served model and its weights
-revision, the runtime, the task's name and version, the system prompt, the input and the decoding
-parameters. Outputs are cached only after they parse against the task's schema, and task-specific
-validation such as quote verification runs on the cached output, so it never changes the record.
-An output cut off at the task's token budget is never cached: the caller decides how to retry.
+A call's cache key covers everything that determines its output but rounding: the served model and
+its weights revision, the runtime, the task's name and version, the system prompt, the input and
+the decoding parameters. A server rounds differently with the calls it computes at once, so it may
+answer the same call differently when asked again; the first answer is therefore the record, which
+every step that asks the call reads, and from which every table can be computed without a server.
+A call cut off at its task's token budget is recorded as such, so its input is split the same way
+each time. Any other output is recorded only if it parses against the task's schema, and
+task-specific validation such as quote verification runs on the recorded output, so it never
+changes the record.
 """
 
 import hashlib
@@ -56,13 +60,21 @@ class Completion:
 
     content: str
     usage: Mapping[str, Any]
+    # Whether the output ends at the task's token budget rather than where the model ended it.
+    cut_off: bool = False
 
 
 class ServerUnavailableError(RuntimeError):
     """An earlier call could not reach the server, so this client sends no more calls."""
 
 
+# The recorded output of a call cut off at its token budget, which parses against no schema.
+CUT_OFF = ""
+
+
 class LlmCache:
+    """The first answer to each call."""
+
     def __init__(self, path: Path) -> None:
         self._path = path
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -79,12 +91,12 @@ class LlmCache:
             row = db.execute("SELECT output FROM outputs WHERE key = ?", (key,)).fetchone()
         return None if row is None else row[0]
 
-    def put(
-        self, key: str, task: Task[Any], config: ModelConfig, output: str, usage: object
-    ) -> None:
+    def record(self, key: str, task: Task[Any], config: ModelConfig, completion: Completion) -> str:
+        """Keep a call's output, unless another answer to it came first; the output kept."""
         with self._connect() as db:
             db.execute(
-                "INSERT OR REPLACE INTO outputs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO outputs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                " ON CONFLICT (key) DO NOTHING",
                 (
                     key,
                     task.name,
@@ -92,11 +104,12 @@ class LlmCache:
                     config.model,
                     config.revision,
                     config.runtime,
-                    output,
-                    json.dumps(usage),
+                    CUT_OFF if completion.cut_off else completion.content,
+                    json.dumps(dict(completion.usage)),
                     datetime.now(UTC).isoformat(),
                 ),
             )
+            return db.execute("SELECT output FROM outputs WHERE key = ?", (key,)).fetchone()[0]
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
@@ -110,7 +123,7 @@ class LlmCache:
 
 
 class LlmClient:
-    """Runs tasks with deterministic decoding, answering repeated calls from the cache.
+    """Runs tasks with greedy decoding, answering repeated calls from the cache.
 
     Once a call fails to reach the server after its retries, later calls fail at once, so a long
     run whose server went down ends quickly instead of waiting out every call's retries; answers
@@ -124,15 +137,18 @@ class LlmClient:
         self._unreachable: HttpError | None = None
 
     def run[T: BaseModel](self, task: Task[T], user_message: str) -> T:
+        """A call's recorded output, asked of the server if it has none yet."""
         request = self._request(task, user_message)
         key = cache_key(self._config, task, request)
-        cached = self._cache.get(key)
-        if cached is not None:
-            return task.output.model_validate_json(cached)
-        completion = self._send(task, request)
-        parsed = task.output.model_validate_json(completion.content)
-        self._cache.put(key, task, self._config, completion.content, dict(completion.usage))
-        return parsed
+        output = self._cache.get(key)
+        if output is None:
+            completion = self._send(task, request)
+            if not completion.cut_off:
+                task.output.model_validate_json(completion.content)
+            output = self._cache.record(key, task, self._config, completion)
+        if output == CUT_OFF:
+            raise TruncatedOutputError(f"{task.name} reached {task.max_tokens} tokens")
+        return task.output.model_validate_json(output)
 
     def complete(self, task: Task[Any], user_message: str) -> Completion:
         """A call's output straight from the server, neither read from the cache nor kept in it,
@@ -151,9 +167,12 @@ class LlmClient:
                 self._unreachable = error
             raise
         choice = body["choices"][0]
-        if choice.get("finish_reason") == "length":
-            raise TruncatedOutputError(f"{task.name} reached {task.max_tokens} tokens")
-        return Completion(choice["message"]["content"], body.get("usage") or {})
+        return Completion(
+            # A model that ends, or is cut off, while it reasons has written no output.
+            choice["message"]["content"] or "",
+            body.get("usage") or {},
+            cut_off=choice.get("finish_reason") == "length",
+        )
 
     def _request(self, task: Task[Any], user_message: str) -> dict[str, Any]:
         return {
