@@ -466,8 +466,10 @@ def test_the_feature_steps_read_only_what_they_declare(tmp_path: Path) -> None:
     (event,) = tables.read("event_features", [corpus]).iter_rows(named=True)
     assert event["event_id"] == filing["accession"]
     assert event["known_at"] == et(S[K - 2], 20)
-    # A change in one year's rows recomputes that year's company features only.
+    # A change in one year's rows recomputes that year's company features and none before them;
+    # the year after, once it has begun, reads them too.
     assert runner.run("company_features").computed == []
     newcomer = UNIVERSE.filter(pl.col("cik") == 4).with_columns(pl.lit(5, pl.Int64).alias("cik"))
     write(tables, "universe", "all", pl.concat([UNIVERSE, newcomer]))
-    assert runner.run("company_features").computed == ["2026"]
+    computed = runner.run("company_features").computed
+    assert [year for year in computed if year <= "2026"] == ["2026"]
