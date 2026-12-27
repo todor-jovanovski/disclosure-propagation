@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 
 import { useSettings } from '@/settings/settings';
+import { refreshWidget } from '@/updates/run';
 
 export type Holdings = components['schemas']['Holdings'];
 
@@ -132,7 +133,7 @@ export function useHoldings() {
 
 /** Replaces the holdings and refreshes everything that depends on them. */
 export function useSaveHoldings() {
-  const { client } = useApi();
+  const { client, asOf } = useApi();
   const queries = useQueryClient();
   return useMutation({
     mutationFn: (holdings: Holdings) => unwrap(client!.PUT('/v1/holdings', { body: holdings })),
@@ -141,6 +142,7 @@ export function useSaveHoldings() {
       for (const key of ['portfolio', 'calendar', 'events', 'exposure', 'updates']) {
         void queries.invalidateQueries({ queryKey: [key] });
       }
+      void refreshWidget(client!, asOf, new Date()).catch(() => undefined);
     },
   });
 }

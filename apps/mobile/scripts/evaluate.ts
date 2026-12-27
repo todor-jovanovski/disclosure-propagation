@@ -33,8 +33,10 @@ for (const line of readFileSync(path, 'utf8').split('\n')) {
   if (type === 'decision') decisions.push(record as Decision);
   else if (type === 'response') responses.push(record as Response);
 }
+// Without the permission to notify no policy had a choice.
+const muted = decisions.filter((decision) => decision.replay === replay && decision.muted);
 const studied = decisions
-  .filter((decision) => decision.replay === replay)
+  .filter((decision) => decision.replay === replay && !decision.muted)
   .sort((a, b) => a.decidedAt.localeCompare(b.decidedAt));
 const half = Math.floor(studied.length / 2);
 const [training, evaluation] = [studied.slice(0, half), studied.slice(half)];
@@ -43,7 +45,7 @@ const settled = evaluation.filter((decision) => decision.reward !== null);
 const round = (value: number) => (Number.isFinite(value) ? value.toFixed(3) : 'n/a');
 const logged = behavior(studied, responses);
 console.log(
-  `Decisions: ${studied.length} (${replay ? 'replay' : 'live'}), ${settled.length} settled in the evaluation half\n`
+  `Decisions: ${studied.length} (${replay ? 'replay' : 'live'}), ${settled.length} settled in the evaluation half; ${muted.length} left out, made without the permission to notify\n`
 );
 console.log('| Behavior as logged | Value |\n|---|---|');
 console.log(`| Response rate | ${round(logged.responseRate)} |`);

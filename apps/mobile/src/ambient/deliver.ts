@@ -31,6 +31,8 @@ export type Delivery = {
   replay: boolean;
   trigger: Trigger;
   preferences: Preferences;
+  /** Whether the app has the permission to notify. */
+  mayNotify: boolean;
   random: () => number;
   sense: () => Promise<Context>;
   store: Pick<AmbientStore, 'hasDecision' | 'addDecision' | 'decisions' | 'bandit'>;
@@ -51,13 +53,16 @@ export async function deliver(updates: Update[], delivery: Delivery): Promise<De
   const decisions: Decision[] = [];
   for (const update of fresh) {
     const x = features(update, context, receptive);
-    const probabilities = policyProbabilities(
-      preferences.policy,
-      update.urgency.value,
-      receptive,
-      () => thompson(bandit, x, random),
-      preferences.exploration
-    );
+    const probabilities = delivery.mayNotify
+      ? policyProbabilities(
+          preferences.policy,
+          update.urgency.value,
+          receptive,
+          () => thompson(bandit, x, random),
+          preferences.exploration
+        )
+      : // The Digest is a notification too, so only the widget is left.
+        certain('widget');
     const mode = draw(probabilities, random());
     const decision: Decision = {
       updateId: update.update_id,
@@ -69,6 +74,7 @@ export async function deliver(updates: Update[], delivery: Delivery): Promise<De
       replay: delivery.replay,
       trigger: delivery.trigger,
       policy: preferences.policy,
+      muted: !delivery.mayNotify,
       mode,
       propensity: probabilities[mode],
       probabilities,
@@ -86,16 +92,40 @@ export async function deliver(updates: Update[], delivery: Delivery): Promise<De
     decisions.push(decision);
   }
   if (decisions.some((decision) => decision.mode === 'digest')) {
-    const since = new Date(now.getTime() - 2 * 86_400_000).toISOString();
-    const due = store
-      .decisions(since)
-      .filter(
-        (decision) => decision.mode === 'digest' && decision.deliveredAt === digest.toISOString()
-      )
-      .sort((a, b) => b.urgency - a.urgency);
-    await delivery.scheduleDigest(due, digest);
+    await delivery.scheduleDigest(digestOf(store, digest, now), digest);
   }
   return decisions;
+}
+
+/** What the Digest at `at` carries, most urgent first. */
+function digestOf(store: Pick<AmbientStore, 'decisions'>, at: Date, now: Date): Decision[] {
+  const since = new Date(now.getTime() - 2 * 86_400_000).toISOString();
+  return store
+    .decisions(since)
+    .filter((decision) => decision.mode === 'digest' && decision.deliveredAt === at.toISOString())
+    .sort((a, b) => b.urgency - a.urgency);
+}
+
+/** Forgets what earlier replays decided on updates filed after `moment`, so that a replay from
+ * there delivers them again, and takes them out of the Digests still to come. */
+export async function forgetReplayed(
+  moment: string,
+  {
+    now,
+    store,
+    scheduleDigest,
+  }: Pick<Delivery, 'now' | 'scheduleDigest'> & {
+    store: Pick<AmbientStore, 'forgetReplayed' | 'decisions'>;
+  }
+): Promise<void> {
+  const coming = store
+    .forgetReplayed(moment)
+    .filter(({ mode, deliveredAt }) => mode === 'digest' && Date.parse(deliveredAt) > now.getTime())
+    .map((decision) => decision.deliveredAt);
+  for (const time of new Set(coming)) {
+    const at = new Date(time);
+    await scheduleDigest(digestOf(store, at, now), at);
+  }
 }
 
 /** A policy's probability of each Delivery mode; the rules and the learned policy explore. */

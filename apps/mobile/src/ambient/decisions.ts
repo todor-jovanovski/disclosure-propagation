@@ -25,6 +25,9 @@ export type Decision = {
    * sample the very context the policy learns about (ADR-0024). */
   trigger: Trigger;
   policy: PolicyName;
+  /** Whether the app could not notify, for want of the permission, which left only the widget: the
+   * evaluation leaves such a decision out. Absent from logs older than the field. */
+  muted?: boolean;
   /** The mode used, its probability under the policy, and every mode's. */
   mode: Mode;
   propensity: number;

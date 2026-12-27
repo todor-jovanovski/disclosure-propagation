@@ -1,3 +1,4 @@
+import { createApiClient } from '@disprop/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import * as Notifications from 'expo-notifications';
 import { router } from 'expo-router';
@@ -7,11 +8,12 @@ import { AppState } from 'react-native';
 import { readPreferences } from '@/ambient/preferences';
 import { recordUse } from '@/ambient/sensing/device';
 import { startLearningPlaces, stopLearningPlaces } from '@/ambient/sensing/location';
-import { useSettings } from '@/settings/settings';
+import { onDecisionsChange } from '@/ambient/store';
+import { readAsOf, useSettings } from '@/settings/settings';
 import { checkInBackground } from '@/updates/background';
 import { allowNotifications, readResponse } from '@/updates/notifications';
 import { recordAnswer, registerForPushes } from '@/updates/push';
-import { runUpdateCheck } from '@/updates/run';
+import { refreshWidget, runUpdateCheck } from '@/updates/run';
 import type { Trigger } from '@/ambient/decisions';
 
 // While a replay's clock runs, the app checks as often as the moment moves.
@@ -45,10 +47,11 @@ export function useUpdates() {
         })
         .catch(() => undefined);
     if (openedByUser()) {
-      void allowNotifications().then((allowed) => {
-        if (allowed) void checkInBackground();
-        check('foreground');
-      });
+      void allowNotifications()
+        .catch(() => false)
+        .then(() => check('foreground'));
+      // The widget shows what waits without the permission to notify, too.
+      void checkInBackground();
     }
     // Background pushes reach the app whether or not it may show notifications.
     void registerForPushes();
@@ -65,6 +68,15 @@ export function useUpdates() {
     // A running replay's asOf changes every minute; its own timer checks then.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connection, running ? replay?.runningSince : asOf, queries]);
+
+  useEffect(() => {
+    if (connection === null) return;
+    const client = createApiClient(connection);
+    // An update opened in the app no longer waits on the widget.
+    return onDecisionsChange(
+      () => void refreshWidget(client, readAsOf() ?? undefined, new Date()).catch(() => undefined)
+    );
+  }, [connection]);
 
   useEffect(() => {
     if (!response) return;

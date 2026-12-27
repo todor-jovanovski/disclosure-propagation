@@ -787,6 +787,9 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   The serving database now turns them into fractions once.
 - 2026-12-27: The Implied move is the price of the at-the-money straddle that expires first after the release, over the stock's price, from Alpaca's free indicative quotes: Apple's for 31 December 2026 read 1.8% on 27 December.
 - 2026-12-27: Decision: live forecasts run in a loop of their own on a corpus of the last 800 days, and the Prospective forecast log chains each day's hash to the day before (ADR-0028).
+- 2026-12-27: Fixed, found by following each flow of the live system and the app from end to end rather than by tests: the app asked for the updates accepted since its last check, so a filing accepted at 22:22:05 and read by the pipeline at 22:23 was lost for good if the user looked at 22:22:30, which is when a user looks; it now asks for the past day and skips what its log has decided.
+  A replay could deliver each update once per installation, so a second rehearsal of the demo stayed silent; without the permission to notify, iOS accepted the notification and showed nothing while the log said "notified", which would have entered the field study as an ignored notification.
+  On the server, a repository in the middle of a rebase would have stopped the live forecasts, which waited for the commit of their hashes, and the live loops would each have used SEC's whole request limit.
 
 ## 10. Discussion, limitations and future work
 

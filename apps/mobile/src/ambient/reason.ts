@@ -5,7 +5,8 @@ import { MODES, RECEPTIVE, URGENT } from '@/ambient/policies';
 /** Why an update reached the user the way it did, in one sentence from what the policy read, so
  * that a delivery the user did not expect can be understood, and corrected in Settings. */
 export function deliveryReason(decision: Decision): string {
-  const { mode, probabilities, urgency, interruptibility, policy, context } = decision;
+  const { mode, probabilities, urgency, interruptibility, policy, context, muted } = decision;
+  if (muted) return 'It showed only on the widget because notifications are off for this app.';
   if (urgency >= URGENT) return 'It notified you because it could move your portfolio a lot.';
   if (policy === 'always') return 'It notified you because Delivery is set to always notify.';
   const likeliest = MODES.reduce((best, one) =>

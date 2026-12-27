@@ -57,6 +57,14 @@ Rules from the literature on receptivity to notifications give a score from 0 to
 An update of Urgency 0.5 or more always notifies, under every policy.
 The rules and the learned policy spread a share of their decisions, 10% by default, evenly over the three modes, and the app logs the probability of the mode it used: this keeps every mode possible in every context, which offline comparison needs.
 
+### Which updates
+
+Each check asks the API for the past day's updates and decides those that the log holds no decision on, oldest first.
+It asks for a day rather than for what is newer than the last check, because a filing joins the feed minutes after its acceptance, or hours when only EDGAR's daily index lists it, and a check in between would pass it by for good.
+Nothing filed before the app's first check is delivered, nor, in a replay, before the replay's moment.
+A replay that begins again delivers its updates again: what an earlier one decided on filings after its moment is forgotten.
+Without the permission to notify, an update goes to the widget and says why, and the evaluation leaves its decision out, since no policy had a choice.
+
 ### Rewards
 
 A decision earns 1 when the user opens its update within two hours of its delivery, from the notification, the Digest, the widget or anywhere in the app, and -0.5 when the user dismisses the notification or answers it "Not now"; anything else earns 0.
@@ -69,7 +77,7 @@ A cost for every notification left unopened was rejected: it would teach the pol
 The Digest is one notification at the user's Digest times (08:00 and 18:00 by default), rescheduled whenever an update joins it, listing its updates most urgent first; it opens the Updates screen.
 Each Digest time has its own notification, so an update waiting for a Digest at a time the user has since changed still comes at that time.
 On Android, without the exact-alarm permission that Android 14 and later deny by default, the system may show the Digest up to three quarters of the wait late; the log keeps the scheduled time.
-The widget shows the portfolio's value, its 1-day range in money, the next relevant Event, and the updates waiting, those delivered to the widget or the Digest and not yet opened; tapping it opens the Updates screen (calm technology, Weiser and Brown 1996).
+The widget shows the portfolio's value, its 1-day range in money, the next relevant Event, and the updates waiting, those delivered to the widget or the Digest and not yet opened; tapping it opens the Updates screen (calm technology, Weiser and Brown 1997).
 
 ### Saying why
 

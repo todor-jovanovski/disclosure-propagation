@@ -27,6 +27,9 @@ The home-screen widget, the ambient display, uses expo-widgets on iOS and Androi
 ## Consequences
 
 The learned policy keeps its state apart for replays, so that a replay never trains the live one.
+An update is delivered within a day of its filing or not at all: each check asks for the past day and skips what the log has decided, as the live pipeline's push does, since a feed read by acceptance time from the last check on would lose every filing that the pipeline reads after the check.
+A replay that begins again forgets what an earlier one decided on filings after its moment, so that a demo and the pilot can be repeated.
+Without the permission to notify, an update goes to the widget alone, and its decision is marked and left out of the evaluation.
 Android does not tell the app when a notification is swiped away, so there only "Not now" earns -0.5; and without the exact-alarm permission, which Android 14 and later deny by default, Android may show the Digest up to three quarters of the wait late, while the log keeps its scheduled time.
 The field study runs on an iPhone, where neither applies.
 Without remote push, the app decides only when the user opens it or when iOS runs its background check, whose timing follows how the user has used the app, so decision moments would follow the very context the policy learns about; waking the app as a filing arrives needs remote push, and so the paid Apple Developer Program, which the author chose on 16 December 2026; the live pipeline's silent pushes are decided in [ADR-0025](0025-live-filings-and-silent-push.md), and each decision logs what made the app check.

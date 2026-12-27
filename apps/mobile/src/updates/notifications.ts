@@ -59,6 +59,11 @@ export async function allowNotifications(): Promise<boolean> {
   return (await requestPermissionsAsync()).granted;
 }
 
+/** Whether the app has the permission to notify. */
+export async function mayNotify(): Promise<boolean> {
+  return (await getPermissionsAsync()).granted;
+}
+
 /** A notification's content: only the Event, as push notifications must carry (spec 17). An
  * urgent update's notification is Time Sensitive, so it reaches the user through a Focus; the
  * others wait as Focus decides, since Focus is part of the user's context. */
