@@ -3,6 +3,7 @@ from datetime import UTC, date, datetime, timedelta
 import polars as pl
 import pytest
 
+from disprop.share_counts import reported_counts
 from disprop.steps.universe import (
     ads_ratio_history,
     build_universe,
@@ -10,7 +11,6 @@ from disprop.steps.universe import (
     one_company_per_trade,
     program_history,
     session_owners,
-    share_history,
 )
 
 START = date(2019, 1, 1)
@@ -145,7 +145,7 @@ def test_universe_sizes_dual_class_and_depositary_shares_and_excludes_blank_chec
             traded("brka", "BRK.A", range(5), 600_000.0, volume=10),
             traded("brkb", "BRK.B", range(5), 400.0, volume=100_000),
             # TSMC: ordinary shares outstanding, ADSs of five shares each.
-            traded("tsm", "TSM", range(5), 200.0),
+            traded("tsm", "TSM", range(5), 200.0, volume=10_000_000),
             traded("spac", "SPAC", range(5), 10.0),
         ]
     )
@@ -191,7 +191,7 @@ def test_universe_sizes_dual_class_and_depositary_shares_and_excludes_blank_chec
         sessions,
         owned,
         sic,
-        share_history(facts, filings),
+        reported_counts(facts, filings),
         ads_ratio_history(cover_pages),
         program_history(depositary_ratios()),
         filed(1, 2, 3),
@@ -275,7 +275,7 @@ def test_a_title_without_a_ratio_takes_the_depositary_program_ratio_or_one() -> 
         sessions,
         owned,
         sic,
-        share_history(facts, filings),
+        reported_counts(facts, filings),
         ads_ratio_history(cover_pages),
         # TSMC's 2007 amendment states five shares per ADS; NOAH's program states none readably.
         program_history(depositary_ratios((1, -4000, 5.0), (3, -3000, None))),
@@ -306,14 +306,18 @@ def test_a_company_that_stopped_filing_leaves_the_universe() -> None:
             }
         )
     )
-    shares = pl.DataFrame(
-        schema={"cik": pl.Int64, "known_at": pl.Datetime("us", "UTC"), "shares": pl.Float64}
+    counts = pl.DataFrame(
+        schema={
+            "cik": pl.Int64,
+            "known_at": pl.Datetime("us", "UTC"),
+            "counts": pl.List(pl.Float64),
+        }
     )
     universe = build_universe(
         sessions,
         owned,
         sic,
-        shares,
+        counts,
         empty_titles,
         program_history(depositary_ratios()),
         filed(1, index=-10),

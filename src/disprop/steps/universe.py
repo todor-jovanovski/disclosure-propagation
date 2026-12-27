@@ -13,9 +13,9 @@ that is not a blank check (6770), a commodity pool (6221) or a closed-end fund o
 security still trading long after its company stopped filing carries a reused ticker (SunGard's
 SDS is now a ProShares fund, Blue Buffalo's BUFF an Innovator fund).
 
-Market capitalization multiplies the latest share count reported before the session (the cover
-page's, then the balance sheet's, then the weighted average for earnings per share) by the highest
-price per ordinary share among the company's traded classes. That values a company with several
+Market capitalization multiplies the latest share count reported before the session, at its right
+scale (`disprop.share_counts`), by the highest price per ordinary share among the company's traded
+classes. That values a company with several
 classes, whose share count is often a total in units of its most valuable class (Berkshire's in
 Class A shares), and an ADS, whose price covers several ordinary shares, at the right scale.
 
@@ -33,6 +33,7 @@ from disprop import checks
 from disprop.depositary import ordinary_shares_per_ads
 from disprop.ownership import stretches
 from disprop.pipeline import Context, Step
+from disprop.share_counts import reported_counts, share_history
 from disprop.steps.listings import (
     REPORT_FORMS,
     cover_symbols,
@@ -49,12 +50,6 @@ NOT_FILING = "not_filing"
 # Trades two companies' securities must share before one of them gives the shared sessions up;
 # shells trading 100 shares at $10 can coincide on a session or two.
 MIN_SHARED_TRADES = 3
-# Share counts by preference when several are reported in one filing.
-SHARE_CONCEPTS = {
-    "EntityCommonStockSharesOutstanding": 0,
-    "CommonStockSharesOutstanding": 1,
-    "WeightedAverageNumberOfSharesOutstandingBasic": 2,
-}
 
 UNIVERSE_SCHEMA: dict[str, pl.DataType] = {
     "session": pl.Date(),
@@ -271,43 +266,11 @@ def program_history(depositary_ratios: pl.DataFrame) -> pl.DataFrame:
     )
 
 
-def share_history(facts: pl.DataFrame, filings: pl.DataFrame) -> pl.DataFrame:
-    """Each company's reported share counts, timed by the acceptance of the reporting filing."""
-    accepted = filings.select("accession", "accepted_at")
-    return (
-        facts.filter(
-            pl.col("concept").is_in(list(SHARE_CONCEPTS)),
-            pl.col("unit") == "shares",
-            pl.col("value") > 0,
-        )
-        .join(accepted, on="accession", how="left")
-        .with_columns(
-            pl.coalesce(
-                "accepted_at",
-                # Filings outside the filings table are known by the end of their filing date.
-                (
-                    pl.col("filed").cast(pl.Datetime("us")) + pl.duration(days=1)
-                ).dt.replace_time_zone("UTC"),
-            ).alias("known_at"),
-            pl.col("concept").replace_strict(SHARE_CONCEPTS).alias("preference"),
-        )
-        .sort(
-            "cik",
-            "known_at",
-            "preference",
-            pl.col("period_end"),
-            descending=[False, False, False, True],
-        )
-        .unique(["cik", "known_at"], keep="first")
-        .select("cik", "known_at", pl.col("value").alias("shares"))
-    )
-
-
 def build_universe(
     traded: pl.DataFrame,
     owned: pl.DataFrame,
     sic_history: pl.DataFrame,
-    shares: pl.DataFrame,
+    counts: pl.DataFrame,
     ads_ratios: pl.DataFrame,
     programs: pl.DataFrame,
     filed: pl.DataFrame,
@@ -317,7 +280,7 @@ def build_universe(
 
     `traded` holds every traded session of every security (security, session, symbol, close,
     volume, ret); `owned` the company of each security's session (security, session, cik);
-    `shares` dated share counts (cik, known_at, shares); `ads_ratios` dated cover-page titles
+    `counts` each filing's share counts (`reported_counts`); `ads_ratios` dated cover-page titles
     (cik, symbol, known_at, ads_ratio, depositary_title); `programs` dated depositary ratios
     (cik, known_at, program_ratio); `filed` the acceptance of each filing (cik, known_at).
     """
@@ -350,7 +313,13 @@ def build_universe(
     primary = primary_classes(traded, owned).join(
         holdings.select("security", "session", "ads_ratio"), on=["security", "session"], how="left"
     )
-    with_shares = as_of(primary, shares, on="known_at", by="cik", value_columns=["shares"])
+    price = pl.when(~pl.col("unknown_ratio")).then(pl.col("price_per_share"))
+    sizes = primary.select("cik", "session", "dollar_volume").join(
+        per_share.select("cik", "session", price.alias("price_per_share")), on=["cik", "session"]
+    )
+    with_shares = as_of(
+        primary, share_history(counts, sizes), on="known_at", by="cik", value_columns=["shares"]
+    )
     with_sic = as_of(with_shares, sic_history, on="known_at", by="cik", value_columns=["sic"])
     with_filing = as_of(
         with_sic,
@@ -442,7 +411,7 @@ def _universe(context: Context, _: str) -> pl.DataFrame:
         traded,
         owned,
         context.tables.read("sic_history").select("cik", "known_at", "sic"),
-        share_history(context.tables.read("xbrl_facts"), filings),
+        reported_counts(context.tables.read("xbrl_facts"), filings),
         ads_ratio_history(cover_pages),
         program_history(context.tables.read("depositary_ratios")),
         filings.select("cik", pl.col("accepted_at").alias("known_at")),
@@ -452,7 +421,7 @@ def _universe(context: Context, _: str) -> pl.DataFrame:
 
 UNIVERSE = Step(
     name="universe",
-    version="10",
+    version="11",
     compute=_universe,
     partitions=lambda _: ["all"],
     inputs=(

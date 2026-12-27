@@ -334,6 +334,11 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   Completing the answers with each symbol's own trades and matching a company to every spell it was listed for (`disprop.histories`) took no new download.
   Together the corrections changed 231,000 company-days of 13.7 million: 189,999 gained by 742 companies, 26,040 taken from 236 that had carried another's trades, and 14,949 given the right ones, so the Universe holds 13,829,744 company-days of 8,845 companies.
   Of the 3,000 most traded symbols of each year, what stays out is meant to: funds, notes, preferred shares, business development companies, banks that file with bank regulators instead of the SEC (First Republic, Signature Bank, Bank OZK), and GGP of 2016 to 2018, whose ticker SEC's file gives to a registrant that stopped filing in 2010.
+- 2026-12-27: Fixed: share counts that filings tag at the wrong scale, found by listing the largest companies of three days: Arthur J. Gallagher would have been worth 20 quadrillion dollars from May to October 2020, British American Tobacco 90 quadrillion for a year, and Yum Brands, Edison International, Alcoa and Garmin likewise, while ConocoPhillips, Teva and Public Storage were worth a thousandth for a quarter.
+  In 374,023 filings' counts of 13,770 companies, 1,167 lie a power of a thousand from the company's count before.
+  A day's dollar volume over the capitalization tells which of the two is right: its median is 0.5%, 98% of company-days lie between 0.014% and 12%, and an error of a thousand leaves that range.
+  The rule corrects 42,772 company-days of 233 companies and leaves 16,196 of 93 without a size, whose only count is that of a shell from before the listing, such as Planet Fitness's 100 shares or Viatris's first three months.
+  The errors would have put these firms in the wrong size tercile and among the wrong Control firms, and one of them would have been the whole index-like portfolio, which weighs by capitalization.
 - 2026-12-27: Fixed before any outcome was computed: an outcome whose window reached past the last day of prices was summed over the days there were, so the Drift of the Final holdout's last 20 sessions would have been too small, and a live forecast could have read half a reaction; it is now unknown until the prices cover its window.
 
 ## 4. Measuring the company network (RQ1)
@@ -800,7 +805,7 @@ Filled in during implementation.
 
 - Delisted operating companies with recovered prices, 2016-2026: 2,472 of 2,521 (98.1%), by year 95-99% (`delisting_coverage` table), among those that filed a notice and a deregistration, which show the companies without prices too.
 - Prices: 23.1 million raw bars and 25.7 million bars traded under each symbol itself, 12,767 securities, one for each spell of trading (11,699 equity, 386 funds, 682 notes), 10,252 companies with equity, 16.5 million daily total returns, 99.93% of security-sessions with the symbol they traded under.
-- Universe size: 4,760 (June 2016) to 5,426 (June 2023) companies a day, 5,161 on 7 December 2026, 13.8 million company-days of 8,845 companies; without market capitalization on 1 June 2023: 260.
+- Universe size: 4,760 (June 2016) to 5,426 (June 2023) companies a day, 5,161 on 7 December 2026, 13.8 million company-days of 8,845 companies; without market capitalization on 1 June 2023: 263.
 - Results releases (8-K Item 2.02) of Universe companies since 2017: 162,031 by 6,235 companies before the histories were completed.
 - Baseline range coverage 2017-2026 on days without Events: 79.8% (80% range) and 94.9% (95% range) over one day, 79.9% and 94.9% over five; by size tercile 79.7-80.0%.
 - Forecasting feature tables: 13.8 million company-days and 2,748 sessions, 2016-2026; Events per week up to 1,512 (2022), 99.3% of them Earnings Events.
