@@ -22,14 +22,14 @@ class RateLimit:
     per_seconds: float
 
 
-# A schedule further ahead than this was written before the clock was set back.
+# A turn further ahead than this was taken before the clock was set back.
 _FURTHEST = 3600.0
 
 
 class _Schedule:
-    """Gives each request to a host its turn: `requests` at once, then one every
-    `per_seconds / requests`. Schedules kept in the same file share the limit, so that the live
-    loops and a backfill, each its own process, stay within it together."""
+    """Gives each request to a host its turn, so that no span of `per_seconds` holds more than
+    `requests`. Schedules kept in the same file share the limit, so that the live loops and a
+    backfill, each its own process, stay within it together."""
 
     def __init__(
         self,
@@ -38,36 +38,38 @@ class _Schedule:
         sleep: Callable[[float], None],
         file: Path | None,
     ) -> None:
-        self._interval = limit.per_seconds / limit.requests
-        self._burst = (limit.requests - 1) * self._interval
+        self._limit = limit
         self._clock = clock
         self._sleep = sleep
         self._file = file
-        self._due = 0.0
+        self._turns: list[float] = []
         self._lock = threading.Lock()
 
     def acquire(self) -> None:
         """Take the next turn and wait for it."""
         with self._lock:
             if self._file is None:
-                wait, self._due = self._turn(self._due)
+                wait = self._take(self._turns)
             else:
                 with self._file.open("a+") as file:
                     fcntl.flock(file, fcntl.LOCK_EX)
                     file.seek(0)
-                    wait, due = self._turn(float(file.read() or 0))
+                    turns = [float(line) for line in file]
+                    wait = self._take(turns)
                     file.seek(0)
                     file.truncate()
-                    file.write(repr(due))
+                    file.writelines(f"{turn!r}\n" for turn in turns)
         if wait > 0:
             self._sleep(wait)
 
-    def _turn(self, due: float) -> tuple[float, float]:
-        """How long to wait for the turn due at `due`, and when the one after it is due."""
+    def _take(self, turns: list[float]) -> float:
+        """Add the next turn to the latest ones; how long to wait for it."""
         now = self._clock()
-        if due < now or due - now > _FURTHEST:
-            due = now
-        return due - self._burst - now, due + self._interval
+        turns[:] = [turn for turn in turns if turn - now < _FURTHEST][-self._limit.requests :]
+        full = len(turns) == self._limit.requests
+        turn = max(now, turns[0] + self._limit.per_seconds) if full else now
+        turns.append(turn)
+        return turn - now
 
 
 class HttpError(RuntimeError):

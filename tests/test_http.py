@@ -42,14 +42,17 @@ def test_sends_user_agent_and_returns_body() -> None:
     assert seen["agent"] == "Test test@example.com"
 
 
-def test_rate_limit_spaces_requests_beyond_the_burst() -> None:
+def test_no_span_of_a_limits_length_holds_more_requests_than_it_allows() -> None:
     time = FakeTime()
     http = client(
         lambda _: httpx.Response(200), time, {"www.sec.gov": RateLimit(requests=2, per_seconds=1)}
     )
-    for _ in range(4):
+    sent = []
+    for pause in (0.0, 0.0, 0.0, 0.75, 0.0, 0.0):
+        time.now += pause
         http.get("https://www.sec.gov/x")
-    assert time.sleeps == pytest.approx([0.5, 0.5])
+        sent.append(time.now)
+    assert sent == pytest.approx([0.0, 0.0, 1.0, 1.75, 2.0, 2.75])
 
 
 def test_clients_that_keep_their_schedules_together_share_the_limit(tmp_path: Path) -> None:
@@ -67,14 +70,14 @@ def test_clients_that_keep_their_schedules_together_share_the_limit(tmp_path: Pa
         )
         for _ in range(2)
     )
-    for client in (one, other, one, other):
+    for client in (one, other, one, other, one):
         client.get("https://www.sec.gov/x")
-    assert time.sleeps == pytest.approx([0.5, 0.5])
+    assert time.sleeps == pytest.approx([1.0, 1.0])
 
     # A schedule written before the clock was set back does not hold the next request up.
-    (tmp_path / "limits" / "www.sec.gov").write_text(repr(time.now + 86_400))
+    (tmp_path / "limits" / "www.sec.gov").write_text(f"{time.now + 86_400}\n" * 2)
     one.get("https://www.sec.gov/x")
-    assert time.sleeps == pytest.approx([0.5, 0.5])
+    assert time.sleeps == pytest.approx([1.0, 1.0])
 
 
 def test_retries_transient_failures_and_honours_retry_after() -> None:
