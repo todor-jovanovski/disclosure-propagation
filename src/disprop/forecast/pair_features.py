@@ -311,16 +311,15 @@ def _company(context: Context, firms: pl.Series) -> pl.DataFrame:
     )
 
 
-def _pair_features(context: Context, corpus: str) -> pl.DataFrame:
+def features_of_pairs(
+    context: Context, corpus: str, pairs: pl.DataFrame, events: pl.DataFrame, cards: pl.DataFrame
+) -> pl.DataFrame:
+    """The features of some linked pairs from the store: `pairs` of the `event_pairs` schema,
+    their `events` (`event_id`, `day0`, `moment`, `cutoff`) and the Events' Shock `cards`."""
     tables = context.tables
     links = open_periods(tables)
-    pairs = tables.read("event_pairs", [corpus]).filter(pl.col("role").is_in(TARGET_ROLES))
     if links is None or pairs.is_empty():
         return pl.DataFrame(schema=PAIR_FEATURES_SCHEMA)
-    events = tables.read("events", [corpus], ["event_id", "day0", "first_accepted_at"]).rename(
-        {"first_accepted_at": "moment"}
-    )
-    cutoffs = tables.read("event_features", [corpus], ["event_id", "cutoff"])
     ciks = pl.concat([pairs.get_column("source_cik"), pairs.get_column("cik")]).unique()
     read = tables.partitions("unnamed_dependencies")
     reports = (
@@ -346,14 +345,29 @@ def _pair_features(context: Context, corpus: str) -> pl.DataFrame:
     )
     return pair_features(
         pairs,
-        events.join(cutoffs, on="event_id"),
+        events,
         _company(context, ciks),
         links,
         unnamed_shares(reports, dependencies),
-        target_mentions(tables.read("shock_cards", [corpus], MENTION_COLUMNS)),
+        target_mentions(cards),
         returns,
         peers,
         tables.read("sessions"),
+    )
+
+
+def _pair_features(context: Context, corpus: str) -> pl.DataFrame:
+    tables = context.tables
+    events = tables.read("events", [corpus], ["event_id", "day0", "first_accepted_at"]).rename(
+        {"first_accepted_at": "moment"}
+    )
+    cutoffs = tables.read("event_features", [corpus], ["event_id", "cutoff"])
+    return features_of_pairs(
+        context,
+        corpus,
+        tables.read("event_pairs", [corpus]).filter(pl.col("role").is_in(TARGET_ROLES)),
+        events.join(cutoffs, on="event_id"),
+        tables.read("shock_cards", [corpus], MENTION_COLUMNS),
     )
 
 

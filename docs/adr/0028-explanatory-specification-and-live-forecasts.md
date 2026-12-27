@@ -38,6 +38,8 @@ Everything here was written and tested on synthetic data before any outcome was 
 - `disprop forecast train` fits the evaluated forecaster on everything resolved by a day, as a version that is never changed; it needs the Final holdout opened, because it trains past its start.
 - A second loop, `disprop live forecast`, types new disclosures and forecasts them, because that takes minutes and polling EDGAR must not wait.
   It reads a corpus of its own, `live`: the Universe's disclosures of the last 800 days, live filings included.
+- A Pre-event forecast is made for every release that a calendar feed dates to the day, once the night's prices are in, and named `expected-<cik>-<date>` until the release gives it its Event.
+  Dates estimated from a company's past releases serve the app's calendar only, because they miss by days too often to forecast the reaction of one.
 - Each forecast is a line in the file of its day, and a closed day's hash covers the file and the hash before it, so a change to any day shows in every later one.
   The loop commits the hashes and never pushes: the push that dates them for others is the author's.
 
@@ -49,6 +51,7 @@ Everything here was written and tested on synthetic data before any outcome was 
 - Rewired placebos on a sample of the Events: the full run takes about thirteen hours on a laptop and resumes, so little is gained.
 - Forecasting inside the live loop: a busy evening would delay the polls, and with them the measured latency.
 - Hashing each forecast into git: thousands of commits a season for the same evidence.
+- Forecasting a release five sessions ahead, for the app's week: it would read less than the Pre-event forecasts whose coverage is evaluated, made the evening before.
 
 ## Consequences
 

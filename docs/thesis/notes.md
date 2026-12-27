@@ -321,6 +321,19 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   Alpaca's merger records are thin before 2020, so a performance delisting is recognized by what it is rather than by a missing merger: a Form 25 notice, no merger record, and a bankruptcy 8-K within a year or a median close below $1; that gives 733 securities of 2016-2026, 454 on Nasdaq and 279 on NYSE and NYSE American, 299 after a bankruptcy and 434 below the minimum bid.
   The exchange is the one whose CIK starts the notice's accession number, which moves a net 184 of them from NYSE to Nasdaq against the ticker files alone.
   Rejected: estimating the replacement from the sample's own delistings with known final prices, as the spec planned, since free prices end with the listing, so there are none.
+  With the histories completed the same day (below), the rule finds 756 securities, 463 on Nasdaq and 293 on NYSE and NYSE American, 302 after a bankruptcy.
+- 2026-12-27: Drawing NVIDIA's network in the app showed Micron missing from it, which no test had, and led to three corrections of who traded what (ADR-0029), all before any outcome was computed.
+  A delisting notice covers one class of shares: Micron, JPMorgan, Procter & Gamble, Dell and some 210 listed companies withdrew notes, warrants or a second listing and lost every Link for good; a delisting now also needs the shares to stop trading.
+  A company listed abroad puts its foreign symbol on its cover page: AirXpanders, listed in Sydney as AXP, held American Express's trades from July 2017 to February 2020; a security's trades now go to the companies whose claims on it are least contradicted.
+  Of 109 pairs of companies that carried the same trades on 4,162 company-days, none is left.
+- 2026-12-27: Alpaca's answer to a ticker's query is not the security's whole history, which checking the most traded symbols of each year against the Universe showed.
+  Only the spell of trading nearest the query's date was kept, so Super Micro had no prices before its delisting of August 2018, Core Scientific and Valaris none after their bankruptcies, and Sezzle a single day.
+  Answers are cut where a share's identifier changed, though the symbol traded on: Rite Aid's before April 2019, ArcelorMittal's and National Grid's before May 2017, TC Energy's before May 2019, Neogen's after September 2022.
+  And under a symbol a second company took, the first one's trades come before the second's, so old Dow Chemical, DuPont and Dow Inc. counted as one security, as did Hertz and Herc, and ModusLink and MeridianLink.
+  Completing the answers with each symbol's own trades and matching a company to every spell it was listed for (`disprop.histories`) took no new download.
+  Together the corrections changed 231,000 company-days of 13.7 million: 189,999 gained by 742 companies, 26,040 taken from 236 that had carried another's trades, and 14,949 given the right ones, so the Universe holds 13,829,744 company-days of 8,845 companies.
+  Of the 3,000 most traded symbols of each year, what stays out is meant to: funds, notes, preferred shares, business development companies, banks that file with bank regulators instead of the SEC (First Republic, Signature Bank, Bank OZK), and GGP of 2016 to 2018, whose ticker SEC's file gives to a registrant that stopped filing in 2010.
+- 2026-12-27: Fixed before any outcome was computed: an outcome whose window reached past the last day of prices was summed over the days there were, so the Drift of the Final holdout's last 20 sessions would have been too small, and a live forecast could have read half a reaction; it is now unknown until the prices cover its window.
 
 ## 4. Measuring the company network (RQ1)
 
@@ -761,7 +774,7 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   The estimate of 5 December, a billion input tokens and a few days, counted neither the instructions repeated in every window, nor Novelty, entity resolution and statement counterparties, nor the 6-Ks' long interim reports (a median of 47,600 characters of narrative among screened 6-Ks).
   Gemma 3 27B, the candidate from another family, activates all 27 billion parameters a token against gpt-oss-20b's 3.6 billion, so its full-corpus run would take several times longer on these cards, which the Research model's decision rule (accuracy alone) does not weigh.
 - 2026-12-20: Raw documents are kept compressed with zlib under the SHA-256 of their content: filed HTML shrinks 11.8-fold at 159 MB/s (300 random documents of the raw store), so the full corpus's documents, about 296 GB of annual reports (4.6 MB a filing) and 216 GB of disclosures (0.36 MB), would take about 43 GB, and compressing the raw store already held freed 11.7 GB of its 19 GB; archives, which steps open in place, stay as they came.
-- 2026-12-27: The Baseline ranges' own Track record, over windows without the company's Events, 2016-2026: the 80% ranges held 79.7% of the time over one day and 79.8% over five, the 95% ranges 94.8% both (`baseline_coverage`), which the app now shows by size and over time.
+- 2026-12-27: The Baseline ranges' own Track record, over windows without the company's Events, 2016-2026: the 80% ranges held 79.7% of the time over one day and 79.8% over five, the 95% ranges 94.8% both, before the histories were completed (`baseline_coverage`), which the app now shows by size and over time.
 - 2026-12-27: Fixed before any Link was served: the extraction states shares of revenue in percent and the API read them as fractions, so every stated share above 0.3% would have given a Link its full weight, and the app would have shown 6,500% of revenue.
   The serving database now turns them into fractions once.
 - 2026-12-27: The Implied move is the price of the at-the-money straddle that expires first after the release, over the stock's price, from Alpaca's free indicative quotes: Apple's for 31 December 2026 read 1.8% on 27 December.
@@ -784,12 +797,13 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
 
 Filled in during implementation.
 
-- Delisted operating companies with recovered prices, 2016-2026: 2,518 of 2,624 (96.0%), by year 93-98% (`delisting_coverage` table).
-- Prices: 22.9 million raw bars and 25.7 million bars traded under each symbol itself, 11,349 securities (10,615 equity, 367 funds, 367 notes), 10,178 companies with equity, 16.4 million daily total returns, 99.94% of security-sessions with the symbol they traded under.
-- Universe size: 4,601 (June 2016) to 5,377 (June 2023) companies a day, 5,061 on 7 December 2026; without market capitalization on 1 June 2023: 249.
-- Baseline range coverage 2017-2026 on days without Events: 79.9% (80% range) and 94.9% (95% range), one and five days (79.8% for the five-day 80% range since 2026-12-18); by size tercile 79.8-80.0%.
-- Forecasting feature tables: 13.7 million company-days and 2,748 sessions, 2016-2026; Events per week up to 1,506 (2022), 99.3% of them Earnings Events.
-- Performance delistings given a replacement return: 733 (454 on Nasdaq, 279 on NYSE and NYSE American; 299 after a bankruptcy).
+- Delisted operating companies with recovered prices, 2016-2026: 2,477 of 2,534 (97.7%), by year 95-99% (`delisting_coverage` table).
+- Prices: 23.1 million raw bars and 25.7 million bars traded under each symbol itself, 12,767 securities, one for each spell of trading (11,699 equity, 386 funds, 682 notes), 10,252 companies with equity, 16.5 million daily total returns, 99.93% of security-sessions with the symbol they traded under.
+- Universe size: 4,760 (June 2016) to 5,426 (June 2023) companies a day, 5,161 on 7 December 2026, 13.8 million company-days of 8,845 companies; without market capitalization on 1 June 2023: 260.
+- Results releases (8-K Item 2.02) of Universe companies since 2017: 162,031 by 6,235 companies before the histories were completed.
+- Baseline range coverage 2017-2026 on days without Events: 79.8% (80% range) and 94.9% (95% range) over one day, 79.9% and 94.9% over five; by size tercile 79.7-80.0%.
+- Forecasting feature tables: 13.8 million company-days and 2,748 sessions, 2016-2026; Events per week up to 1,512 (2022), 99.3% of them Earnings Events.
+- Performance delistings given a replacement return: 756 (463 on Nasdaq, 293 on NYSE and NYSE American; 302 after a bankruptcy).
 - Customers tagged by name in XBRL: 10,892 mentions, 4,565 with a share of revenue.
 - Daily returns corrected for corporate actions listed under the symbol a security had just left: 53 of 16.4 million; then for unconfirmed, misdated, duplicated and misattributed share changes, spin-offs recorded as splits and splits from restated XBRL facts: 1,167; share changes applied 3,635 (17 from restated facts), sessions suspect 616; unflagged in-Universe moves above +200% or below -75%: 1,093 (from 1,237), 1,039 of them on at least twice the usual volume.
 - Company-days of a company carrying another's trades, removed from the Universe: 18,284 (62 security pairs).

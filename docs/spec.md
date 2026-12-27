@@ -504,7 +504,7 @@ Quantiles at 5, 10, 25, 50, 75, 90 and 95% of the outcome predicted at each Pred
 - Research reports coverage at 50, 80, 90 and 95% per group, interval width, the interval score and pinball loss.
 - Baseline ranges for each holding and the portfolio over the next 1 and 5 trading days come from an exponentially weighted volatility model, conformally calibrated on days without Events: the multiplier of the horizon's volatility is the conformal quantile of standardized absolute returns resolved in the 12 months before each month, per size tercile.
 - Portfolio Impact ranges resample whole past Day 0 dates of the same regime: each holding takes the standardized error of a different firm of that date, a Source's or a Target's as the holding is, so same-day correlation is kept without a model of it.
-- The Network event calendar adds the forecasts of the coming five trading days' releases to the Baseline range in the same way.
+- The Network event calendar adds the forecasts made so far of the coming five trading days' releases to the Baseline range in the same way; a release still to come is forecast the evening before it.
 - Portfolio coverage is evaluated on random, sector-concentrated and index-like synthetic portfolios.
 - Every forecast shows the Track record of its Calibration group.
 
@@ -559,7 +559,7 @@ The architecture keeps every deferred item addable without restructuring:
 - Upcoming earnings dates and consensus come nightly from the Alpha Vantage and Finnhub free tiers where a key is set, with a history-based fallback labeled as estimated, and Implied moves of the coming week's releases from Alpaca's indicative option quotes.
 - New annual reports update Links in a nightly batch, which also refreshes Baseline ranges; headlines are fetched every half hour, as fiscal.ai publishes them in batches at about :01 and :31 past the hour.
 - Deployed models stay frozen with online recalibration; retraining creates a logged model version shown in the app.
-- A second loop types new Events and forecasts them (`disprop live forecast`), and every live forecast is written to the Prospective forecast log before its outcome exists, with a daily hash committed to git ([ADR-0028](adr/0028-explanatory-specification-and-live-forecasts.md)).
+- A second loop types new Events and forecasts them, and each morning the releases a calendar feed dates to the day (`disprop live forecast`), and every live forecast is written to the Prospective forecast log before its outcome exists, with a daily hash committed to git ([ADR-0028](adr/0028-explanatory-specification-and-live-forecasts.md)).
 - Monitoring covers pipeline failures, filings missing against the EDGAR daily index, coverage drift per Calibration group and latency; each live filing records when the system first read it and whether the feed listed it or only the daily index did, and the feed's listings when it first did, and the API's status reports the loop's latest poll, push and failure, and why the latest push reached no device if it did.
 
 ## 16. Product

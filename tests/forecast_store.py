@@ -356,6 +356,7 @@ def build(root: Path) -> Runner:
     write("sessions", sessions, "all")
     write("universe", universe, "all")
     write("company_features", company, "all")
+    write("regime_features", regime, "all")
     write("events", events)
     write(
         "disclosures", filed.select(DISCLOSURES_SCHEMA.keys()).cast(pl.Schema(DISCLOSURES_SCHEMA))

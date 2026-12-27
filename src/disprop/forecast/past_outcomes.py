@@ -142,8 +142,11 @@ def past_outcomes(
     )
 
 
-def _past_outcomes(context: Context, corpus: str) -> pl.DataFrame:
-    require_frozen()
+def past_inputs(
+    context: Context, corpus: str
+) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame, pl.DataFrame]:
+    """What `past_outcomes` reads of a corpus: its outcomes, its Events with their cutoffs and
+    windows' closes, which Targets had an Event of their own, and every measured firm's industry."""
     tables = context.tables
     closes = tables.read("sessions", columns=["session", "close_at"])
     events = (
@@ -151,13 +154,19 @@ def _past_outcomes(context: Context, corpus: str) -> pl.DataFrame:
         .rename({"cik": "source_cik"})
         .join(tables.read("event_features", [corpus], ["event_id", "cutoff"]), on="event_id")
         .join(closes.rename({"session": "window_end", "close_at": "closed_at"}), on="window_end")
+        .select("event_id", "source_cik", "cutoff", "closed_at")
     )
-    return past_outcomes(
+    return (
         tables.read("outcomes", [corpus]),
         events,
         tables.read("event_pairs", [corpus], ["event_id", "cik", "own_event"]),
         _industries(context, corpus),
     )
+
+
+def _past_outcomes(context: Context, corpus: str) -> pl.DataFrame:
+    require_frozen()
+    return past_outcomes(*past_inputs(context, corpus))
 
 
 def _industries(context: Context, corpus: str) -> pl.DataFrame:

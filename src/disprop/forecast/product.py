@@ -14,7 +14,8 @@ forecasts, and each forecast is appended to the Prospective forecast log before 
 
 A forecast is made once its inputs are: at the Event's first acceptance at the Release moment, four
 hours after the Announcement window's last close at Post-reaction, when the day's company features
-are known, and four hours after the last close before Day 0 at Pre-event.
+are known, and at Pre-event when the last session's before the release are. A live Pre-event
+forecast is made for a release that is expected (`disprop.forecast.expected`).
 
 All of it reads outcomes, so it waits for the Pre-registration tag, and the product's models, which
 are trained past the Final holdout's start, for the tag that opens it.
@@ -38,9 +39,13 @@ from disprop.forecast.conformal import (
     rearrange,
 )
 from disprop.forecast.content import content_partition
+from disprop.forecast.expected import as_happened, expected_releases
+from disprop.forecast.features import event_features
 from disprop.forecast.forecasters import FEATURES, Trial
 from disprop.forecast.forecasts import Run, periods
 from disprop.forecast.models import LEVELS, BoostedQuantiles
+from disprop.forecast.pair_features import MENTION_COLUMNS, features_of_pairs
+from disprop.forecast.past_outcomes import past_inputs, past_outcomes
 from disprop.forecast.rows import (
     ROW_INPUTS,
     ForecastRows,
@@ -62,8 +67,13 @@ from disprop.forecast.walkforward import (
     units_of_return,
     vix_terciles,
 )
+from disprop.outcomes import MIN_PRICE
+from disprop.pairs import PAIRS_SCHEMA, event_pairs
 from disprop.pipeline import Context, Step
 from disprop.preregistration import require_frozen, require_opened
+from disprop.steps.events import EVENTS_SCHEMA
+from disprop.steps.network import open_periods
+from disprop.steps.outcomes import every_event
 
 # When a session's company features are known: after-hours trading ends four hours after the close.
 SETTLED = timedelta(hours=4)
@@ -110,20 +120,6 @@ IMPACT_FORECASTS_SCHEMA: dict[str, pl.DataType] = {
 }
 
 
-def _closes(sessions: pl.DataFrame) -> pl.DataFrame:
-    """Each session's ordinal and close, and the close before it."""
-    return (
-        sessions.sort("session")
-        .with_row_index("ordinal")
-        .select(
-            pl.col("ordinal").cast(pl.Int64),
-            "session",
-            "close_at",
-            pl.col("close_at").shift(1).alias("close_before"),
-        )
-    )
-
-
 def served(
     task: ForecastTask,
     forecasts: pl.DataFrame,
@@ -137,18 +133,25 @@ def served(
     `forecasts` holds the `forecasts` columns, `explained` their attributions, `events` each
     Event's `event_id`, `cik` and `first_accepted_at`, and `sessions` the calendar.
     """
-    closes = _closes(sessions)
+    closes = sessions.sort("session").select(
+        pl.int_range(pl.len(), dtype=pl.Int64).alias("ordinal"), "session", "open_at", "close_at"
+    )
     made = {
-        Moment.PRE_EVENT: pl.col("close_before") + SETTLED,
+        Moment.PRE_EVENT: pl.col("settled_at"),
         Moment.RELEASE: pl.col("first_accepted_at"),
         Moment.POST_REACTION: pl.col("close_at") + SETTLED,
     }[task.moment]
+    settled = closes.select((pl.col("close_at") + SETTLED).alias("settled_at"))
     return (
         forecasts.join(
             events.select("event_id", pl.col("cik").alias("source_cik"), "first_accepted_at"),
             on="event_id",
         )
         .join(closes.drop("ordinal"), on="session")
+        # The Event's cutoff, before which its forecasts' inputs were known.
+        .with_columns(pl.min_horizontal("first_accepted_at", "open_at").alias("_cutoff"))
+        .sort("_cutoff")
+        .join_asof(settled, left_on="_cutoff", right_on="settled_at", allow_exact_matches=False)
         .join(
             closes.select(
                 pl.col("ordinal").alias("resolved"), pl.col("close_at").alias("resolved_at")
@@ -498,14 +501,170 @@ def latest_model(context: Context, corpus: str, task: ForecastTask) -> ProductMo
     return None if frame.is_empty() else ProductModel.of(frame)
 
 
+def _placeholders(context: Context, firms: pl.DataFrame, closed: pl.Series) -> pl.DataFrame:
+    """The firms (`event_id`, `cik`, `role`) that would qualify by their latest close, at least $5
+    in one of the last five sessions `closed`.
+
+    An outcome that is not known is no reason to leave a row out of a live forecast, so they stand
+    in the outcomes.
+    """
+    latest = (
+        context.tables.read("universe", columns=("session", "cik", "close"))
+        .sort("session")
+        .group_by("cik")
+        .agg(pl.col("close").last(), pl.col("session").last())
+    )
+    return (
+        firms.join(latest, on="cik")
+        .filter(pl.col("close") >= MIN_PRICE, pl.col("session") >= closed.sort().tail(5).min())
+        .select("event_id", "cik", "role", pl.lit(True).alias("qualified"))
+    )
+
+
+def _measured_firms(events: pl.DataFrame, pairs: pl.DataFrame) -> pl.DataFrame:
+    """Each Event's Source and Targets (`event_id`, `cik`, `role`)."""
+    return pl.concat(
+        [
+            events.select("event_id", "cik", pl.lit(SOURCE_ROLE).alias("role")),
+            pairs.filter(pl.col("role") != "control").select("event_id", "cik", "role").unique(),
+        ]
+    ).join(events.select("event_id"), on="event_id", how="semi")
+
+
+def due_releases(context: Context, corpus: str, now: datetime) -> pl.DataFrame:
+    """The releases expected today that are still to come, in the shape of the `events` table."""
+    tables = context.tables
+    feeds = tables.partitions("earnings_dates")
+    if not feeds:
+        return pl.DataFrame(schema=EVENTS_SCHEMA)
+    earnings = pl.col("event_class") == "earnings"
+    accepted = pl.col("first_accepted_at").alias("accepted_at")
+    released = pl.concat(
+        [
+            tables.read("event_filings").filter(earnings).select("cik", "accepted_at"),
+            tables.read("events", [corpus]).filter(earnings).select("cik", accepted),
+        ]
+    )
+    universe = tables.read("universe", columns=("session", "cik", "in_universe"))
+    latest = universe.filter(pl.col("session") == pl.col("session").max(), pl.col("in_universe"))
+    return expected_releases(
+        tables.read("earnings_dates", [max(feeds)]),
+        released,
+        latest.get_column("cik"),
+        tables.read("sessions"),
+        now,
+    )
+
+
+def pre_event_rows(
+    context: Context, corpus: str, task: ForecastTask, now: datetime
+) -> ForecastRows | None:
+    """The task's rows for the releases expected today, as their Events' would be before them."""
+    tables = context.tables
+    events = due_releases(context, corpus, now)
+    if events.is_empty():
+        return None
+    sessions = tables.read("sessions")
+    links = open_periods(tables)
+    pairs = (
+        pl.DataFrame(schema=PAIRS_SCHEMA)
+        if links is None
+        else event_pairs(
+            events,
+            links[1],
+            links[0],
+            # An Event whose Day 0 is to come has no control firms, which no forecast reads.
+            tables.read(
+                "universe", columns=("session", "cik", "in_universe", "sic", "market_cap", "close")
+            ).clear(),
+            every_event(context, corpus),
+            pl.DataFrame(schema={"cik": pl.Int64(), "reacting": pl.Date()}),
+            pl.DataFrame(schema={"cik": pl.Int64(), "created_at": pl.Datetime("us", "UTC")}),
+            sessions.select("session", "close_at"),
+        )
+    )
+    company = (
+        pl.scan_parquet(tables.glob("company_features"))
+        .filter(pl.col("cik").is_in(events.get_column("cik").implode()))
+        .collect()
+    )
+    state = event_features(
+        events,
+        events.rename({"event_id": "accession"}),
+        company,
+        tables.read("regime_features"),
+        sessions,
+    )
+    moments = state.select("event_id", "cutoff")
+    closed = sessions.filter(pl.col("close_at") + SETTLED <= now).get_column("session")
+    firms = _measured_firms(events, pairs)
+    content = [content_partition(corpus, content_moment(task.moment))]
+    return forecast_rows(
+        task,
+        _placeholders(context, firms, closed).with_columns(pl.lit(0.0).alias("announcement_car")),
+        events,
+        state,
+        events.select(
+            "event_id",
+            pl.col("first_accepted_at").alias("known_at"),
+            pl.lit("scheduled_release").alias("release_kind"),
+        ),
+        features_of_pairs(
+            context,
+            corpus,
+            pairs,
+            events.select("event_id", "day0", pl.col("first_accepted_at").alias("moment")).join(
+                moments, on="event_id"
+            ),
+            tables.read("shock_cards", [corpus], MENTION_COLUMNS).clear(),
+        ),
+        _past_of(context, corpus, firms, events, moments),
+        sessions,
+        tables.read("event_tone", content).clear(),
+    )
+
+
+def _past_of(
+    context: Context,
+    corpus: str,
+    firms: pl.DataFrame,
+    events: pl.DataFrame,
+    moments: pl.DataFrame,
+) -> pl.DataFrame:
+    """The past outcomes of some Events that have not happened, with those that have."""
+    outcomes, history, own, industries = past_inputs(context, corpus)
+    waiting = firms.select(
+        "event_id",
+        "cik",
+        "role",
+        pl.lit(None, pl.Float64).alias("announcement_car"),
+        pl.lit(True).alias("qualified"),
+    )
+    named = events.select(
+        "event_id",
+        pl.col("cik").alias("source_cik"),
+        pl.lit(None, pl.Datetime("us", "UTC")).alias("closed_at"),
+    ).join(moments, on="event_id")
+    codes = (
+        context.tables.read("universe", columns=("session", "cik", "sic"))
+        .sort("session")
+        .unique("cik", keep="last")
+        .select("cik", pl.col("sic").str.slice(0, 3).alias("sic3"))
+    )
+    return past_outcomes(
+        pl.concat([outcomes.select(waiting.columns), waiting]),
+        pl.concat([history, named.select(history.columns)]),
+        own,
+        pl.concat([industries, firms.select("event_id", "cik").unique().join(codes, on="cik")]),
+    ).join(events, on="event_id", how="semi")
+
+
 def live_rows(
     context: Context, corpus: str, task: ForecastTask, now: datetime
 ) -> ForecastRows | None:
-    """The task's rows for the live Events whose forecast is due by `now` and not yet resolved.
-
-    An outcome that is not known is no reason to leave a row out here, so each firm whose latest
-    close is at least $5 stands in the outcomes with a placeholder that nothing reads.
-    """
+    """The task's rows for the live Events whose forecast is due by `now` and not yet resolved."""
+    if task.moment is Moment.PRE_EVENT:
+        return pre_event_rows(context, corpus, task, now)
     tables = context.tables
     sessions = tables.read("sessions")
     closed = sessions.filter(pl.col("close_at") + SETTLED <= now).get_column("session")
@@ -516,30 +675,11 @@ def live_rows(
         events = events.filter(~pl.col("day0").is_in(closed.implode()))
     if events.is_empty():
         return None
-    known = tables.read("outcomes", [corpus])
-    pairs = tables.read("event_pairs", [corpus]).filter(pl.col("role") != "control")
-    firms = pl.concat(
-        [
-            events.select("event_id", "cik", pl.lit(SOURCE_ROLE).alias("role")),
-            pairs.select("event_id", "cik", "role").unique(),
-        ]
-    ).join(events.select("event_id"), on="event_id", how="semi")
-    latest = (
-        tables.read("universe", columns=("session", "cik", "close"))
-        .sort("session")
-        .group_by("cik")
-        .agg(pl.col("close").last(), pl.col("session").last())
-    )
-    recent = closed.sort().tail(5).min()
-    measured = (
-        firms.join(latest, on="cik")
-        .filter(pl.col("close") >= 5.0, pl.col("session") >= recent)
-        .select("event_id", "cik", "role", pl.lit(True).alias("qualified"))
-        .join(
-            known.select("event_id", "cik", "role", "announcement_car"),
-            on=["event_id", "cik", "role"],
-            how="left",
-        )
+    firms = _measured_firms(events, tables.read("event_pairs", [corpus]))
+    measured = _placeholders(context, firms, closed).join(
+        tables.read("outcomes", [corpus]).select("event_id", "cik", "role", "announcement_car"),
+        on=["event_id", "cik", "role"],
+        how="left",
     )
     if task.moment is Moment.POST_REACTION:
         measured = measured.filter(pl.col("announcement_car").is_not_null())
@@ -611,15 +751,22 @@ def live_forecasts(
     if not len(wanted):
         return pl.DataFrame(schema=LIVE_FORECASTS_SCHEMA)
     new = ForecastRows(task, rows.frame[wanted], rows.names, rows.groups, rows.features[wanted], {})
+    events = context.tables.read("events", [corpus])
     past = resolved_forecasts(
-        logged, context.tables.read("outcomes", [corpus]), task, model.version, moment
+        as_happened(logged, events),
+        context.tables.read("outcomes", [corpus]),
+        task,
+        model.version,
+        moment,
     )
     made, explained = predict(model, new, past)
+    if task.moment is Moment.PRE_EVENT:
+        events = due_releases(context, corpus, moment)
     shaped = served(
         task,
         made.with_columns(pl.lit(None, pl.Float64).alias("outcome")),
         explained,
-        context.tables.read("events", [corpus]),
+        events,
         context.tables.read("sessions"),
         model.version,
     ).with_columns(pl.lit(moment).cast(pl.Datetime("us", "UTC")).alias("known_at"))

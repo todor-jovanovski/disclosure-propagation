@@ -1,10 +1,11 @@
 """The live forecasts' loop (spec 15): it reads the new Events and forecasts them.
 
 It runs beside the live loop, since typing a disclosure takes minutes and polling must not wait.
-When the live loop has added filings, or a night has brought prices, it runs the backfill's own
-steps on the live corpus, which holds the Universe's disclosures of the last `LIVE_DAYS`, forecasts
-what is due with the latest model, appends each forecast to the Prospective forecast log and
-publishes. After midnight UTC it closes the day before in the log and commits the hash.
+When the live loop has added filings, or a night has brought prices and the day's calendar, it
+runs the backfill's own steps on the live corpus, which holds the Universe's disclosures of the
+last `LIVE_DAYS`, forecasts what is due with the latest model, the releases expected that day
+among it, appends each forecast to the Prospective forecast log and publishes. After midnight UTC
+it closes the day before in the log and commits the hash.
 """
 
 import logging
@@ -17,6 +18,7 @@ import polars as pl
 
 from disprop.api.publish import publish
 from disprop.api.settings import ApiSettings
+from disprop.forecast.expected import as_happened
 from disprop.forecast.product import LIVE_FORECASTS_SCHEMA, live_forecasts
 from disprop.forecast.prospective import HASHES, ForecastLog, commit
 from disprop.forecast.tasks import TASKS
@@ -46,7 +48,7 @@ FILING_STEPS = (
 )
 # Once a night brought prices, the annual reports filed since are read for Links first.
 NIGHTLY_STEPS = (*DOCUMENT_STEPS, "brand_names", *LINK_STEPS, *FILING_STEPS)
-WATCHED = ("live_filings", "universe", "product_models")
+WATCHED = ("live_filings", "universe", "earnings_dates", "product_models")
 
 
 @dataclass(frozen=True)
@@ -57,7 +59,10 @@ class ForecastReport:
 
 
 class ForecastLoop:
-    def __init__(self, settings: ApiSettings) -> None:
+    def __init__(
+        self, settings: ApiSettings, now: Callable[[], datetime] = lambda: datetime.now(UTC)
+    ) -> None:
+        self._now = now
         self._settings = settings.model_copy(update={"corpus": LIVE})
         self.log = ForecastLog(settings.forecast_log_dir, checkout() / HASHES)
         self._seen: dict[str, str] | None = None
@@ -76,16 +81,16 @@ class ForecastLoop:
             done = 0
             while cycles is None or done < cycles:
                 try:
-                    self.cycle(datetime.now(UTC))
+                    self.cycle()
                 except Exception:
                     log.exception("forecast cycle failed")
                 done += 1
                 if cycles is None or done < cycles:
                     sleep(CHECK_SECONDS)
 
-    def cycle(self, now: datetime) -> ForecastReport:
+    def cycle(self) -> ForecastReport:
         """Close past days, and if anything a forecast reads has changed, forecast and publish."""
-        closed = self.log.close(now.date())
+        closed = self.log.close(self._now().date())
         if closed:
             commit(checkout(), self.log.hashes, closed)
         runner = self.runner()
@@ -95,7 +100,8 @@ class ForecastLoop:
             return ForecastReport(0, False, closed)
         priced = self._seen is None or seen["universe"] != self._seen["universe"]
         run_stage(runner, NIGHTLY_STEPS if priced else FILING_STEPS)
-        made = self.forecast(runner.context, now)
+        # Reading the disclosures can take long, so the forecasts take the time from here.
+        made = self.forecast(runner.context, self._now())
         publish(tables, self._settings.serving_path)
         self._seen = seen
         log.info("forecast cycle: %d forecasts made", made)
@@ -109,7 +115,10 @@ class ForecastLoop:
             if new.height:
                 self.log.append(new)
                 made += new.height
-        logged = with_realized(self.log.read(), context.tables.read("outcomes", [LIVE]))
+        logged = with_realized(
+            as_happened(self.log.read(), context.tables.read("events", [LIVE])),
+            context.tables.read("outcomes", [LIVE]),
+        )
         context.tables.write("live_forecasts", LIVE, logged, f"log of {now.isoformat()}")
         return made
 
