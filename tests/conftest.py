@@ -15,3 +15,11 @@ def forecast_runner(tmp_path_factory: pytest.TempPathFactory) -> Runner:
     runner.run("event_tone")
     runner.run("pair_features")
     return runner
+
+
+@pytest.fixture(scope="module")
+def own_forecast_runner(
+    forecast_runner: Runner, tmp_path_factory: pytest.TempPathFactory
+) -> Runner:
+    """A copy of that store for a module whose tests write to it, which the others must not see."""
+    return forecast_store.copied(forecast_runner, tmp_path_factory.mktemp("own_forecast"))

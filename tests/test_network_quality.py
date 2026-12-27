@@ -96,14 +96,14 @@ def test_coverage_counts_links_no_baseline_holds() -> None:
     assert rows.filter(part="lift").item(0, "value") == pytest.approx(10.0)
 
 
-def test_the_network_is_compared_at_each_years_end(forecast_runner: Runner) -> None:
+def test_the_network_is_compared_at_each_years_end(own_forecast_runner: Runner) -> None:
     from disprop.hypotheses_report import network_report
 
-    tables = forecast_runner.context.tables
+    tables = own_forecast_runner.context.tables
     assert tables.read("filings").schema == pl.Schema(FILINGS_SCHEMA)
     pairs = concentration_pairs(pl.DataFrame(schema=CONCENTRATION_SCHEMA), lambda *_: None)
     tables.write("concentration_pairs", "all", pairs, "test")
-    forecast_runner.run("network_quality")
+    own_forecast_runner.run("network_quality")
     found = tables.read("network_quality").filter(measure="coverage", link_type="supply")
     # Every company supplies the next one, in another industry and an odd distance away.
     industry = found.filter(part="same_sic3")

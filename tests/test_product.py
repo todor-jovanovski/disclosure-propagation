@@ -55,19 +55,19 @@ SMALL = Trial(
 
 
 @pytest.fixture(scope="module")
-def trained(forecast_runner: Runner) -> Iterator[Runner]:
+def trained(own_forecast_runner: Runner) -> Iterator[Runner]:
     """The store with both tags set, a model of three tasks trained in September 2021."""
     small = replace(FEATURES, trials=(SMALL,), libraries=())
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(preregistration, "_has_tag", lambda repository, tag: True)
         patch.setitem(forecasters.FORECASTERS, "features", small)
         patch.setattr(product, "FEATURES", small)
-        forecast_runner.run("past_outcomes")
-        forecast_runner.run(
+        own_forecast_runner.run("past_outcomes")
+        own_forecast_runner.run(
             "product_models",
             [model_partition(CORPUS, task, TRAINED) for task in (PRIMARY, DRIFT, PRE_EVENT)],
         )
-        yield forecast_runner
+        yield own_forecast_runner
 
 
 def _empty_log() -> pl.DataFrame:

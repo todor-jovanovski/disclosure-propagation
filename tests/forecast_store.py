@@ -9,6 +9,7 @@ opposite one for a Competitor, under noise as wide as the firm's own volatility.
 comes from a price.
 """
 
+import shutil
 from collections.abc import Callable
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
@@ -325,13 +326,22 @@ def _write_prices(write: Callable[..., None], universe: pl.DataFrame, rng: np.ra
     write("gold_sample", pl.DataFrame(schema=SAMPLE_SCHEMA), "all")
 
 
+def _runner(root: Path) -> Runner:
+    settings = Settings(_env_file=None, data_dir=root, corpus=CORPUS)  # type: ignore[call-arg]
+    tables, raw = Tables(settings.tables_dir), RawStore(settings.raw_dir)
+    return Runner(build_registry(), Context(settings=settings, tables=tables, raw=raw))
+
+
+def copied(runner: Runner, root: Path) -> Runner:
+    """The runner's store in a folder of its own, for tests that write to it."""
+    shutil.copytree(runner.context.settings.data_dir, root, dirs_exist_ok=True)
+    return _runner(root)
+
+
 def build(root: Path) -> Runner:
     """The store up to the outcomes, with its runner; Event pairs come from their own step."""
-    settings = Settings(_env_file=None, data_dir=root, corpus=CORPUS)  # type: ignore[call-arg]
-    tables = Tables(settings.tables_dir)
-    runner = Runner(
-        build_registry(), Context(settings=settings, tables=tables, raw=RawStore(settings.raw_dir))
-    )
+    runner = _runner(root)
+    tables = runner.context.tables
 
     def write(dataset: str, frame: pl.DataFrame, partition: str = CORPUS) -> None:
         tables.write(dataset, partition, frame, "test")

@@ -72,7 +72,7 @@ def _linear_training(
 
 
 @pytest.fixture(scope="module")
-def compared(forecast_runner: Runner) -> Iterator[Runner]:
+def compared(own_forecast_runner: Runner) -> Iterator[Runner]:
     """The store with the Pre-registration frozen, the Final holdout closed, and two tasks
     forecast and compared."""
     with pytest.MonkeyPatch.context() as patch:
@@ -94,12 +94,12 @@ def compared(forecast_runner: Runner) -> Iterator[Runner]:
                 trials = _small_trials(name) if forecaster.follows is None else ()
                 small = replace(forecaster, trials=trials, libraries=())
                 patch.setitem(forecasters.FORECASTERS, name, small)
-        forecast_runner.run("past_outcomes")
+        own_forecast_runner.run("past_outcomes")
         for step in STEPS:
-            forecast_runner.run(step, _runs(step))
+            own_forecast_runner.run(step, _runs(step))
         for step in ("forecast_scores", "forecast_tests", "coverage_tests"):
-            forecast_runner.run(step, [*_spans(), *_spans(ABLATIONS)])
-        yield forecast_runner
+            own_forecast_runner.run(step, [*_spans(), *_spans(ABLATIONS)])
+        yield own_forecast_runner
 
 
 def _runs(step: str) -> list[str]:

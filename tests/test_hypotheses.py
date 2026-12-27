@@ -39,14 +39,14 @@ PARTITION = f"{CORPUS}-main"
 
 
 @pytest.fixture(scope="module")
-def tested(forecast_runner: Runner) -> Iterator[Runner]:
+def tested(own_forecast_runner: Runner) -> Iterator[Runner]:
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(
             preregistration, "_has_tag", lambda repository, tag: tag == preregistration.TAG
         )
         for step in ("explanatory_panel", "source_panel", "hypothesis_tests", "drift_portfolios"):
-            forecast_runner.run(step, [PARTITION])
-        yield forecast_runner
+            own_forecast_runner.run(step, [PARTITION])
+        yield own_forecast_runner
 
 
 def _tests(runner: Runner, **keys: str) -> pl.DataFrame:
