@@ -31,7 +31,6 @@ from disprop.sources.alpaca import NEWS_SCHEMA
 from disprop.steps.cards import SHOCK_CARDS_SCHEMA
 from disprop.steps.classification import CLASSES_SCHEMA
 from disprop.steps.context_feeds import UPCOMING_SCHEMA
-from disprop.steps.coverage import DELISTING_FORMS, DEREGISTRATION_FORMS
 from disprop.steps.disclosures import SIX_K_FORMS
 from disprop.steps.events import event_disclosures
 from disprop.steps.figures import GUIDANCE_SCHEMA, RELEASE_KINDS_SCHEMA, REPORTED_FIGURES_SCHEMA
@@ -42,7 +41,7 @@ from disprop.steps.statements import SHOCK_STATEMENTS_SCHEMA, UNMASKED_QUOTES_SC
 from disprop.tables import Tables
 
 # Raised whenever the serving tables change shape, so the API refuses a file it cannot read.
-SERVING_VERSION = 4
+SERVING_VERSION = 5
 
 # The pipeline tables that the Research model's steps feed, with their steps' schemas.
 MODEL_TABLES: dict[str, dict[str, pl.DataType]] = {
@@ -199,9 +198,9 @@ SERVING_TABLES = (
         """,
     ),
     # Each annual report's evidence of a Link, known at the report's acceptance, its percentages
-    # as fractions, as the API states every share. The API computes
-    # the Validity periods open at its moment from the evidence, reports and delistings known
-    # then, since a delisting is only confirmed by a deregistration that may come months later.
+    # as fractions, as the API states every share. The API computes the Validity periods open at
+    # its moment from the evidence, reports and delistings known then, since a delisting shows
+    # only once its filings are in and the shares have stopped trading.
     ServingTable(
         "link_evidence",
         ("link_evidence",),
@@ -214,15 +213,11 @@ SERVING_TABLES = (
     ),
     ServingTable("link_reports", ("annual_reports", "resolved_link_records"), build=_link_reports),
     ServingTable(
-        "delisting_filings",
-        ("filings", "live_filings"),
-        f"""
-        SELECT cik, form, accepted_at FROM (
-            SELECT cik, accession, form, accepted_at FROM {{filings}}
-            UNION SELECT cik, accession, form, accepted_at FROM {{live_filings}}
-        )
-        WHERE form IN ({", ".join(f"'{form}'" for form in DELISTING_FORMS + DEREGISTRATION_FORMS)})
-        ORDER BY cik, accepted_at
+        "delistings",
+        ("delistings",),
+        """
+        SELECT cik, ended_at, delisted_from, delisted_to FROM {delistings}
+        ORDER BY cik, delisted_from
         """,
     ),
     # The filings since the last bulk file, with when the system read each and what listed it: the
@@ -282,11 +277,6 @@ SERVING_TABLES = (
         SELECT {", ".join(IMPACT_FORECASTS_SCHEMA)}, true AS live FROM {{live_forecasts}}
         ORDER BY event_id, known_at
         """,
-    ),
-    ServingTable(
-        "sic_history",
-        ("sic_history",),
-        "SELECT cik, known_at, sic FROM {sic_history} ORDER BY cik, known_at",
     ),
     # How the reports that name an External entity spell it, known at each report's acceptance.
     ServingTable(

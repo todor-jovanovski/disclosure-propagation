@@ -26,11 +26,10 @@ from disprop import checks
 from disprop.baseline_networks import pair_correlations
 from disprop.forecast.features import latest_known
 from disprop.forecast.tasks import TARGET_ROLES
-from disprop.pairs import confirmed_delistings
 from disprop.pipeline import Context, Read, Step
 from disprop.product_similarity import PRODUCT_PEERS_SCHEMA, peers_at
 from disprop.steps.links import UNNAMED_SCHEMA
-from disprop.steps.network import renewal_periods
+from disprop.steps.network import open_periods
 
 # The Target's company features a pair carries, as `target_<name>`.
 COMPANY_COLUMNS: dict[str, pl.DataType] = {
@@ -92,28 +91,17 @@ PAIR_FEATURES_SCHEMA: dict[str, pl.DataType] = {
 }
 
 
-def open_link_counts(
-    firms: pl.DataFrame, periods: pl.DataFrame, delistings: pl.DataFrame
-) -> pl.Series:
-    """How many Links with other Listed firms each `cik` of `firms` had open at its `moment`.
-
-    `periods` holds the Links' renewal periods and `delistings` the confirmed delistings, which end
-    a firm's Links once confirmed, as `disprop.pairs` reads them.
-    """
-    confirmed = delistings.group_by("cik").agg(pl.col("confirmed_at").min())
-    ends = periods.filter(pl.col("a_cik").is_not_null(), pl.col("b_cik").is_not_null())
-    for side in ("a_cik", "b_cik"):
-        ends = ends.join(
-            confirmed.rename({"cik": side, "confirmed_at": f"{side}_end"}), on=side, how="left"
-        )
-    ends = ends.with_columns(
-        pl.min_horizontal("valid_to", "a_cik_end", "b_cik_end").alias("end_at")
-    ).filter(pl.col("end_at") > pl.col("valid_from"))
+def open_link_counts(firms: pl.DataFrame, periods: pl.DataFrame) -> pl.Series:
+    """How many Links with other Listed firms each `cik` of `firms` had open at its `moment`,
+    from the Links' `periods` while both firms were listed."""
+    linked = periods.filter(pl.col("a_cik").is_not_null(), pl.col("b_cik").is_not_null())
     changes = pl.concat(
         [
-            ends.select(pl.col(side).alias("cik"), pl.col(at).alias("at"), pl.lit(step).alias("by"))
+            linked.select(
+                pl.col(side).alias("cik"), pl.col(at).alias("at"), pl.lit(step).alias("by")
+            )
             for side in ("a_cik", "b_cik")
-            for at, step in (("valid_from", 1), ("end_at", -1))
+            for at, step in (("valid_from", 1), ("valid_to", -1))
         ]
     )
     counts = (
@@ -204,7 +192,6 @@ def pair_features(
     events: pl.DataFrame,
     company: pl.DataFrame,
     links: tuple[pl.DataFrame, pl.DataFrame],
-    delistings: pl.DataFrame,
     shares: pl.DataFrame,
     mentions: pl.DataFrame,
     returns: pl.DataFrame,
@@ -215,8 +202,9 @@ def pair_features(
 
     `events` holds each Event's `event_id`, `day0`, `moment` (its first acceptance) and `cutoff`;
     `company` the company features with each session's `sic3`; `links` the Link evidence and the
-    Links' renewal periods; `shares` and `mentions` as the functions above give them; `returns` the
-    Universe's daily returns; `peers` the product-similarity peers; and `calendar` the sessions.
+    Links' periods while both firms were listed; `shares` and `mentions` as the functions above
+    give them; `returns` the Universe's daily returns; `peers` the product-similarity peers; and
+    `calendar` the sessions.
     """
     evidence, periods = links
     rows = (
@@ -250,7 +238,7 @@ def pair_features(
         )
         .join(mentions, on=["event_id", "cik"], how="left")
     )
-    rows = rows.with_columns(open_link_counts(rows, periods, delistings))
+    rows = rows.with_columns(open_link_counts(rows, periods))
     rows = pair_correlations(returns, rows, calendar)
     rows = _product_peers(rows, peers)
     return (
@@ -325,7 +313,7 @@ def _company(context: Context, firms: pl.Series) -> pl.DataFrame:
 
 def _pair_features(context: Context, corpus: str) -> pl.DataFrame:
     tables = context.tables
-    links = renewal_periods(tables)
+    links = open_periods(tables)
     pairs = tables.read("event_pairs", [corpus]).filter(pl.col("role").is_in(TARGET_ROLES))
     if links is None or pairs.is_empty():
         return pl.DataFrame(schema=PAIR_FEATURES_SCHEMA)
@@ -361,7 +349,6 @@ def _pair_features(context: Context, corpus: str) -> pl.DataFrame:
         events.join(cutoffs, on="event_id"),
         _company(context, ciks),
         links,
-        confirmed_delistings(tables.read("filings", columns=("cik", "form", "accepted_at"))),
         unnamed_shares(reports, dependencies),
         target_mentions(tables.read("shock_cards", [corpus], MENTION_COLUMNS)),
         returns,
@@ -384,7 +371,7 @@ PAIR_FEATURES = Step(
         "link_evidence",
         "resolved_link_records",
         "annual_reports",
-        "filings",
+        "delistings",
         "unnamed_dependencies",
         "shock_cards",
         "product_similarity",

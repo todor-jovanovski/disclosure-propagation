@@ -440,15 +440,8 @@ class View:
             ),
             self.frame(
                 """
-                SELECT cik, form, accepted_at FROM delisting_filings
-                WHERE cik IN (SELECT unnest($ciks::BIGINT[])) AND accepted_at <= $moment
-                """,
-                known,
-            ),
-            self.frame(
-                """
-                SELECT cik, known_at, sic FROM sic_history
-                WHERE cik IN (SELECT unnest($ciks::BIGINT[])) AND known_at <= $moment
+                SELECT cik, ended_at, delisted_from, delisted_to FROM delistings
+                WHERE cik IN (SELECT unnest($ciks::BIGINT[])) AND delisted_from <= $moment
                 """,
                 known,
             ),

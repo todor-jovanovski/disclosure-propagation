@@ -6,6 +6,7 @@ import numpy as np
 import polars as pl
 import pytest
 
+from disprop.delistings import DELISTINGS_SCHEMA
 from disprop.figures import Fact
 from disprop.fundamentals import (
     H1_PAIRS_SCHEMA,
@@ -19,7 +20,7 @@ from disprop.fundamentals import (
     quarter_moment,
 )
 from disprop.network import LINK_EVIDENCE_SCHEMA, LINKS_SCHEMA
-from disprop.pairs import confirmed_delistings
+from disprop.pairs import while_listed
 from disprop.preregistration import NotFrozenError
 from disprop.surprises import quarter_index
 
@@ -112,6 +113,7 @@ def test_pairs_are_supply_links_open_at_the_quarter_end_with_ranked_unlinked_pee
         ],
         schema=LINKS_SCHEMA,
     )
+    periods = while_listed(periods, pl.DataFrame(schema=DELISTINGS_SCHEMA))
     evidence = pl.DataFrame(
         [
             dict.fromkeys(LINK_EVIDENCE_SCHEMA)
@@ -130,14 +132,10 @@ def test_pairs_are_supply_links_open_at_the_quarter_end_with_ranked_unlinked_pee
             for cik, cap in caps.items()
         ]
     )  # fmt: skip
-    no_filings = pl.DataFrame(
-        schema={"cik": pl.Int64(), "form": pl.String(), "accepted_at": pl.Datetime("us", "UTC")}
-    )
 
     pairs = h1_pairs(
         [date(2021, 3, 31), date(2021, 12, 31), date(2022, 3, 31)],
         periods,
-        confirmed_delistings(no_filings),
         evidence,
         universe,
     )

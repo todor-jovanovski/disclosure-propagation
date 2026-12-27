@@ -47,7 +47,7 @@ from disprop.hypotheses import (
 )
 from disprop.intensities import MAGNITUDE_WEIGHTS
 from disprop.outcomes import outcomes
-from disprop.pairs import confirmed_delistings, event_pairs
+from disprop.pairs import event_pairs, while_listed
 from disprop.pipeline import Context, Read, Step
 from disprop.preregistration import (
     FINAL_HOLDOUT_START,
@@ -374,8 +374,7 @@ def _rewired(context: Context, corpus: str, events: pl.DataFrame, seed: int) -> 
     ).unique()
     return event_pairs(
         events,
-        placebo.select(periods.columns),
-        confirmed_delistings(tables.read("filings", columns=("cik", "form", "accepted_at"))),
+        while_listed(placebo.select(periods.columns), tables.read("delistings")),
         evidence,
         tables.read(
             "universe", columns=("session", "cik", "in_universe", "sic", "market_cap", "close")
@@ -537,7 +536,7 @@ PLACEBO_TESTS = Step(
         "link_evidence",
         "resolved_link_records",
         "annual_reports",
-        "filings",
+        "delistings",
         "universe",
         "company_features",
         "product_similarity",

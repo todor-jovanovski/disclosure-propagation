@@ -20,6 +20,7 @@ from disprop.api.app import create_app
 from disprop.api.models import Holdings, Position
 from disprop.api.publish import publish
 from disprop.api.state import HoldingsStore
+from disprop.delistings import delistings
 from disprop.tables import Tables
 from tests import serving_store
 from tests.serving_store import (
@@ -71,8 +72,11 @@ def known_at(tables: Tables, moment: datetime, root: Path) -> Tables:
         "disclosure_screens": tables.read("disclosure_screens").filter(
             pl.col("accepted_at") <= moment
         ),
-        "filings": tables.read("filings").filter(pl.col("accepted_at") <= moment),
-        "sic_history": tables.read("sic_history").filter(pl.col("known_at") <= moment),
+        "delistings": delistings(
+            serving_store.delisting_filings().filter(pl.col("accepted_at") <= moment),
+            tables.read("universe").filter(pl.col("session").is_in(closed.implode())),
+            sessions,
+        ),
         "annual_reports": tables.read("annual_reports").filter(pl.col("accepted_at") <= moment),
         "link_evidence": tables.read("link_evidence").filter(pl.col("accepted_at") <= moment),
         "shock_cards": _cards_known_at(tables.read("shock_cards"), moment),
@@ -219,7 +223,7 @@ def test_the_moments_exercise_what_they_should(store: tuple[Tables, TestClient])
         links = answers(full, moment)["/v1/companies/1"][1]["network"]["links"]
         return [link["name"] for link in links if link["role"] == "competitor"]
 
-    # Gamma's delisting notice came on 3 October; its deregistration confirmed it on 1 November.
+    # Gamma's last trade and delisting notice came on 3 October, its deregistration on 1 November.
     assert competitors(at(date(2022, 10, 27), 21, 5)) == ["Gamma Holdings"]
     assert competitors(at(date(2022, 11, 15), 15)) == []
     assert all(status == 200 for status, _ in answers(full, MOMENTS[-1]).values())

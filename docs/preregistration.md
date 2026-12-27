@@ -27,8 +27,8 @@ Hypotheses that belonged to deferred parts of the design (Market nodes, two-hop 
 
 - Events are the Universe's Earnings Events and Material Events with Day 0 from 2017-01-01 (spec 4.1, 4.2), as the `events` table builds them; the Final holdout holds those with Day 0 from 2024-11-01 and is opened exactly once, with frozen models, by the tag `final-holdout`, without which the Predictive track's steps leave its Events out.
 - A filing several registrants file together counts once, for the one in the Universe when it was accepted, the largest by market capitalization if several were.
-- An Event's Targets are the Listed firms linked to its Source by a Link open at its first acceptance as known then: renewal periods from the evidence and reports filed by then, and a firm's delisting ending its Links only once its deregistration was filed by then (`disprop.pairs`).
-- A Target's role is its relation to the Source: Supplier, Customer or Competitor; its Link attributes are the strongest of the two sides' latest evidence filed by then.
+- An Event's Targets are the Listed firms linked to its Source by a Link open at its first acceptance as known then: renewal periods from the evidence and reports filed by then, except while either firm was known to be delisted: a notice and a deregistration within four months of it filed, and no trade of its shares for five sessions (`disprop.pairs`, `disprop.delistings`).
+- A Target's role is its relation to the Source: Supplier, Customer or Competitor; its Link attributes are the strongest of the two sides' latest evidence filed by then within the Link's current Validity period.
 - A Target qualifies if its price was at least $5 at the close before Day 0 and it traded on Day 0; one with its own Event overlapping the Source's Announcement window is kept with a flag and left out of Transfer estimation.
 - Each linked pair gets up to three Control pairs: Universe firms of the Target's SIC three-digit industry on Day 0, unlinked to the Source, qualifying as Targets do, without an Event of their own overlapping the window, nearest in log market capitalization before Day 0 within 0.5, ties to the lower CIK.
 

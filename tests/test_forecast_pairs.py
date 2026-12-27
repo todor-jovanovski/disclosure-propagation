@@ -20,7 +20,6 @@ from disprop.forecast.pair_features import (
 from disprop.forecast.past_outcomes import PAST_EVENTS, past_outcomes
 from disprop.network import validity_periods
 from disprop.outcomes import OUTCOMES_SCHEMA
-from disprop.pairs import confirmed_delistings
 from disprop.pipeline import Runner
 from disprop.preregistration import NotFrozenError
 from disprop.steps.links import UNNAMED_SCHEMA
@@ -32,14 +31,7 @@ def at(year: int, month: int = 1, day: int = 1) -> datetime:
     return datetime(year, month, day, tzinfo=UTC)
 
 
-NO_DELISTINGS = confirmed_delistings(
-    pl.DataFrame(
-        schema={"cik": pl.Int64(), "form": pl.String(), "accepted_at": pl.Datetime("us", "UTC")}
-    )
-)
-
-
-def test_open_links_are_counted_at_each_moment_until_a_delisting_is_confirmed() -> None:
+def test_open_links_with_listed_firms_are_counted_at_each_moment() -> None:
     periods = pl.DataFrame(
         {
             "a_cik": [1, 1, 2, 1],
@@ -50,18 +42,14 @@ def test_open_links_are_counted_at_each_moment_until_a_delisting_is_confirmed() 
         schema_overrides={"valid_from": pl.Datetime("us", "UTC"),
                           "valid_to": pl.Datetime("us", "UTC")},
     )  # fmt: skip
-    delistings = pl.DataFrame(
-        {"cik": [3], "notice": [at(2021, 12)], "confirmed_at": [at(2022, 3)]}
-    ).cast({"notice": pl.Datetime("us", "UTC"), "confirmed_at": pl.Datetime("us", "UTC")})
-    moments = [at(2019), at(2020, 7), at(2021), at(2022, 2), at(2022, 4)]
+    moments = [at(2019), at(2020, 7), at(2021), at(2022, 2), at(2023)]
     firms = pl.DataFrame({"cik": [1] * 5, "moment": moments}).cast(
         {"moment": pl.Datetime("us", "UTC")}
     )
 
-    counts = open_link_counts(firms, periods, delistings)
+    counts = open_link_counts(firms, periods)
 
-    # The Link to 2 ends as 2021 starts, that to 3 only once its delisting is confirmed, and the
-    # Link to an External entity never counts.
+    # The Link to 2 ends as 2021 starts, and the Link to an External entity never counts.
     assert counts.to_list() == [0, 2, 1, 1, 0]
 
 
@@ -173,7 +161,6 @@ def _inputs(runner: Runner, until: datetime | None = None) -> dict:
         .join(tables.read("event_features").select("event_id", "cutoff"), on="event_id"),
         "company": known(company, "known_at").select("cik", "known_at", "sic3", *COMPANY_COLUMNS),
         "links": (evidence, validity_periods(evidence, reports, no_ends)),
-        "delistings": NO_DELISTINGS,
         "shares": unnamed_shares(
             reports, known(tables.read("unnamed_dependencies"), "accepted_at")
         ),

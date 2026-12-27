@@ -3,9 +3,9 @@
 An Event's Targets are the Listed firms linked to its Source by a Link open at the Event's first
 acceptance, the Release moment. Whether a Link is open then depends only on what was known then:
 its renewals are known when the reports that make them are filed, so the periods computed from all
-evidence agree with those computed from the evidence known at the moment, but a delisting ends a
-firm's Links at its notice only once a deregistration confirms it, which may come months later.
-So Links are open by their renewal periods, unless a firm's delisting was confirmed by then.
+evidence agree with those computed from the evidence known at the moment, but a delisting shows
+only once its filings are in and the firm's shares have stopped trading, which may take months. So
+Links are open by their renewal periods, except while either firm was known to be delisted.
 
 A Target's role is its relation to the Source: its Supplier, its Customer or its Competitor. Each
 Link attribute is the strongest of the two sides' latest evidence known at the moment.
@@ -23,12 +23,9 @@ close, known only for windows that start once the headlines do (29 April 2026), 
 news has no earlier archive.
 """
 
-from datetime import timedelta
-
 import polars as pl
 
-from disprop.network import LEVELS
-from disprop.steps.coverage import DELISTING_FORMS, DEREGISTRATION_FORMS, DEREGISTRATION_WINDOW
+from disprop.network import LEVELS, stated_attributes
 
 CONTROL_TOLERANCE = 0.5
 CONTROLS = 3
@@ -60,45 +57,46 @@ PAIRS_SCHEMA: dict[str, pl.DataType] = {
 NEWS_FORMS = ("8-K", "6-K")
 
 
-def confirmed_delistings(filings: pl.DataFrame) -> pl.DataFrame:
-    """Each delisting notice that a deregistration followed, with when that was known (`cik`,
-    `notice`, `confirmed_at`)."""
-    notices = filings.filter(pl.col("form").is_in(DELISTING_FORMS)).select(
-        "cik", pl.col("accepted_at").alias("notice")
+def _listed_spans(delistings: pl.DataFrame) -> pl.DataFrame:
+    """The spans in which each firm that was ever delisted was not known to be (`cik`, `since`,
+    `until`), null where a span has no start or no end."""
+    ordered = delistings.sort("cik", "delisted_from")
+    before = ordered.select(
+        "cik",
+        pl.col("delisted_to").shift(1).over("cik").alias("since"),
+        pl.col("delisted_from").alias("until"),
     )
-    deregistrations = filings.filter(pl.col("form").is_in(DEREGISTRATION_FORMS)).select(
-        "cik", pl.col("accepted_at").alias("deregistered")
-    )
-    return (
-        notices.join(deregistrations, on="cik")
-        .filter(
-            pl.col("deregistered").is_between(
-                pl.col("notice") - timedelta(days=30), pl.col("notice") + DEREGISTRATION_WINDOW
+    after = ordered.unique("cik", keep="last").filter(pl.col("delisted_to").is_not_null())
+    return pl.concat([before, after.select("cik", since="delisted_to")], how="diagonal")
+
+
+def while_listed(periods: pl.DataFrame, delistings: pl.DataFrame) -> pl.DataFrame:
+    """The Links' periods without the time in which either firm was known to be delisted, each
+    with `evidenced_from`, when its period began.
+
+    `periods` holds the Links' renewal periods (the `links` schema, computed without delistings)
+    and `delistings` the `delistings` table.
+    """
+    spans = _listed_spans(delistings)
+    periods = periods.with_columns(pl.col("valid_from").alias("evidenced_from"))
+    for firm in ("a_cik", "b_cik"):
+        periods = (
+            periods.join(spans, left_on=firm, right_on="cik", how="left")
+            .with_columns(
+                pl.max_horizontal("valid_from", "since").alias("valid_from"),
+                pl.min_horizontal("valid_to", "until").alias("valid_to"),
             )
+            .filter(pl.col("valid_from") < pl.col("valid_to"))
+            .drop("since", "until")
         )
-        .group_by("cik", "notice")
-        .agg(pl.max_horizontal("notice", "deregistered").min().alias("confirmed_at"))
-    )
+    return periods
 
 
-def _ended_by(rows: pl.DataFrame, delistings: pl.DataFrame, column: str) -> pl.Series:
-    """Whether the firm in `column` had a delisting confirmed by each row's moment."""
-    ended = (
-        rows.select("_row", pl.col(column).alias("cik"), "moment")
-        .join(delistings, on="cik")
-        .filter(pl.col("confirmed_at") <= pl.col("moment"), pl.col("notice") <= pl.col("moment"))
-        .get_column("_row")
-        .unique()
-    )
-    return rows.get_column("_row").is_in(ended.implode())
-
-
-def links_at(events: pl.DataFrame, periods: pl.DataFrame, delistings: pl.DataFrame) -> pl.DataFrame:
+def links_at(events: pl.DataFrame, periods: pl.DataFrame) -> pl.DataFrame:
     """Each Event's Links open at its moment, with the Target and its role.
 
-    `events` holds `event_id`, `cik` (the Source) and `moment`; `periods` the Links' renewal
-    periods (the `links` schema, computed without delisting ends); `delistings` the confirmed
-    delistings.
+    `events` holds `event_id`, `cik` (the Source) and `moment`, and `periods` the Links' periods
+    while both firms were listed (`while_listed`).
     """
     sides = []
     for source, target, role in (("a_cik", "b_cik", "customer"), ("b_cik", "a_cik", "supplier")):
@@ -113,6 +111,7 @@ def links_at(events: pl.DataFrame, periods: pl.DataFrame, delistings: pl.DataFra
                 "moment",
                 "valid_from",
                 "valid_to",
+                "evidenced_from",
             )
         )
     competition = periods.filter(pl.col("link_type") == "competition")
@@ -129,17 +128,13 @@ def links_at(events: pl.DataFrame, periods: pl.DataFrame, delistings: pl.DataFra
                 "moment",
                 "valid_from",
                 "valid_to",
+                "evidenced_from",
             )
         )
-    open_then = (
+    return (
         pl.concat(sides)
         .filter(pl.col("valid_from") <= pl.col("moment"), pl.col("valid_to") > pl.col("moment"))
-        .with_row_index("_row")
-    )
-    ended = _ended_by(open_then, delistings, "source_cik") | _ended_by(open_then, delistings, "cik")
-    return (
-        open_then.filter(~ended)
-        .drop("_row", "valid_from", "valid_to")
+        .drop("valid_from", "valid_to")
         .unique(["event_id", "cik", "role", "link_id"])
     )
 
@@ -147,10 +142,11 @@ def links_at(events: pl.DataFrame, periods: pl.DataFrame, delistings: pl.DataFra
 def with_attributes(pairs: pl.DataFrame, evidence: pl.DataFrame) -> pl.DataFrame:
     """Each pair with its Link's attributes from each side's latest evidence known at its moment.
 
-    `evidence` is the `link_evidence` table: one row per Link and report, by its discloser.
+    `evidence` is the `link_evidence` table: one row per Link and report, by its discloser. What
+    a side said before the Link's current period began has lapsed, so it does not count.
     """
     latest = (
-        pairs.select("event_id", "cik", "source_cik", "link_id", "moment")
+        pairs.select("event_id", "cik", "source_cik", "link_id", "moment", "evidenced_from")
         .join(evidence.select("link_id", "discloser").unique(), on="link_id")
         .sort("moment")
         .join_asof(
@@ -161,30 +157,14 @@ def with_attributes(pairs: pl.DataFrame, evidence: pl.DataFrame) -> pl.DataFrame
             strategy="backward",
             check_sortedness=False,
         )
-        .filter(pl.col("accepted_at").is_not_null())
+        .filter(pl.col("accepted_at") >= pl.col("evidenced_from"))
     )
-    strongest = [
-        pl.col(attribute)
-        .replace_strict(levels, list(range(len(levels))), default=None)
-        .max()
-        .alias(f"_{attribute}")
-        for attribute, levels in LEVELS.items()
-    ]
-    flows = pl.col("flow").sort_by("accepted_at", descending=True)
     attributes = latest.group_by("event_id", "cik", "link_id").agg(
-        flows.first().alias("flow"),
-        pl.col("revenue_share").max(),
+        *stated_attributes(),
         (pl.col("discloser") == pl.col("source_cik")).any().alias("disclosed_by_source"),
         (pl.col("discloser") == pl.col("cik")).any().alias("disclosed_by_target"),
-        *strongest,
     )
-    named = attributes.with_columns(
-        pl.col(f"_{attribute}")
-        .replace_strict(list(range(len(levels))), levels, default=None)
-        .alias(attribute)
-        for attribute, levels in LEVELS.items()
-    ).drop([f"_{attribute}" for attribute in LEVELS])
-    return pairs.join(named, on=["event_id", "cik", "link_id"], how="left")
+    return pairs.join(attributes, on=["event_id", "cik", "link_id"], how="left")
 
 
 def own_events(pairs: pl.DataFrame, windows: pl.DataFrame, events: pl.DataFrame) -> pl.Series:
@@ -308,7 +288,6 @@ def control_candidates(
 def event_pairs(
     events: pl.DataFrame,
     periods: pl.DataFrame,
-    delistings: pl.DataFrame,
     evidence: pl.DataFrame,
     universe: pl.DataFrame,
     every_event: pl.DataFrame,
@@ -319,6 +298,7 @@ def event_pairs(
     """Every Event's linked pairs and its control firms' candidates.
 
     `events` holds the Events (`event_id`, `cik`, `first_accepted_at`, `day0`, `window_end`);
+    `periods` the Links' periods while both firms were listed, `evidence` the Link evidence;
     `universe` the company panel (`session`, `cik`, `in_universe`, `sic`, `market_cap`,
     `close`); `every_event` every firm's Events (`cik`, `day0`, `window_end`); `filed` every
     firm's 8-Ks and 6-Ks with their first reacting session (`cik`, `reacting`); `headlines` the
@@ -327,7 +307,7 @@ def event_pairs(
     """
     moments = events.select("event_id", "cik", pl.col("first_accepted_at").alias("moment"))
     windows = events.select("event_id", "day0", "window_end")
-    linked = with_attributes(links_at(moments, periods, delistings), evidence)
+    linked = with_attributes(links_at(moments, periods), evidence)
     panel = (
         universe.sort("cik", "session")
         .with_columns(

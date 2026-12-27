@@ -46,6 +46,7 @@ LINK_STEPS = (
     "unnamed_dependencies",
     "resolved_link_records",
     "link_evidence",
+    "delistings",
     "links",
 )
 # The forecasts' and the hypotheses' rows, which hold no outcome.

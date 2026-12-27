@@ -71,6 +71,12 @@ Each Digest time has its own notification, so an update waiting for a Digest at 
 On Android, without the exact-alarm permission that Android 14 and later deny by default, the system may show the Digest up to three quarters of the wait late; the log keeps the scheduled time.
 The widget shows the portfolio's value, its 1-day range in money, the next relevant Event, and the updates waiting, those delivered to the widget or the Digest and not yet opened; tapping it opens the Updates screen (calm technology, Weiser and Brown 1996).
 
+### Saying why
+
+The Updates screen gives each update's reason in one sentence, from what the policy read when it decided: "It waited for the Digest because your calendar had you busy", or "It came this way at random, as a few updates do so that delivery policies can be compared".
+A system that acts on its own guesses about the user's situation should be intelligible: the user must be able to see what it took them to be doing, and correct it (Bellotti and Edwards 2001; Lim, Dey and Avrahami 2009 found that explanations of why raise understanding and trust).
+Corrections are the switches of each sense, the quiet hours, the places and the policy itself, all under Settings, Delivery.
+
 ### Privacy
 
 Raw readings, locations included, stay in the sensing modules on the phone, and the decision log keeps only what the policy read, such as "home" or "walking".
@@ -82,6 +88,7 @@ The log leaves the phone only when the user exports it from Settings, as JSON Li
 - Reasoning under uncertainty about the user's state: Interruptibility from imperfect context, and Thompson sampling over the policy's uncertainty.
 - Proactivity, and adaptivity through learning from feedback.
 - Unobtrusiveness through calm technology: the widget and the Digest.
+- Intelligibility: every delivery says why it came the way it did, from what was sensed.
 - Privacy by design: raw context never leaves the device.
 
 ## Boundaries
@@ -108,9 +115,9 @@ Steps 1 to 3 of the [Smart Mobile Applications demo](smart-mobile-applications.m
 1. In Settings, Delivery, choose the Rules policy, and under Context turn on Motion, Places and Calendar; each asks for its permission.
 2. Run the clock from `2022-05-25 22:15` (Central European Summer Time, as in that demo): the moment advances in real time, and at 22:22 NVIDIA's release arrives with a Baseline Urgency of about 0.23, 17 hours before the market opens.
    With the app open the user counts as receptive and it notifies; with the phone put away in quiet hours or a calendar event, it waits for the Digest.
-3. Tap "Not now" on a notification, or open one: the Updates screen lists each update with its Delivery mode and Urgency, and Settings counts the decisions settled.
+3. Tap "Not now" on a notification, or open one: the Updates screen, behind the bell, lists each update with its Delivery mode, its Urgency and why it came that way, and Settings, Delivery counts the decisions settled.
 4. Add the Portfolio widget to the home screen: it shows the portfolio's value, its range for the day and the updates waiting.
-5. Export the decision log from Settings and run `pnpm --filter @disprop/mobile evaluate` on it.
+5. Export the decision log from Settings, Delivery and run `pnpm --filter @disprop/mobile evaluate` on it.
 
 ## Status
 
@@ -118,6 +125,7 @@ Steps 1 to 3 of the [Smart Mobile Applications demo](smart-mobile-applications.m
 - [x] Context sensing and the context model: motion, places learned on the device, calendar, charging, app use, time and quiet hours
 - [x] Rule policy, Interruptibility rules, the Digest and the widget (iOS and Android)
 - [x] Decision and response log with propensities, rewards, and its export
+- [x] Each update's reason in the app, from the context the policy read
 - [x] Learned policy: linear Thompson sampling with exploration and the urgent guardrail
 - [x] Offline evaluation: IPS, SNIPS, doubly robust and the behavior measures, as a script on the exported log
 - [x] A running replay, for the demo and for testing the policy against the real timing of a past season

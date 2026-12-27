@@ -3,8 +3,9 @@ from datetime import UTC, date, datetime
 
 import polars as pl
 
+from disprop.delistings import DELISTINGS_SCHEMA
 from disprop.network import LINK_EVIDENCE_SCHEMA, LINKS_SCHEMA
-from disprop.pairs import confirmed_delistings, event_pairs, links_at, with_attributes
+from disprop.pairs import event_pairs, links_at, while_listed, with_attributes
 
 MOMENT = datetime(2022, 5, 3, 20, tzinfo=UTC)
 DAY0 = date(2022, 5, 4)
@@ -41,33 +42,60 @@ PERIODS = pl.DataFrame(
         # Not open at the moment: lapsed before it, or known only after it.
         period("s15", "supply", 1, 5, at(2019), at(2021)),
         period("s16", "supply", 1, 6, at(2022, 6), at(2024)),
-        # Its Target's delisting was confirmed only after the moment, so it was open then.
+        # Its Target's delisting was known only after the moment, so it was open then.
         period("s17", "supply", 1, 7, at(2021), at(2023)),
-        # Its Target's delisting was confirmed before the moment.
+        # Its Target's delisting was known before the moment.
         period("s18", "supply", 1, 8, at(2021), at(2023)),
+        # Its Target was delisted for a while before the moment and trades again.
+        period("s19", "supply", 1, 9, at(2021), at(2023)),
     ],
     schema=LINKS_SCHEMA,
 )
-FILINGS = pl.DataFrame(
-    {
-        "cik": [7, 7, 8, 8],
-        "form": ["25-NSE", "15-12B", "25-NSE", "15-12B"],
-        "accepted_at": [at(2022, 4), at(2022, 7), at(2022, 2), at(2022, 3)],
-    }
+
+
+def delisted(*spells: tuple[int, datetime, datetime | None]) -> pl.DataFrame:
+    return pl.DataFrame(
+        [
+            {"cik": cik, "notice": since, "ended_at": since, "delisted_from": since,
+             "delisted_to": until}
+            for cik, since, until in spells
+        ],
+        schema=DELISTINGS_SCHEMA,
+    )  # fmt: skip
+
+
+OPEN = while_listed(
+    PERIODS,
+    delisted((7, at(2022, 7), None), (8, at(2022, 3), None), (9, at(2021, 6), at(2021, 9))),
 )
 
 
 def test_targets_are_the_firms_linked_then_each_by_its_relation_to_the_source() -> None:
     events = pl.DataFrame({"event_id": ["e"], "cik": [1], "moment": [MOMENT]})
 
-    found = links_at(events, PERIODS, confirmed_delistings(FILINGS))
+    found = links_at(events, OPEN)
 
     assert sorted(found.select("cik", "role").rows()) == [
         (2, "customer"),
         (3, "supplier"),
         (4, "competitor"),
         (7, "customer"),
+        (9, "customer"),
     ]
+
+
+def test_a_link_closes_only_while_either_firm_is_known_to_be_delisted() -> None:
+    spans = OPEN.filter(pl.col("link_id").is_in(["s18", "s19"])).select(
+        "link_id", "valid_from", "valid_to"
+    )
+    assert spans.sort("link_id", "valid_from").rows() == [
+        ("s18", at(2021), at(2022, 3)),
+        ("s19", at(2021), at(2021, 6)),
+        ("s19", at(2021, 9), at(2023)),
+    ]
+    # The Source's own delisting closes its Links as well, on either side of them.
+    alone = while_listed(PERIODS, delisted((1, at(2021, 2), None)))
+    assert alone.filter(pl.col("valid_to") > at(2021, 2)).is_empty()
 
 
 def evidence(link_id: str, discloser: int, accepted: datetime, **fields: object) -> dict:
@@ -87,7 +115,14 @@ def evidence(link_id: str, discloser: int, accepted: datetime, **fields: object)
 
 def test_attributes_are_the_strongest_of_each_sides_latest_evidence_known_then() -> None:
     pairs = pl.DataFrame(
-        {"event_id": ["e"], "source_cik": [1], "cik": [2], "link_id": ["s12"], "moment": [MOMENT]}
+        {
+            "event_id": ["e"],
+            "source_cik": [1],
+            "cik": [2],
+            "link_id": ["s12"],
+            "moment": [MOMENT],
+            "evidenced_from": [at(2021)],
+        }
     )
     rows = pl.DataFrame(
         [
@@ -104,8 +139,35 @@ def test_attributes_are_the_strongest_of_each_sides_latest_evidence_known_then()
 
     assert found["supplier_dependency"] == "mentioned"
     assert found["customer_dependency"] == "sole_source"
-    assert found["specificity"] is None and found["flow"] == "goods"
+    assert found["specificity"] == "not_applicable" and found["flow"] == "goods"
     assert found["disclosed_by_source"] and found["disclosed_by_target"]
+
+    # Of a Link that started again in 2022, what the Target said the year before has lapsed.
+    again = pairs.with_columns(pl.lit(at(2022, 2)).alias("evidenced_from"))
+    renewed = with_attributes(again, rows).row(0, named=True)
+    assert renewed["customer_dependency"] == "not_applicable"
+    assert renewed["disclosed_by_source"] and not renewed["disclosed_by_target"]
+
+
+def test_a_side_that_leaves_the_flow_open_yields_to_the_one_that_states_it() -> None:
+    pairs = pl.DataFrame(
+        {
+            "event_id": ["e"],
+            "source_cik": [1],
+            "cik": [2],
+            "link_id": ["s12"],
+            "moment": [MOMENT],
+            "evidenced_from": [at(2021)],
+        }
+    )
+    rows = pl.DataFrame(
+        [
+            evidence("s12", 1, at(2021, 3), flow="goods"),
+            evidence("s12", 2, at(2021, 9), flow="unknown"),
+        ],
+        schema=LINK_EVIDENCE_SCHEMA,
+    )
+    assert with_attributes(pairs, rows).item(0, "flow") == "goods"
 
 
 def test_control_firms_are_the_nearest_unlinked_industry_peers_without_events_of_their_own() -> (
@@ -175,8 +237,7 @@ def test_control_firms_are_the_nearest_unlinked_industry_peers_without_events_of
 
     pairs = event_pairs(
         events,
-        PERIODS.filter(pl.col("link_id").is_in(["s12", "s31"])),
-        confirmed_delistings(FILINGS),
+        OPEN.filter(pl.col("link_id").is_in(["s12", "s31"])),
         pl.DataFrame(schema=LINK_EVIDENCE_SCHEMA),
         universe,
         every_event,
@@ -196,15 +257,18 @@ def test_control_firms_are_the_nearest_unlinked_industry_peers_without_events_of
     # Linked in a second role, the Target keeps the same candidates, each once.
     twice = event_pairs(
         events,
-        pl.concat(
-            [
-                PERIODS.filter(pl.col("link_id") == "s12"),
-                pl.DataFrame(
-                    [period("c12", "competition", 1, 2, at(2021), at(2023))], schema=LINKS_SCHEMA
-                ),
-            ]
+        while_listed(
+            pl.concat(
+                [
+                    PERIODS.filter(pl.col("link_id") == "s12"),
+                    pl.DataFrame(
+                        [period("c12", "competition", 1, 2, at(2021), at(2023))],
+                        schema=LINKS_SCHEMA,
+                    ),
+                ]
+            ),
+            delisted(),
         ),
-        confirmed_delistings(FILINGS),
         pl.DataFrame(schema=LINK_EVIDENCE_SCHEMA),
         universe,
         every_event,
@@ -229,8 +293,7 @@ def test_control_firms_are_the_nearest_unlinked_industry_peers_without_events_of
     # Before the headlines begin, whether a firm had one is unknown.
     early = event_pairs(
         events,
-        PERIODS.filter(pl.col("link_id").is_in(["s12", "s31"])),
-        confirmed_delistings(FILINGS),
+        OPEN.filter(pl.col("link_id").is_in(["s12", "s31"])),
         pl.DataFrame(schema=LINK_EVIDENCE_SCHEMA),
         universe,
         every_event,

@@ -64,6 +64,7 @@ NIGHTLY_STEPS = (
     "securities",
     "daily_returns",
     "universe",
+    "delistings",
     "baseline_ranges",
     "baseline_coverage",
     "correlation_partners",

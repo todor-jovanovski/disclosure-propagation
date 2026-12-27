@@ -108,10 +108,13 @@ A headline counts for a company only if its symbol was one of the company's tick
 - Listed firms are operating companies with SEC filings whose shares trade on NYSE, Nasdaq or NYSE American, including ADRs of foreign private issuers.
 - Blank-check companies (SIC 6770), funds, ETFs, closed-end funds and over-the-counter stocks are excluded.
 - A company is listed only while it files with the SEC: a security still trading more than 400 days after its company's last filing carries a reused ticker and leaves the Universe.
-- Listing periods come from a point-in-time ticker map built from XBRL cover-page symbols, archived SEC ticker files and SEC's current ticker list, with end dates from Form 25 notices, joined to Alpaca bars by symbol and date.
+- Listing periods come from a point-in-time ticker map built from XBRL cover-page symbols, archived SEC ticker files, SEC's current ticker list and, for a delisted company none of them names, the symbol its last annual report states, joined to Alpaca bars by symbol and date.
+- The prices of a company that stopped reporting are asked for as of two weeks before its end, because SEC's file kept its ticker for years, when another company may trade under it, and those of a symbol that first traded after it was sighted as of that session.
+- A security that several companies' symbols find belongs, session by session, to the companies whose claims on it are least contradicted: a cover page or SEC's ticker file showing a company with the symbol the security traded under that day is a claim, and a cover page naming other symbols only a denial ([ADR-0029](adr/0029-who-holds-a-security.md)).
+- While a company holds a security that its cover pages name as its shares, the others that they never do, preferred shares and notes known from SEC's ticker file alone, are none of its classes.
 - A security's symbol on each session is the one its trades were reported under, which Alpaca's bars of each symbol by itself, without its symbol mapping, date exactly, because Alpaca's rename records start in 2019 and SEC's ticker file kept former tickers for years.
 - A trade belongs to one company: where Alpaca's history of a ticker runs on into its next holder's trades, so that two companies' securities carry the same bars, the company with the latest evidence of holding its security keeps them.
-- A security that a company's symbols find but that is a fund or exchange-traded or listed notes belongs to no company: notes by the company's cover-page titles, a security still trading also by its name in Alpaca's asset list or its symbol in SEC's fund ticker file, and one that stopped trading by its symbol in an archived capture of the fund ticker file taken while it traded.
+- A security that a company's symbols find but that is a fund or exchange-traded or listed notes belongs to no company: notes by the company's cover-page titles, a security still trading also by its name in Alpaca's asset list or its symbol in SEC's fund ticker file, and one that stopped trading by its symbol in an archived capture of the fund ticker file taken while it traded; the issuer of an exchange-traded note still trading has issued every other security of its that no cover page names as shares.
 - Subsidiaries are merged into their listed parent, and a registrant that files its reports together with another lists no symbol that SEC's ticker file maps only to the other, so a utility's subsidiary never carries the utility's shares.
 - Market capitalization multiplies the latest share count known before the session by the price per ordinary share; a depositary share's ratio comes from its cover-page title when stated, else from its program's Form F-6 registrations, and a foreign issuer without a program lists its ordinary shares.
 - A Target qualifies for an Event if its price was at least $5 at the close before Day 0 and it traded on Day 0.
@@ -253,12 +256,13 @@ These rules seed the annotation guide.
 ### 5.6 Aggregation and Validity periods
 
 - A Link's Validity period starts at the Knowledge time of its earliest supporting filing.
-- It ends when neither firm's next annual report re-confirms it, or when either firm delists or merges.
+- It ends when neither firm's next annual report re-confirms it, or at the last trade of either firm's shares when it delists or merges.
 - Evidence not renewed within 15 months expires.
 - Only annual reports read for Links count as next reports, so a firm whose reports are not read neither renews a Link nor ends it, and evidence after a firm has delisted is ignored.
 - When both firms disclose the same relationship, the Link keeps both sides' Dependency.
-- Each report's evidence keeps the strongest statement of each attribute among its passages, and a Link's attributes at a moment come from each side's latest evidence before it.
-- The Links at a moment are computed from the evidence, the reports read for Links and the delistings known then, because a delisting counts only once its deregistration is filed, which may be months after the notice that ends the Link.
+- Each report's evidence keeps the strongest statement of each attribute among its passages, and a Link's attributes at a moment come from each side's latest evidence before it within the current Validity period; the flow is the latest one stated.
+- The Links at a moment are computed from the evidence, the reports read for Links and the delistings known then.
+- A company is delisted when a notice (Form 25) and a deregistration (Form 15) within four months of it are filed and its shares have not traded for five sessions, until they trade again: each notice covers one class, and some 210 listed companies withdrew notes, warrants or a second listing and trade on ([ADR-0029](adr/0029-who-holds-a-security.md)).
 
 ### 5.7 Baseline networks
 
@@ -563,15 +567,18 @@ The architecture keeps every deferred item addable without restructuring:
 
 This section and 16.3 are the Smart Mobile Applications course component.
 
+Every screen leads with a sentence that answers its question, and shows what supports it below.
+
 | Screen | Contents |
 |---|---|
-| Portfolio | Holdings and watchlist, each with its Baseline range and next relevant Event with its date (marked estimated when applicable) and that Event's Expected impact and 80% Impact range; the portfolio's 1-day and 5-day ranges |
+| Today | The portfolio's 1-day and 5-day ranges and its value over past closes; the holdings and the watchlist, each with its range and next relevant Event with its date (marked estimated when applicable); the latest Events at the user's companies |
 | This week | Network event calendar with the portfolio's weekly Impact range, top contributors and Implied moves |
-| Event detail | Shock card with quotes, Reported figures next to consensus, the Source's forecast against its actual reaction, a "spreads to" list with Impact ranges and Link evidence, the one-hop graph, the forecast timeline across Prediction moments, headlines |
-| Stock detail | Links by role with evidence and filing links, Unnamed dependencies, recent own and linked Events, Hidden exposure sources, Track record, headlines |
+| Event | What the disclosure may do to the user's holdings, the Shock card with quotes, Reported figures next to consensus, the Source's forecast against its actual reaction, a "spreads to" list with Impact ranges and Link evidence, the one-hop graph, the forecast timeline across Prediction moments, headlines |
+| Company | Its range, next release with consensus and Implied move, Links by role with evidence and filing links, Unnamed dependencies, recent own and linked Events, Hidden exposure sources, Track record, headlines |
 | Exposure | Hidden exposure by Source, Channel, and favorable or unfavorable |
-| Track record | Coverage per Calibration group over time and the Prospective forecast log |
-| Settings | Holdings, delivery preferences, model version, data notes |
+| Record | The Track record: coverage per Calibration group over time and the Prospective forecast log |
+| Updates | Each update with its Delivery mode, its Urgency and why it came the way it did |
+| Settings | Holdings, delivery preferences, the connection, Replay, model version, data notes |
 
 ### 16.2 Context-aware delivery
 

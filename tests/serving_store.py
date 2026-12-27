@@ -4,8 +4,8 @@ Alpha (cik 1) reports each quarter and holds a full history; the morning after i
 release it files exit costs, which join the release's Event. Beta (cik 2) is renamed and changes its
 ticker on 1 June 2022, files a Material Event, and an officer change that still awaits
 classification. Gamma (cik 3) lists on 1 March 2022, so its history is short; it files a 6-K
-release, classified as an Earnings Event, and in October 2022 a delisting notice that its
-deregistration confirms only in November.
+release, classified as an Earnings Event, and its shares stop trading in October 2022 on a
+delisting notice that its deregistration confirms only in November.
 
 The model steps' tables: Alpha's and Beta's annual reports of 2021 and 2022 are read for Links.
 Beta supplies Alpha, both say so each year; Alpha names Acme Supplies, an External entity, as a
@@ -23,6 +23,7 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 
+from disprop.delistings import delistings
 from disprop.forecast.product import IMPACT_FORECASTS_SCHEMA
 from disprop.headlines import COMPANY_HEADLINES_SCHEMA
 from disprop.implied_moves import IMPLIED_MOVES_SCHEMA
@@ -102,7 +103,7 @@ def _universe() -> pl.DataFrame:
     rows = []
     for cik in (1, 2, 3):
         generator = np.random.default_rng(cik)
-        days = [day for day in sessions() if cik != 3 or day >= GAMMA_LISTED]
+        days = [day for day in sessions() if cik != 3 or GAMMA_LISTED <= day <= GAMMA_NOTICE]
         returns = generator.normal(0, SIGMA, len(days))
         close = 50.0 * np.cumprod(1 + returns)
         for index, day in enumerate(days):
@@ -264,21 +265,20 @@ def _disclosure_screens() -> pl.DataFrame:
     return pl.DataFrame([row], schema=SCREENS_SCHEMA)
 
 
-def _filings() -> pl.DataFrame:
-    """The filings the API reads besides Events: Gamma's delisting and deregistration."""
+def delisting_filings() -> pl.DataFrame:
+    """Gamma's notice and deregistration, and those of notes that Alpha retired while its shares
+    traded on."""
     return pl.DataFrame(
         {
-            "cik": [3, 3],
-            "accession": ["0000000003-25", "0000000003-15"],
-            "form": ["25-NSE", "15-12B"],
-            "accepted_at": [at(GAMMA_NOTICE, 14), at(GAMMA_DEREGISTERED, 14)],
+            "cik": [3, 3, 1, 1],
+            "form": ["25-NSE", "15-12B"] * 2,
+            "accepted_at": [
+                at(GAMMA_NOTICE, 14),
+                at(GAMMA_DEREGISTERED, 14),
+                at(date(2022, 4, 4), 14),
+                at(date(2022, 4, 18), 14),
+            ],
         }
-    )
-
-
-def _sic_history() -> pl.DataFrame:
-    return pl.DataFrame(
-        {"cik": [1, 2, 3], "known_at": [at(date(2010, 1, 1), 0)] * 3, "sic": ["3674"] * 3}
     )
 
 
@@ -648,8 +648,7 @@ def build(root: Path, *, model_tables: bool = True, forecasts: bool = False) -> 
         "sic_descriptions": pl.DataFrame({"sic": ["3674"], "description": ["Semiconductors"]}),
         "correlation_partners": _correlation_partners(),
         "disclosure_screens": _disclosure_screens(),
-        "filings": _filings(),
-        "sic_history": _sic_history(),
+        "delistings": delistings(delisting_filings(), universe, _sessions()),
         "annual_reports": _annual_reports(),
     }
     for dataset, frame in {**frames, **_headlines(), **_context_feeds()}.items():

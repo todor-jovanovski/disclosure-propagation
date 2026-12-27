@@ -17,7 +17,7 @@ import numpy as np
 import polars as pl
 
 from disprop.config import Settings
-from disprop.delistings import FINAL_RETURNS_SCHEMA
+from disprop.delistings import DELISTINGS_SCHEMA, FINAL_RETURNS_SCHEMA
 from disprop.drift_portfolios import EFFECTIVE_SPREADS_SCHEMA
 from disprop.forecast.features import (
     COMPANY_FEATURES_SCHEMA,
@@ -368,6 +368,7 @@ def build(root: Path) -> Runner:
     write("event_features", event_features(events, filed, company, regime, sessions))
     _write_prices(write, universe, rng)
     write("filings", pl.DataFrame(schema=FILINGS_SCHEMA), "all")
+    write("delistings", pl.DataFrame(schema=DELISTINGS_SCHEMA), "all")
 
     reports = _annual_reports()
     records = _link_records(reports)

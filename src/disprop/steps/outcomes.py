@@ -8,12 +8,12 @@ import polars as pl
 
 from disprop import checks
 from disprop.outcomes import OUTCOMES_SCHEMA, outcomes
-from disprop.pairs import NEWS_FORMS, PAIRS_SCHEMA, confirmed_delistings, event_pairs
+from disprop.pairs import NEWS_FORMS, PAIRS_SCHEMA, event_pairs
 from disprop.pipeline import Context, Step
 from disprop.preregistration import require_frozen
 from disprop.steps.abnormal import benchmark_inputs
 from disprop.steps.events import reacting_sessions
-from disprop.steps.network import renewal_periods
+from disprop.steps.network import open_periods
 
 
 def _every_event(context: Context, corpus: str) -> pl.DataFrame:
@@ -30,7 +30,7 @@ def _every_event(context: Context, corpus: str) -> pl.DataFrame:
 
 def _event_pairs(context: Context, corpus: str) -> pl.DataFrame:
     tables = context.tables
-    links = renewal_periods(tables)
+    links = open_periods(tables)
     if links is None:
         return pl.DataFrame(schema=PAIRS_SCHEMA)
     evidence, periods = links
@@ -47,7 +47,6 @@ def _event_pairs(context: Context, corpus: str) -> pl.DataFrame:
     return event_pairs(
         tables.read("events", [corpus]),
         periods,
-        confirmed_delistings(filings),
         evidence,
         universe,
         _every_event(context, corpus),
@@ -92,6 +91,7 @@ EVENT_PAIRS = Step(
         "resolved_link_records",
         "annual_reports",
         "filings",
+        "delistings",
         "universe",
         "event_filings",
         "sessions",

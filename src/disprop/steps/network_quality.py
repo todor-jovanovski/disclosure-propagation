@@ -20,10 +20,10 @@ from disprop.network_quality import (
     coverage,
     tagged_customers,
 )
-from disprop.pairs import confirmed_delistings, links_at
+from disprop.pairs import links_at
 from disprop.pipeline import Context, Step
 from disprop.product_similarity import PRODUCT_PEERS_SCHEMA, peers_at
-from disprop.steps.network import renewal_periods
+from disprop.steps.network import open_periods
 from disprop.steps.resolution import build_resolver
 
 
@@ -71,10 +71,7 @@ def _open_links(context: Context, periods: pl.DataFrame) -> pl.DataFrame:
     if not years:
         return pl.DataFrame()
     moments = pl.DataFrame(years).with_columns(pl.col("moment").cast(pl.Datetime("us", "UTC")))
-    delistings = confirmed_delistings(
-        tables.read("filings", columns=("cik", "form", "accepted_at"))
-    )
-    found = links_at(moments.join(pl.DataFrame({"cik": firms}), how="cross"), periods, delistings)
+    found = links_at(moments.join(pl.DataFrame({"cik": firms}), how="cross"), periods)
     return (
         found.filter(pl.col("role") != "supplier")
         .with_columns(
@@ -91,7 +88,7 @@ def _open_links(context: Context, periods: pl.DataFrame) -> pl.DataFrame:
 
 def _network_quality(context: Context, _: str) -> pl.DataFrame:
     tables = context.tables
-    links = renewal_periods(tables)
+    links = open_periods(tables)
     if links is None:
         return pl.DataFrame(schema=NETWORK_QUALITY_SCHEMA)
     evidence, periods = links
@@ -174,7 +171,7 @@ NETWORK_QUALITY = Step(
         "link_evidence",
         "resolved_link_records",
         "annual_reports",
-        "filings",
+        "delistings",
         "universe",
         "product_similarity",
         "sessions",

@@ -187,9 +187,7 @@ def quarter_moment(quarter: date) -> datetime:
     return closed.astimezone(UTC) - timedelta(microseconds=1)
 
 
-def open_links(
-    quarters: Sequence[date], periods: pl.DataFrame, delistings: pl.DataFrame
-) -> pl.DataFrame:
+def open_links(quarters: Sequence[date], periods: pl.DataFrame) -> pl.DataFrame:
     """Every Link open at each quarter's end as known then, from each of its firms' side: the
     quarter, the firm (`source_cik`), its counterparty (`cik`) and the counterparty's `role`."""
     firms = (
@@ -203,9 +201,7 @@ def open_links(
         schema={"event_id": pl.String(), "moment": pl.Datetime("us", "UTC")},
     )
     events = moments.join(pl.DataFrame({"cik": firms}, schema={"cik": pl.Int64()}), how="cross")
-    return links_at(events, periods, delistings).with_columns(
-        pl.col("event_id").str.to_date().alias("quarter")
-    )
+    return links_at(events, periods).with_columns(pl.col("event_id").str.to_date().alias("quarter"))
 
 
 def h1_control_candidates(
@@ -273,18 +269,17 @@ def h1_control_candidates(
 def h1_pairs(
     quarters: Sequence[date],
     periods: pl.DataFrame,
-    delistings: pl.DataFrame,
     evidence: pl.DataFrame,
     universe: pl.DataFrame,
 ) -> pl.DataFrame:
     """Each quarter's Supply links open at its end, with the Supplier's Dependency on the
     Customer, and each pair's ranked control candidates.
 
-    `periods` are the Links' renewal periods, `delistings` the confirmed delistings, `evidence`
-    the `link_evidence` table, and `universe` the company panel (`session`, `cik`, `in_universe`,
-    `sic`, `market_cap`).
+    `periods` are the Links' periods while both firms were listed, `evidence` the `link_evidence`
+    table, and `universe` the company panel (`session`, `cik`, `in_universe`, `sic`,
+    `market_cap`).
     """
-    links = open_links(quarters, periods, delistings)
+    links = open_links(quarters, periods)
     supply = links.filter(pl.col("role") == "customer")
     attributed = with_attributes(supply, evidence).select(
         "quarter",
