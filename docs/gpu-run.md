@@ -151,7 +151,7 @@ uv run disprop hypotheses placebos   # the hundred Rewired placebos, one partiti
 uv run disprop hypotheses report > hypotheses.md
 ```
 
-A regression of five million rows on 110 terms takes about 25 seconds and 5 GB; each Rewired placebo rebuilds the Event pairs and their outcomes, some four minutes at full scale, so all of them take a night and a half and resume where they stopped.
+A regression of five million rows on 110 terms takes about 25 seconds and 5 GB; each Rewired placebo rebuilds the Event pairs and their outcomes, about eight minutes from the measured parts (pairs 6, outcomes 1, two regressions 1), so all of them take about thirteen hours and resume where they stopped.
 
 ### The Predictive track
 

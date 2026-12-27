@@ -601,7 +601,7 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
 - 2026-12-26: Fixed: the online calibration sorted the calibration scores at every update and rebuilt its list of unresolved forecasts at every row, hours of work for every test year of 200,000 forecasts and every forecaster; it now keeps the scores sorted and learns session by session.
   Outcomes are learnt in the order they resolve, and a level that would widen a range without bound takes the largest calibration score, so that interval scores stay finite.
 - 2026-12-27: Fixed before any use: a portfolio's range drew its holdings' errors with replacement within a past day, so two holdings could take the same error and move as one, and 80% ranges covered 90 to 93% on the synthetic store.
-  Drawn without replacement, and from another day where one runs out, 80% and 95% ranges cover within 3.5 points of nominal over 1,000 synthetic sessions, whether the errors of a day share a component (correlation 0.36) or not.
+  Drawn without replacement, and from another day where one runs out, 80% and 95% ranges cover within 3.5 points of nominal over some 900 synthetic sessions, whether the errors of a day share a component (correlation 0.36) or not.
 - 2026-12-27: The linear twin's smoothed quantile regression (He et al. 2023) fits seven levels on 300,000 rows of 190 columns in 4 seconds, where exact quantile regression needs a linear program; on 20,000 rows its forecasts differ from statsmodels' by less than 0.03 on average, against outcomes with a spread above 1.
 - 2026-12-27: TreeSHAP over three quantile levels takes about 90 seconds for 200,000 forecasts of 493 features.
 

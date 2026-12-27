@@ -46,7 +46,7 @@ Everything here was written and tested on synthetic data before any outcome was 
 - The Sign matrix by timing as well: twice the cells, without a prediction that tells them apart.
 - Regressions on linked pairs alone: they cannot tell Propagation from an industry's common move.
 - A forecaster that adds a baseline network to the extracted one: the main model already reads all three.
-- Rewired placebos on a sample of the Events: the full run takes about six hours on a laptop and resumes, so nothing is gained.
+- Rewired placebos on a sample of the Events: the full run takes about thirteen hours on a laptop and resumes, so little is gained.
 - Forecasting inside the live loop: a busy evening would delay the polls, and with them the measured latency.
 - Hashing each forecast into git: thousands of commits a season for the same evidence.
 
