@@ -166,6 +166,8 @@ def diebold_mariano(
     """
     difference = np.asarray(loss_a) - np.asarray(loss_b)
     total = len(difference)
+    if not difference.any():
+        return 0.0, 1.0
     variance = _long_run_variance(difference - difference.mean(), horizon) / total
     statistic = difference.mean() / np.sqrt(variance / total)
     correction = np.sqrt((total + 1 - 2 * horizon + horizon * (horizon - 1) / total) / total)
@@ -176,12 +178,25 @@ def diebold_mariano(
 def model_confidence_set(
     losses: Mapping[str, np.ndarray], size: float = 0.1, reps: int = 1000, seed: int = 0
 ) -> dict[str, float]:
-    """Each model's MCS p-value; the set at level `size` holds those above it."""
+    """Each model's MCS p-value; the set at level `size` holds those above it.
+
+    Models whose losses are the same throughout, as two whose boosting stopped at once, stand or
+    fall together: the test divides by the spread of their difference, so it sees one of them.
+    """
     from arch.bootstrap import MCS
 
-    names = list(losses)
+    twins: dict[str, str] = {}
+    names: list[str] = []
+    for name, series in losses.items():
+        same = next((one for one in names if np.array_equal(losses[one], series)), None)
+        if same is None:
+            names.append(name)
+        twins[name] = same or name
+    if len(names) == 1:
+        return dict.fromkeys(losses, 1.0)
     matrix = np.column_stack([np.asarray(losses[name], dtype=float) for name in names])
     mcs = MCS(matrix, size=size, reps=reps, method="r", bootstrap="stationary", seed=seed)
     mcs.compute()
     p_values = mcs.pvalues.iloc[:, 0]
-    return {names[int(index)]: float(value) for index, value in p_values.items()}
+    found = {names[int(index)]: float(value) for index, value in p_values.items()}
+    return {name: found[twin] for name, twin in twins.items()}

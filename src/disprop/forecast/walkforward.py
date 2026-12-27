@@ -39,7 +39,8 @@ from disprop.forecast.conformal import (
 )
 from disprop.forecast.evaluation import pinball_loss, session_means
 from disprop.forecast.forecasters import Forecaster, Trial
-from disprop.forecast.models import LEVELS
+from disprop.forecast.models import LEVELS, QuantileModel
+from disprop.forecast.representations import Representation
 from disprop.forecast.rows import ForecastRows
 from disprop.preregistration import FINAL_HOLDOUT_START
 
@@ -144,7 +145,8 @@ def tune(
 
     Trials with the same representation settings share one fitted representation.
     """
-    features, outcomes = rows.features, rows.outcomes
+    read = forecaster.reading.of(rows)
+    features, outcomes = read.values, rows.outcomes
     units = units_of_return(rows.volatility, fold.tune_fit)
     scaled = outcomes / units
     sessions = rows.frame.get_column("ordinal").to_numpy()[fold.tune]
@@ -154,7 +156,7 @@ def tune(
         representation = forecaster.represent(settings).fit(features[fold.tune_fit])
         learnt = representation.transform(features[fold.tune_fit])
         held = representation.transform(features[fold.tune])
-        kept = representation.variance_kept(features[fold.tune], rows.groups)
+        kept = representation.variance_kept(features[fold.tune], read.groups)
         log.info("%s %s read in %.0fs", forecaster.name, settings, time.monotonic() - started)
         for number, trial in enumerate(forecaster.trials):
             if trial.representation != settings:
@@ -193,6 +195,25 @@ def vix_terciles(vix: np.ndarray, ordinal: np.ndarray, fitted: slice) -> np.ndar
     return np.searchsorted(breakpoints, vix) + 1
 
 
+def fitted(
+    forecaster: Forecaster,
+    trial: Trial,
+    settled: Mapping[str, Any],
+    features: np.ndarray,
+    rows: ForecastRows,
+    fold: Fold,
+    levels: Sequence[float] = LEVELS,
+) -> tuple[Representation, QuantileModel]:
+    """The forecaster fitted on the fold's fitting rows, of which it reads these `features`: its
+    representation and its model, which forecasts in units of the firm's volatility."""
+    representation = forecaster.represent(trial.representation).fit(features[fold.fit])
+    outcomes = rows.outcomes / units_of_return(rows.volatility, fold.fit)
+    model = forecaster.model(**{**trial.model, **settled}, levels=levels).fit(
+        representation.transform(features[fold.fit]), outcomes[fold.fit]
+    )
+    return representation, model
+
+
 def forecast(
     forecaster: Forecaster,
     trial: Trial,
@@ -204,13 +225,10 @@ def forecast(
 ) -> pl.DataFrame:
     """The test period's forecasts with calibrated, adaptive ranges: each row with its Calibration
     group, its quantiles as `q05` to `q95` and its ranges as `lower_80` and `upper_80`."""
-    features, frame = rows.features, rows.frame
+    features, frame = forecaster.reading.of(rows).values, rows.frame
     units = units_of_return(rows.volatility, fold.fit)
     outcomes = rows.outcomes / units
-    representation = forecaster.represent(trial.representation).fit(features[fold.fit])
-    model = forecaster.model(**{**trial.model, **settled}, levels=levels).fit(
-        representation.transform(features[fold.fit]), outcomes[fold.fit]
-    )
+    representation, model = fitted(forecaster, trial, settled, features, rows, fold, levels)
 
     def quantiles(part: slice) -> np.ndarray:
         return rearrange(model.predict(representation.transform(features[part])))

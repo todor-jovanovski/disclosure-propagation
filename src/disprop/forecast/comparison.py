@@ -1,9 +1,10 @@
 """Forecasters scored and compared on the same forecasts (spec 13, ADR-0027).
 
-A partition is one task over the walk-forward years together, or over the Final holdout. Every
-forecaster has forecast the same rows, which is checked, so their losses pair up. A session's
-forecasts share its news, so a loss is averaged within each session first, and a mean loss is the
-mean of the sessions' (`evaluation`); coverage and width are shares and means of the forecasts.
+A partition is one task and suite of forecasters over the walk-forward years together, or over the
+Final holdout. Every forecaster has forecast the same rows, which is checked, so their losses pair
+up. A session's forecasts share its news, so a loss is averaged within each session first, and a
+mean loss is the mean of the sessions' (`evaluation`); coverage and width are shares and means of
+the forecasts.
 
 - `forecast_scores`: the pinball loss, and each range's interval score, width and coverage, over
   all forecasts and by year, VIX tercile, Event class, size tercile and role.
@@ -36,6 +37,8 @@ from disprop.forecast.forecasters import (
     FEATURES,
     FORECASTERS,
     PCA,
+    REPRESENTATIONS,
+    SUITES,
     VOLATILITY,
     Forecaster,
     forecasters_of,
@@ -105,20 +108,25 @@ COVERAGE_TESTS_SCHEMA: dict[str, pl.DataType] = {
 
 @dataclass(frozen=True)
 class Span:
-    """What one partition compares: a task's forecasts over some periods."""
+    """What one partition compares: a suite's forecasts of a task over some periods."""
 
     corpus: str
     task: ForecastTask
     name: str
+    suite: str = REPRESENTATIONS
 
     @property
     def partition(self) -> str:
-        return f"{self.corpus}-{self.task.name}-{self.name}"
+        return f"{self.corpus}-{self.task.name}-{self.name}-{self.suite}"
 
     @classmethod
     def of(cls, partition: str) -> "Span":
-        corpus, moment, outcome, name = partition.split("-")
-        return cls(corpus, task_named(f"{moment}-{outcome}"), name)
+        corpus, moment, outcome, name, suite = partition.split("-")
+        return cls(corpus, task_named(f"{moment}-{outcome}"), name, suite)
+
+    @property
+    def forecasters(self) -> list[Forecaster]:
+        return forecasters_of(self.task, self.suite)
 
     @property
     def periods(self) -> tuple[Period, ...]:
@@ -271,7 +279,7 @@ def _scored(context: Context, span: Span) -> Iterator[tuple[str, pl.DataFrame]]:
     if span.name != WALK_FORWARD_SPAN:
         require_opened()
     first: pl.DataFrame | None = None
-    for forecaster in forecasters_of(span.task):
+    for forecaster in span.forecasters:
         forecasts = context.tables.read("forecasts", span.runs(forecaster))
         rows = forecasts.select("event_id", "cik", "role", "outcome")
         first = rows if first is None else first
@@ -327,12 +335,17 @@ def _coverage_tests(context: Context, partition: str) -> pl.DataFrame:
 
 def _partitions(context: Context) -> list[str]:
     names = (WALK_FORWARD_SPAN, HOLDOUT.name) if is_opened() else (WALK_FORWARD_SPAN,)
-    return [Span(context.settings.corpus, task, name).partition for name in names for task in TASKS]
+    return [
+        Span(context.settings.corpus, task, name, suite).partition
+        for name in names
+        for suite in SUITES
+        for task in TASKS
+    ]
 
 
 def _reads(_: Context, partition: str) -> dict[str, Read]:
     span = Span.of(partition)
-    return {"forecasts": [run for one in forecasters_of(span.task) for run in span.runs(one)]}
+    return {"forecasts": [run for one in span.forecasters for run in span.runs(one)]}
 
 
 FORECAST_SCORES = Step(

@@ -5,12 +5,14 @@ module without loading every other, which would import it back before it is defi
 """
 
 from disprop.forecast import (
+    attributions,
     comparison,
     content,
     features,
     forecasts,
     pair_features,
     past_outcomes,
+    portfolio_coverage,
 )
 from disprop.pipeline import Registry
 from disprop.steps import (
@@ -99,6 +101,8 @@ def build_registry() -> Registry:
             *past_outcomes.STEPS,
             *forecasts.STEPS,
             *comparison.STEPS,
+            *attributions.STEPS,
+            *portfolio_coverage.STEPS,
             *fundamentals.STEPS,
         ]
     )

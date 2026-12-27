@@ -248,7 +248,8 @@ def test_past_moves_count_once_their_window_has_closed() -> None:
         (pl.col("event_id") == "e01").alias("own_event")
     )
 
-    past = past_outcomes(outcomes, events, own)
+    industries = outcomes.select("event_id", "cik", pl.lit("367").alias("sic3")).unique()
+    past = past_outcomes(outcomes, events, own, industries)
 
     def of(index: int, role: str) -> dict:
         return past.filter(event_id=f"e{index:02d}", role=role).row(0, named=True)
@@ -262,6 +263,9 @@ def test_past_moves_count_once_their_window_has_closed() -> None:
     # Events 0 and 2 count for the pair, once each though the company has two roles.
     assert customer["past_transfer"] == pytest.approx((0.001 + 0.003) / 2)
     assert customer["past_transfers"] == 2 and customer["past_reaction"] is None
+    # Company 2 is the only Target of its industry, so the industry moved as it did.
+    assert customer["industry_transfer"] == pytest.approx(customer["past_transfer"])
+    assert of(3, "source")["industry_transfer"] is None
     # The last eight, and never one whose window is still open.
     last = of(count - 1, "source")
     kept = range(count - 2 - PAST_EVENTS, count - 2)

@@ -1,8 +1,8 @@
 """Quantile models behind one interface (spec 11.3, 14.1).
 
 The main model is gradient-boosted quantile regression with LightGBM, one booster per level with
-the pinball loss; its linear twin is quantile regression on the same features, which the analysis
-restricts to the theory's interactions; and the baselines forecast a location with the quantiles
+the pinball loss; its linear twin is quantile regression on the firms' state and the theory's
+interactions (`readings`); and the baselines forecast a location with the quantiles
 of the training residuals around it, scaled by a column of each row when they have one.
 
 What a model leaves open until it sees later rows, such as when boosting stops, it settles on a
@@ -19,6 +19,8 @@ LEVELS = (0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95)
 # The most boosting rounds, and the rounds without a lower loss after which boosting stops.
 MAX_ROUNDS = 1_000
 PATIENCE = 50
+# The linear model holds its scaled columns within this many standard deviations.
+MAX_DEVIATIONS = 5.0
 
 
 class QuantileModel(Protocol):
@@ -109,19 +111,48 @@ class BoostedQuantiles:
 
 @dataclass
 class LinearQuantiles:
-    """Linear quantile regression with an intercept, one fit per level (Koenker and Bassett)."""
+    """Linear quantile regression with an intercept and a ridge penalty, one fit per level.
+
+    The pinball loss is smoothed by a Gaussian kernel (Fernandes, Guerre and Horta 2021; He et al.
+    2023), which makes it differentiable, so a quasi-Newton method fits hundreds of thousands of
+    rows in seconds where linear programming takes hours, at a bias that shrinks with the rows. The
+    columns are scaled to unit variance and held within five standard deviations, a missing value
+    counts as the column's mean, and at most `rows` rows drawn with the seed are fitted.
+    """
 
     levels: Sequence[float] = LEVELS
+    # The ridge penalty on each scaled column's coefficient; the intercept carries none.
+    penalty: float = 0.0
+    rows: int = 300_000
+    seed: int = 0
+    _center: np.ndarray = field(init=False, repr=False)
+    _spread: np.ndarray = field(init=False, repr=False)
     coefficients: list[np.ndarray] = field(default_factory=list, init=False, repr=False)
 
-    def fit(self, features: np.ndarray, outcomes: np.ndarray) -> "LinearQuantiles":
-        from statsmodels.regression.quantile_regression import QuantReg
+    def _design(self, features: np.ndarray) -> np.ndarray:
+        scaled = (features - self._center) / self._spread
+        np.clip(np.nan_to_num(scaled, copy=False), -MAX_DEVIATIONS, MAX_DEVIATIONS, out=scaled)
+        return np.column_stack([np.ones(len(scaled)), scaled])
 
-        design = np.column_stack([np.ones(len(features)), features])
-        self.coefficients = [
-            np.asarray(QuantReg(outcomes, design).fit(q=level, max_iter=5000).params)
-            for level in self.levels
-        ]
+    def fit(self, features: np.ndarray, outcomes: np.ndarray) -> "LinearQuantiles":
+        if len(features) > self.rows:
+            drawn = np.random.default_rng(self.seed).choice(len(features), self.rows, replace=False)
+            features, outcomes = features[np.sort(drawn)], outcomes[np.sort(drawn)]
+        wide = features.astype(np.float64)
+        known = ~np.isnan(wide)
+        counts = np.maximum(known.sum(axis=0), 1)
+        self._center = np.where(known, wide, 0.0).sum(axis=0) / counts
+        deviations = np.where(known, wide - self._center, 0.0)
+        spread = np.sqrt((deviations**2).sum(axis=0) / counts)
+        self._spread = np.where(spread > 0, spread, 1.0)
+        design = self._design(wide)
+        start = np.zeros(design.shape[1])
+        self.coefficients = []
+        for level in self.levels:
+            start = start.copy()
+            start[0] = np.quantile(outcomes, level)
+            start = _smoothed_fit(design, outcomes, level, self.penalty, start)
+            self.coefficients.append(start)
         return self
 
     def settle(
@@ -135,8 +166,36 @@ class LinearQuantiles:
         return {}
 
     def predict(self, features: np.ndarray) -> np.ndarray:
-        design = np.column_stack([np.ones(len(features)), features])
+        design = self._design(features.astype(np.float64))
         return np.column_stack([design @ coefficients for coefficients in self.coefficients])
+
+
+def _smoothed_fit(
+    design: np.ndarray, outcomes: np.ndarray, level: float, penalty: float, start: np.ndarray
+) -> np.ndarray:
+    """The coefficients of least smoothed pinball loss, from `start`."""
+    from scipy.optimize import minimize
+    from scipy.special import ndtr
+
+    total, columns = design.shape
+    scale = float(np.quantile(np.abs(outcomes - np.median(outcomes)), 0.75)) or 1.0
+    # The bandwidth of He et al. (2023, section 5.1), in units of the outcomes' spread.
+    rate = ((columns + np.log(total)) / total) ** 0.4
+    bandwidth = scale * max(0.05, float(np.sqrt(level * (1 - level)) * rate))
+    ridge = np.full(columns, penalty)
+    ridge[0] = 0.0
+
+    def loss(coefficients: np.ndarray) -> tuple[float, np.ndarray]:
+        error = outcomes - design @ coefficients
+        ratio = error / bandwidth
+        below = ndtr(-ratio)
+        smoothed = error * (level - below) + bandwidth * np.exp(-(ratio**2) / 2) / np.sqrt(
+            2 * np.pi
+        )
+        value = smoothed.mean() + 0.5 * float(ridge @ coefficients**2)
+        return float(value), -design.T @ (level - below) / total + ridge * coefficients
+
+    return minimize(loss, start, jac=True, method="L-BFGS-B", options={"maxiter": 500}).x
 
 
 @dataclass

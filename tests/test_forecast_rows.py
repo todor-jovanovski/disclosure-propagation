@@ -42,6 +42,7 @@ def rows_of(runner: Runner, name: str) -> ForecastRows:
         tables.read("pair_features"),
         pl.DataFrame(schema=PAST_OUTCOMES_SCHEMA),
         tables.read("sessions"),
+        tables.read("event_tone", [content_partition(CORPUS, content_moment(task.moment))]),
     )
 
 

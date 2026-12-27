@@ -5,8 +5,10 @@ from typing import Annotated
 
 import typer
 
+from disprop.forecast.ablation_report import ablation_report
 from disprop.forecast.comparison import WALK_FORWARD_SPAN, Span
-from disprop.forecast.forecasters import forecasters_of
+from disprop.forecast.forecasters import ABLATIONS, FEATURES, REPRESENTATIONS
+from disprop.forecast.portfolio_coverage import span_partition
 from disprop.forecast.report import comparison_report
 from disprop.forecast.tasks import TASKS, task_named
 from disprop.forecast.walkforward import HOLDOUT
@@ -20,11 +22,18 @@ from disprop.preregistration import (
 
 app = typer.Typer(
     no_args_is_help=True,
-    help="The Predictive track: LightGBM with and without an autoencoder, compared.",
+    help="The Predictive track: its forecasts, their comparisons and the product's models.",
 )
 
-# The tables the forecasts' rows are built from, in order; the first three hold no outcome.
-ROW_STEPS = ("event_pairs", "event_content", "pair_features", "outcomes", "past_outcomes")
+# The tables the forecasts' rows are built from, in order; the first four hold no outcome.
+ROW_STEPS = (
+    "event_pairs",
+    "event_content",
+    "event_tone",
+    "pair_features",
+    "outcomes",
+    "past_outcomes",
+)
 COMPARISON_STEPS = ("forecast_scores", "forecast_tests", "coverage_tests")
 
 Holdout = Annotated[bool, typer.Option(help="The Final holdout, once opened.")]
@@ -39,27 +48,39 @@ def _stop(error: Exception) -> typer.Exit:
     return typer.Exit(1)
 
 
+Tasks = Annotated[
+    list[str] | None,
+    typer.Option("--task", help="Only this outcome, as release-transfer; every one without it."),
+]
+Rebuild = Annotated[
+    bool, typer.Option(help="Bring the forecasts' rows up to date with the store first.")
+]
+
+
 @app.command()
-def compare(
-    task: Annotated[
-        list[str] | None,
-        typer.Option(help="Only this outcome, as release-transfer; every one without it."),
-    ] = None,
-    rebuild: Annotated[
-        bool, typer.Option(help="Bring the forecasts' rows up to date with the store first.")
-    ] = False,
-    holdout: Holdout = False,
-) -> None:
-    """Forecast and compare what is not yet current, outcome by outcome, then print the report.
+def compare(task: Tasks = None, rebuild: Rebuild = False, holdout: Holdout = False) -> None:
+    """LightGBM with and without an autoencoder (H4d): forecast and compare what is not yet
+    current, outcome by outcome, then print the report.
 
     A run stopped at any point goes on where it was. The rows it has built are kept even when the
     store has moved on since, as it does every night, so that a refresh does not start the
     evaluation over; --rebuild brings them, and with them every forecast, up to date.
     """
+    _evaluate(REPRESENTATIONS, task, rebuild, holdout)
+
+
+@app.command()
+def ablate(task: Tasks = None, rebuild: Rebuild = False, holdout: Holdout = False) -> None:
+    """The main model against its ablations, the linear twin and the baselines (H4a to H4c), as
+    `compare` runs its own; then the attributions and the portfolio ranges, and the report."""
+    _evaluate(ABLATIONS, task, rebuild, holdout)
+
+
+def _evaluate(suite: str, tasks: list[str] | None, rebuild: bool, holdout: bool) -> None:
     from disprop.cli import _runner
 
     known = [one.name for one in TASKS]
-    if unknown := [name for name in task or () if name not in known]:
+    if unknown := [name for name in tasks or () if name not in known]:
         raise typer.BadParameter(f"{', '.join(unknown)}: the outcomes are {', '.join(known)}")
     try:
         require_opened() if holdout else require_frozen()
@@ -70,15 +91,20 @@ def compare(
     corpus = runner.context.settings.corpus
     for step in ROW_STEPS:
         _build_rows(runner, step, rebuild)
-    for name in task or known:
-        span = Span(corpus, task_named(name), _span(holdout))
-        forecasters = forecasters_of(span.task)
-        tuned = [one for one in forecasters if one.follows is None]
+    for name in tasks or known:
+        span = Span(corpus, task_named(name), _span(holdout), suite)
+        tuned = [one for one in span.forecasters if one.follows is None]
         runner.run("forecast_tuning", [run for one in tuned for run in span.runs(one)])
-        runner.run("forecasts", [run for one in forecasters for run in span.runs(one)])
+        runner.run("forecasts", [run for one in span.forecasters for run in span.runs(one)])
         for step in COMPARISON_STEPS:
             runner.run(step, [span.partition])
-    _print(runner, _span(holdout))
+        if suite == ABLATIONS:
+            for step in ("forecast_attributions", "feature_importance"):
+                runner.run(step, span.runs(FEATURES))
+    if suite == ABLATIONS and not tasks:
+        for step in ("portfolio_ranges", "portfolio_coverage"):
+            runner.run(step, [span_partition(corpus, _span(holdout))])
+    _print(runner, _span(holdout), suite)
 
 
 def _build_rows(runner: Runner, name: str, rebuild: bool) -> None:
@@ -97,20 +123,23 @@ def _build_rows(runner: Runner, name: str, rebuild: bool) -> None:
 
 
 @app.command()
-def report(holdout: Holdout = False) -> None:
-    """Print the comparison as Markdown, from what has been compared so far."""
+def report(
+    ablations: Annotated[bool, typer.Option(help="The ablations' report instead.")] = False,
+    holdout: Holdout = False,
+) -> None:
+    """Print a comparison as Markdown, from what has been compared so far."""
     from disprop.cli import _runner
 
-    _print(_runner(), _span(holdout))
+    _print(_runner(), _span(holdout), ABLATIONS if ablations else REPRESENTATIONS)
 
 
-def _print(runner: Runner, name: str) -> None:
+def _print(runner: Runner, name: str, suite: str) -> None:
     """Print the report over the outcomes whose comparison is current, naming those left out, so
     that it never sets results of different forecasts or code beside each other."""
     context, steps = runner.context, [runner.registry[step] for step in COMPARISON_STEPS]
     corpus = context.settings.corpus
     current = []
-    for span in (Span(corpus, task, name) for task in TASKS):
+    for span in (Span(corpus, task, name, suite) for task in TASKS):
         if not all(context.tables.exists(step.name, span.partition) for step in steps):
             continue
         if any(runner.is_stale(step, span.partition) for step in steps):
@@ -119,9 +148,11 @@ def _print(runner: Runner, name: str) -> None:
             current.append(span)
     if not current:
         typer.echo(
-            f"no comparison of the {corpus} corpus yet: run `disprop forecast compare` first "
+            f"no comparison of the {corpus} corpus yet: run `disprop forecast "
+            f"{'ablate' if suite == ABLATIONS else 'compare'}` first "
             "(docs/gpu-run.md)",
             err=True,
         )
         raise typer.Exit(1)
-    typer.echo(comparison_report(context.tables, current), nl=False)
+    write = ablation_report if suite == ABLATIONS else comparison_report
+    typer.echo(write(context.tables, current), nl=False)

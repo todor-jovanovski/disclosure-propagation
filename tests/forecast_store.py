@@ -37,6 +37,7 @@ from disprop.steps.resolution import RESOLVED_SCHEMA
 from disprop.steps.sec import FILINGS_SCHEMA
 from disprop.steps.statements import SHOCK_STATEMENTS_SCHEMA
 from disprop.steps.surprises import GUIDANCE_CHANGES_SCHEMA, SURPRISE_MEASURES_SCHEMA
+from disprop.steps.tone import FINBERT_TONE_SCHEMA
 from disprop.tables import Tables
 
 CORPUS = "full"
@@ -237,6 +238,15 @@ def _cards(events: pl.DataFrame) -> pl.DataFrame:
     return pl.DataFrame(rows).select(SHOCK_CARDS_SCHEMA.keys()).cast(pl.Schema(SHOCK_CARDS_SCHEMA))
 
 
+def _tone(disclosure: dict) -> pl.DataFrame:
+    """FinBERT hears how demand moved, less finely than the Shock card says it."""
+    heard = float(np.sign(demand(disclosure["accession"])))
+    tone = {**disclosure, "sentences": 10, "neutral": 5, "positive": 3, "negative": 2,
+            "net_tone": 0.4 * heard, "positive_probability": 0.3 + 0.2 * heard,
+            "negative_probability": 0.3 - 0.2 * heard}  # fmt: skip
+    return pl.DataFrame([tone], schema=FINBERT_TONE_SCHEMA)
+
+
 def _outcomes(events: pl.DataFrame, pairs: pl.DataFrame, rng: np.random.Generator) -> pl.DataFrame:
     sign = {"source": 1.5, "supplier": 1.0, "customer": 1.0, "competitor": -1.0, "control": 0.0}
     windows = {event["event_id"]: event for event in events.iter_rows(named=True)}
@@ -337,6 +347,7 @@ def build(root: Path) -> Runner:
         accession = event["accession"]
         keys = {name: event[name] for name in ("cik", "accession", "accepted_at")}
         write("shock_statements", pl.DataFrame(schema=SHOCK_STATEMENTS_SCHEMA), accession)
+        write("finbert_tone", _tone(keys), accession)
         if event["event_class"] == "material":
             continue
         kind = {

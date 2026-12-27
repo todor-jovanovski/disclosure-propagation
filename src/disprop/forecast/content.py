@@ -15,6 +15,9 @@ Event holds the disclosures accepted by its first acceptance, at Post-reaction a
 each is accepted before its Announcement window closes (spec 4.2, 4.4). An Event has a row only once
 the Shock statements of all those disclosures have been read, so an Event outside a run's scope is
 missing rather than empty.
+
+`event_tone` holds the content representation the taxonomy is compared with: FinBERT's tone of the
+same disclosures.
 """
 
 from collections.abc import Sequence
@@ -30,6 +33,7 @@ from disprop.pipeline import Context, Read, Step
 from disprop.statements import Channel, ControlSubtype, Magnitude, Scope, Timing
 from disprop.steps.novelty import event_kinds
 from disprop.steps.surprises import GUIDANCE_CHANGES_SCHEMA, SURPRISE_MEASURES_SCHEMA
+from disprop.steps.tone import FINBERT_TONE_SCHEMA
 from disprop.surprises import MEASURES
 
 CONTENT_MOMENTS = (Moment.RELEASE, Moment.POST_REACTION)
@@ -105,6 +109,18 @@ EVENT_CONTENT_SCHEMA: dict[str, pl.DataType] = {
     # Guidance items given without earlier guidance to compare with, and withdrawn ones.
     "guidance_initiated": pl.Int16(),
     "guidance_withdrawn": pl.Int16(),
+}
+
+# An Event's FinBERT tone, by the `finbert_tone` column each measure averages.
+TONES = {
+    "net_tone": "net_tone",
+    "positive": "positive_probability",
+    "negative": "negative_probability",
+}
+EVENT_TONE_SCHEMA: dict[str, pl.DataType] = {
+    "event_id": pl.String(),
+    "known_at": pl.Datetime("us", "UTC"),
+    **{name: pl.Float64() for name in TONES},
 }
 
 
@@ -352,4 +368,60 @@ EVENT_CONTENT = Step(
     ),
 )
 
-STEPS = (EVENT_CONTENT,)
+
+def event_tone(known: pl.DataFrame, tones: pl.DataFrame) -> pl.DataFrame:
+    """Each Event's FinBERT tone from its disclosures known at the moment, each weighed by its
+    sentences; an Event with a disclosure FinBERT has not read has none.
+
+    `known` holds the Events' disclosures (`known_disclosures`), `tones` the `finbert_tone` rows.
+    """
+    weight = pl.col("sentences").cast(pl.Float64)
+    return (
+        known.join(tones.select("accession", "sentences", *TONES.values()), "accession", "left")
+        .group_by("event_id")
+        .agg(
+            pl.col("accepted_at").max().alias("known_at"),
+            pl.col("sentences").is_null().any().alias("_unread"),
+            *(
+                ((pl.col(column) * weight).sum() / weight.sum()).alias(name)
+                for name, column in TONES.items()
+            ),
+        )
+        .filter(~pl.col("_unread"))
+        .with_columns(pl.col(name).fill_nan(0.0) for name in TONES)
+        .select(EVENT_TONE_SCHEMA.keys())
+        .cast(pl.Schema(EVENT_TONE_SCHEMA))
+        .sort("event_id")
+    )
+
+
+def _event_tone(context: Context, partition: str) -> pl.DataFrame:
+    corpus, moment = _parts(partition)
+    tables = context.tables
+    known = known_disclosures(
+        tables.read("events", [corpus]), tables.read("disclosures", [corpus]), moment
+    )
+    accessions = set(known.get_column("accession").to_list())
+    return event_tone(known, _of(context, "finbert_tone", accessions, FINBERT_TONE_SCHEMA))
+
+
+EVENT_TONE = Step(
+    name="event_tone",
+    version="1",
+    compute=_event_tone,
+    partitions=lambda context: [
+        content_partition(context.settings.corpus, moment) for moment in CONTENT_MOMENTS
+    ],
+    inputs=("events", "disclosures", "finbert_tone"),
+    reads=lambda _, partition: {
+        dataset: [_parts(partition)[0]] for dataset in ("events", "disclosures")
+    },
+    checks=(
+        checks.schema(EVENT_TONE_SCHEMA),
+        checks.not_null(*EVENT_TONE_SCHEMA),
+        checks.unique("event_id"),
+        checks.in_range("net_tone", -1.0, 1.0),
+    ),
+)
+
+STEPS = (EVENT_CONTENT, EVENT_TONE)

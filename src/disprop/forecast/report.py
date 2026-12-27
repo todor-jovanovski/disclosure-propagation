@@ -17,7 +17,7 @@ from disprop.forecast.forecasters import (
     FORECASTERS,
     PCA,
     VOLATILITY,
-    forecasters_of,
+    Forecaster,
 )
 from disprop.forecast.tasks import PRIMARY, ForecastTask, Moment
 from disprop.forecast.walkforward import HOLDOUT
@@ -46,21 +46,24 @@ _SPLITS = {
     "size_group": "Size tercile",
     "role": "Role",
 }
-# The forecasters that stand for themselves, not for another seed.
-_RIVALS = tuple(one for one in FORECASTERS.values() if one.follows is None)
 _COMPRESSIONS = {AUTOENCODER.name: "Autoencoder", PCA.name: "PCA"}
+
+
+def rivals(span: Span) -> list[Forecaster]:
+    """The compared forecasters that stand for themselves, not for another seed."""
+    return [one for one in span.forecasters if one.follows is None]
 
 
 def task_title(task: ForecastTask) -> str:
     return f"{_OUTCOMES[task.outcome]} {_MOMENTS[task.moment]}"
 
 
-def _table(header: Sequence[str], rows: Sequence[Sequence[str]]) -> str:
+def table(header: Sequence[str], rows: Sequence[Sequence[str]]) -> str:
     lines = [header, ["---", *["---:"] * (len(header) - 1)], *rows]
     return "\n".join("| " + " | ".join(line) + " |" for line in lines)
 
 
-def _p(value: float) -> str:
+def p_value(value: float) -> str:
     return "p < 0.001" if value < 0.001 else f"p = {value:.3f}"
 
 
@@ -100,8 +103,9 @@ def verdict(scores: pl.DataFrame, tests: pl.DataFrame) -> str:
     direction = "lower" if test["difference"] < 0 else "higher"
     return (
         f"**{result}:** with it the mean pinball loss is {abs(test['relative']):.2%} {direction} "
-        f"than on the features themselves ({_p(test['p_value'])}, two-sided Diebold-Mariano test "
-        f"over {counted['sessions']:,} sessions with {counted['forecasts']:,} forecasts)."
+        f"than on the features themselves ({p_value(test['p_value'])}, two-sided "
+        f"Diebold-Mariano test over {counted['sessions']:,} sessions with "
+        f"{counted['forecasts']:,} forecasts)."
     )
 
 
@@ -114,9 +118,10 @@ def _against_volatility(tests: pl.DataFrame) -> str:
     plain = 1 / (1 + baseline["relative"]) - 1
     return (
         "Against the firm's volatility alone, a forecast that learns nothing, LightGBM changes the "
-        f"loss by {_change(plain)} on the features ({_p(baseline['p_value'])}) and by "
-        f"{_change(latent['relative'])} on the autoencoder's values ({_p(latent['p_value'])}); a "
-        "version that does not lower it has learnt nothing of use."
+        f"loss by {_change(plain)} on the features ({p_value(baseline['p_value'])}) and by "
+        f"{_change(latent['relative'])} on the autoencoder's values "
+        f"({p_value(latent['p_value'])}); "
+        "a version that does not lower it has learnt nothing of use."
     )
 
 
@@ -131,19 +136,20 @@ def _other_seeds(tests: pl.DataFrame) -> str:
     )
 
 
-def _losses(scores: pl.DataFrame, tests: pl.DataFrame) -> str:
+def losses_table(scores: pl.DataFrame, tests: pl.DataFrame, compared: Sequence[Forecaster]) -> str:
+    """Each forecaster's losses, its test against the main one, and its ranges."""
     confidence = dict(
         tests.filter(pl.col("test") == "confidence_set", pl.col("loss") == "pinball")
         .select("forecaster", "p_value")
         .iter_rows()
     )
     rows = []
-    for forecaster in _RIVALS:
+    for forecaster in compared:
         score = _overall(scores, forecaster.name)
         against = ["", ""]
         if forecaster.name != FEATURES.name:
             test = _test(tests, forecaster.name, FEATURES.name)
-            against = [_change(test["relative"]), _p(test["p_value"])]
+            against = [_change(test["relative"]), p_value(test["p_value"])]
         rows.append(
             [
                 forecaster.title,
@@ -157,7 +163,7 @@ def _losses(scores: pl.DataFrame, tests: pl.DataFrame) -> str:
                 f"{score['width_95']:.2%}",
             ]
         )
-    return _table(
+    return table(
         [
             "Version",
             "Pinball loss (bp)",
@@ -192,7 +198,7 @@ def _splits(scores: pl.DataFrame) -> str:
                 ]
             )
     header = ["Part", "Forecasts", "Features (bp)", "Autoencoder", "PCA", "Volatility alone"]
-    return _table(header, rows)
+    return table(header, rows)
 
 
 def _compression(tuning: pl.DataFrame) -> str:
@@ -214,7 +220,7 @@ def _compression(tuning: pl.DataFrame) -> str:
         ):
             of = dict(shares.select("group", "share").iter_rows())
             rows.append([f"{label}, {size} values", *(f"{of[group]:.0%}" for group in groups)])
-    return _table(["Compression", *(group.capitalize() for group in groups)], rows)
+    return table(["Compression", *(group.capitalize() for group in groups)], rows)
 
 
 def _settings(tuning: pl.DataFrame) -> str:
@@ -245,7 +251,7 @@ def _settings(tuning: pl.DataFrame) -> str:
         "Boosting rounds",
         "Tuning loss (bp)",
     ]
-    return _table(header, rows)
+    return table(header, rows)
 
 
 def comparison_report(tables: Tables, spans: Sequence[Span]) -> str:
@@ -264,11 +270,12 @@ def comparison_report(tables: Tables, spans: Sequence[Span]) -> str:
         "# LightGBM with and without an autoencoder",
         "Both versions forecast the same outcomes of the same Events with the same model. One "
         "reads the features, the other the values into which an autoencoder, pretrained on earlier "
-        f"years' features alone, compresses them. {_periods(span, years[0], years[-1])} Losses are "
-        "in basis points of return, averaged within each session first; lower is better, and so "
+        "years' features alone, compresses them. "
+        f"{periods_covered(span, years[0], years[-1])} Losses are in basis points of return, "
+        "averaged within each session first; lower is better, and so "
         "is a negative change.",
         "## Every outcome",
-        _table(
+        table(
             ["Outcome", "Forecasts", "Features (bp)", "Autoencoder", "Test", "PCA", "Test"],
             [_summary(task, scores, tests) for task, scores, tests in compared],
         ),
@@ -276,7 +283,7 @@ def comparison_report(tables: Tables, spans: Sequence[Span]) -> str:
     for task, scores, tests in compared:
         partition = Span(corpus, task, span)
         tuning = tables.read(
-            "forecast_tuning", [run for one in _RIVALS for run in partition.runs(one)]
+            "forecast_tuning", [run for one in rivals(partition) for run in partition.runs(one)]
         )
         primary = " (the primary comparison)" if task == PRIMARY else ""
         sections += [
@@ -284,7 +291,7 @@ def comparison_report(tables: Tables, spans: Sequence[Span]) -> str:
             verdict(scores, tests),
             _against_volatility(tests),
             *([_other_seeds(tests)] if task == PRIMARY else []),
-            _losses(scores, tests),
+            losses_table(scores, tests, rivals(partition)),
             "### By part",
             "VIX terciles run from the calmest sessions up, size terciles from the smallest firms; "
             "0 is unknown.",
@@ -298,12 +305,12 @@ def comparison_report(tables: Tables, spans: Sequence[Span]) -> str:
         ]
     sections += [
         "## Run manifest",
-        _manifest(tables, corpus, span, [task for task, *_ in compared]),
+        manifest_block(tables, spans),
     ]
     return "\n\n".join(sections) + "\n"
 
 
-def _periods(span: str, first: str, last: str) -> str:
+def periods_covered(span: str, first: str, last: str) -> str:
     if span == HOLDOUT.name:
         return (
             f"The Final holdout, from {HOLDOUT.start:%-d %B %Y}, forecast by models trained "
@@ -312,12 +319,10 @@ def _periods(span: str, first: str, last: str) -> str:
     return f"Forecasts of {first} to {last}, each year's by models trained on the years before it."
 
 
-def _manifest(tables: Tables, corpus: str, span: str, tasks: Sequence[ForecastTask]) -> str:
-    """The code, the data and the libraries behind the report, as JSON."""
-    spans = [Span(corpus, task, span) for task in tasks]
-    forecasts = [
-        run for one in spans for each in forecasters_of(one.task) for run in one.runs(each)
-    ]
+def manifest_block(tables: Tables, spans: Sequence[Span]) -> str:
+    """The code, the data and the libraries behind a report, as JSON."""
+    corpus = spans[0].corpus
+    forecasts = [run for one in spans for each in one.forecasters for run in one.runs(each)]
     compared = [one.partition for one in spans]
     manifest = run_manifest(
         tables,
@@ -330,7 +335,12 @@ def _manifest(tables: Tables, corpus: str, span: str, tasks: Sequence[ForecastTa
         corpus=corpus,
         libraries={
             library: version(library)
-            for library in sorted({"numpy", *(name for one in _RIVALS for name in one.libraries)})
+            for library in sorted(
+                {
+                    "numpy",
+                    *(name for span in spans for one in span.forecasters for name in one.libraries),
+                }
+            )
         },
     )
     return f"```json\n{json.dumps(manifest, indent=2)}\n```"
@@ -341,5 +351,5 @@ def _summary(task: ForecastTask, scores: pl.DataFrame, tests: pl.DataFrame) -> l
     cells = [task_title(task), f"{plain['forecasts']:,}", _basis_points(plain["pinball"])]
     for forecaster in (AUTOENCODER, PCA):
         test = _test(tests, forecaster.name, FEATURES.name)
-        cells += [_change(test["relative"]), _p(test["p_value"])]
+        cells += [_change(test["relative"]), p_value(test["p_value"])]
     return cells

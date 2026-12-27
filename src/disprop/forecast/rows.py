@@ -22,6 +22,7 @@ import polars as pl
 from disprop.forecast.content import (
     CONTENT_COLUMNS,
     EVENT_CONTENT_SCHEMA,
+    TONES,
     content_partition,
 )
 from disprop.forecast.tasks import SOURCE_ROLE, TARGET_ROLES, ForecastTask, Moment
@@ -39,6 +40,7 @@ ROW_INPUTS = (
     "events",
     "event_features",
     "event_content",
+    "event_tone",
     "pair_features",
     "past_outcomes",
     "sessions",
@@ -77,6 +79,15 @@ class ForecastRows:
     names: list[str]
     groups: list[str]
     features: np.ndarray = field(repr=False)
+    # Columns only some forecasters read in place of features: FinBERT's tone of the disclosures
+    # and the Transfer to the Target's industry (`readings`).
+    extras: dict[str, np.ndarray] = field(default_factory=dict, repr=False)
+
+    def column(self, name: str) -> np.ndarray:
+        return self.features[:, self.names.index(name)].astype(np.float64)
+
+    def extra(self, name: str) -> np.ndarray:
+        return self.extras[name].astype(np.float64)
 
     @property
     def outcomes(self) -> np.ndarray:
@@ -86,8 +97,7 @@ class ForecastRows:
     def volatility(self) -> np.ndarray:
         """The daily idiosyncratic volatility of the firm whose outcome is forecast, before the
         Event; NaN where it is unknown."""
-        column = self.names.index(f"{self.task.firm}_idiosyncratic_vol_60")
-        return self.features[:, column].astype(np.float64)
+        return self.column(f"{self.task.firm}_idiosyncratic_vol_60")
 
 
 def _numbers(group: str, names: Sequence[str]) -> list[Feature]:
@@ -244,10 +254,11 @@ def forecast_rows(
     pairs: pl.DataFrame,
     past: pl.DataFrame,
     sessions: pl.DataFrame,
+    tones: pl.DataFrame,
 ) -> ForecastRows:
     """The task's rows from the tables of one corpus: `outcomes`, `events`, the Events' features
     (`state`), `content` at the task's moment, `pairs` (`pair_features`), `past` outcomes and the
-    trading calendar."""
+    trading calendar; and `tones`, the Events' FinBERT tone at the task's moment."""
     reactions = outcomes.filter(pl.col("role") == SOURCE_ROLE).select(
         "event_id", pl.col("announcement_car").alias("source_reaction")
     )
@@ -273,6 +284,7 @@ def forecast_rows(
                 for name in past.columns
                 if name.startswith("past_")
             ),
+            "industry_transfer",
         )
         keys = ["event_id", "cik", "role"]
         measured = measured.join(pairs, on=keys).join(firm, on=keys, how="left")
@@ -329,7 +341,17 @@ def forecast_rows(
         [feature.name for feature in columns],
         [feature.group for feature in columns],
         features,
+        _extras(rows, tones if task.moment is not Moment.PRE_EVENT else tones.clear()),
     )
+
+
+def _extras(rows: pl.DataFrame, tones: pl.DataFrame) -> dict[str, np.ndarray]:
+    """The columns beside the features, in order of the rows."""
+    toned = rows.select("event_id").join(tones, on="event_id", how="left", maintain_order="left")
+    found = toned.select(pl.col(name).cast(pl.Float32).alias(f"sentiment_{name}") for name in TONES)
+    if "industry_transfer" in rows.columns:
+        found = found.with_columns(rows.get_column("industry_transfer").cast(pl.Float32))
+    return {name: found.get_column(name).to_numpy() for name in found.columns}
 
 
 def evaluated_events(events: pl.DataFrame, *, holdout: bool) -> pl.DataFrame:
@@ -352,7 +374,10 @@ def row_reads(corpus: str, task: ForecastTask) -> dict[str, Read]:
     corpus_wide = ("outcomes", "events", "event_features", "pair_features", "past_outcomes")
     return {
         **{dataset: [corpus] for dataset in corpus_wide},
-        "event_content": [content_partition(corpus, content_moment(task.moment))],
+        **{
+            dataset: [content_partition(corpus, content_moment(task.moment))]
+            for dataset in ("event_content", "event_tone")
+        },
     }
 
 
@@ -382,6 +407,7 @@ def load_rows(context: Context, corpus: str, task: ForecastTask, *, holdout: boo
             tables.read("pair_features", [corpus]),
             tables.read("past_outcomes", [corpus]),
             tables.read("sessions"),
+            tables.read("event_tone", [content_partition(corpus, moment)]),
         )
 
     return context.shared(

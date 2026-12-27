@@ -12,5 +12,6 @@ def forecast_runner(tmp_path_factory: pytest.TempPathFactory) -> Runner:
     root: Path = tmp_path_factory.mktemp("forecast")
     runner = forecast_store.build(root)
     runner.run("event_content")
+    runner.run("event_tone")
     runner.run("pair_features")
     return runner

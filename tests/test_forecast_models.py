@@ -21,6 +21,12 @@ from disprop.forecast.evaluation import (
     session_means,
 )
 from disprop.forecast.models import BoostedQuantiles, LinearQuantiles, LocationScale
+from disprop.forecast.portfolio import (
+    Affected,
+    ErrorPool,
+    impact_draws,
+    synthetic_portfolios,
+)
 
 
 def test_pinball_loss_and_interval_score() -> None:
@@ -55,6 +61,11 @@ def test_forecast_comparisons_favour_the_lower_loss() -> None:
     assert statistic < 0 and p_value < 1e-6
     p_values = model_confidence_set({"better": better, "worse": worse}, reps=200)
     assert p_values["better"] == 1.0 and p_values["worse"] < 0.05
+    # Equal forecasts are equally good, not a division by zero.
+    assert diebold_mariano(better, better) == (0.0, 1.0)
+    twins = model_confidence_set({"one": worse, "better": better, "two": worse}, reps=200)
+    assert twins["one"] == twins["two"] < 0.05 and twins["better"] == 1.0
+    assert model_confidence_set({"one": better, "two": better}) == {"one": 1.0, "two": 1.0}
 
 
 def test_ranges_conformalize_by_group_and_adapt_online() -> None:
@@ -204,35 +215,39 @@ def test_boosting_does_not_depend_on_the_number_of_threads() -> None:
     assert np.array_equal(one, four)
 
 
-def test_portfolio_draws_keep_each_events_common_component() -> None:
-    from disprop.forecast.portfolio import impact_draws, synthetic_portfolios
-
+def test_portfolio_draws_keep_each_groups_common_component() -> None:
     rng = np.random.default_rng(6)
-    rows = []
-    for event in range(300):
-        common = rng.normal(0, 0.02)
-        for _ in range(10):
-            role = "supplier" if rng.random() < 0.5 else "customer"
-            rows.append(
-                {"event_id": str(event), "role": role, "residual": common + rng.normal(0, 0.01)}
-            )
-    residuals = pl.DataFrame(rows)
-    holdings = pl.DataFrame(
-        {
-            "weight": [0.25] * 4,
-            "median": [0.01, 0.0, 0.0, -0.01],
-            "role": ["supplier", "customer"] * 2,
-        }
+    events = np.repeat(np.arange(300), 10)
+    common = rng.normal(0, 1.0, 300)[events]
+    errors = common + rng.normal(0, 0.5, len(events))
+    # The first error of each Event is its Source's; the last Event has no Target.
+    kinds = np.where(np.arange(len(events)) % 10 == 0, 0, 1)
+    kinds[-10:] = 0
+    pool = ErrorPool.of(events, kinds, errors)
+    holdings = Affected(
+        weights=np.full(4, 0.25),
+        medians=np.array([0.01, 0.0, 0.0, -0.01]),
+        halves=np.full(4, 0.02),
+        kinds=np.array([1, 1, 1, 0]),
     )
+    chosen = rng.integers(300, size=20_000)
 
-    draws = impact_draws(holdings, residuals, draws=4000, seed=1)
+    draws = impact_draws(holdings, pool, chosen, np.random.default_rng(1))
 
-    # Independent residuals would give a standard deviation of about 0.0112; the Event's common
+    # Independent errors would give a standard deviation of about 0.0112; the Event's common
     # component keeps it near 0.02.
-    assert draws.std() == pytest.approx(np.sqrt(0.02**2 + 0.01**2 / 4), rel=0.1)
-    # The medians cancel, so the draws centre on the historical residuals' mean.
-    assert draws.mean() == pytest.approx(residuals["residual"].mean(), abs=0.002)
+    assert draws.std() == pytest.approx(0.02 * np.sqrt(1 + 0.25 / 4), rel=0.1)
+    # The medians cancel, so the draws centre on the past errors' mean.
+    assert draws.mean() == pytest.approx(0.02 * errors.mean(), abs=0.002)
+    # A Source's error comes from a Source and a Target's from a Target; the last Event has none,
+    # so its Targets take the next one's; and no two holdings share an error.
+    own = pool.draw(np.array([0, 299, 7]), np.array([0, *[1] * 9]), np.random.default_rng(2))
+    assert own[0, 0] == errors[0] and set(own[0, 1:]) == set(errors[1:10])
+    assert own[1, 0] in errors[-10:] and set(own[1, 1:]) == set(errors[71:80])
 
+
+def test_synthetic_portfolios_form_three_families() -> None:
+    rng = np.random.default_rng(6)
     day = pl.DataFrame(
         {
             "cik": list(range(300)),
@@ -247,3 +262,26 @@ def test_portfolio_draws_keep_each_events_common_component() -> None:
     assert len(index.ciks) == 100 and index.weights.sum() == pytest.approx(1.0)
     sector = next(portfolio for portfolio in portfolios if portfolio.family == "sector")
     assert len({cik % 6 for cik in sector.ciks}) == 1
+
+
+def test_the_linear_model_agrees_with_quantile_regression() -> None:
+    from statsmodels.regression.quantile_regression import QuantReg
+
+    rng = np.random.default_rng(11)
+    x = rng.normal(size=(20_000, 3))
+    y = 0.5 + x @ np.array([1.0, -0.5, 0.0]) + rng.standard_t(4, 20_000) * 0.5
+    design = np.column_stack([np.ones(len(x)), x])
+    exact = np.column_stack(
+        [design @ np.asarray(QuantReg(y, design).fit(q=level).params) for level in (0.1, 0.5)]
+    )
+    found = LinearQuantiles(levels=(0.1, 0.5)).fit(x, y).predict(x)
+    assert np.abs(found - exact).mean() < 0.03
+    # A missing value counts as its column's mean, and a heavy penalty leaves the quantile alone.
+    missing = x[:2].copy()
+    missing[:, 0] = np.nan
+    filled = x[:2].copy()
+    filled[:, 0] = x[:, 0].mean()
+    model = LinearQuantiles(levels=(0.5,)).fit(x, y)
+    assert model.predict(missing) == pytest.approx(model.predict(filled))
+    flat = LinearQuantiles(levels=(0.5,), penalty=1e3).fit(x, y).predict(x[:50])
+    assert np.ptp(flat) < 0.01 and flat[0, 0] == pytest.approx(np.median(y), abs=0.03)

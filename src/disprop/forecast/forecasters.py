@@ -13,6 +13,13 @@ quarter of them each size, spread so that each size meets every leaf size. The s
 trees with large leaves, since daily abnormal returns are mostly noise and one Event's forecasts
 move together.
 
+Every other forecaster is an ablation of the main one or a baseline (spec 11.3), which H4b compares
+it with: the same model without the Shock statements, with FinBERT's tone in their place, or with
+the baseline networks in place of the extracted one, each on the same budget; the linear twin on
+the theory's interactions, whose twelve trials are ridge penalties; the average Transfer to the
+Target's industry; and, once the Source's reaction is known, that reaction times the two firms'
+return correlation. The forecasters fall into two suites, each compared and reported on its own.
+
 An autoencoder also depends on the random draws of its training, which no test of the forecasts
 sees. So the primary task is forecast again with four other seeds and the settings already chosen,
 to show how far the draw alone moves the result.
@@ -24,13 +31,29 @@ from functools import partial
 from importlib.metadata import PackageNotFoundError, version
 from typing import Any
 
+import numpy as np
+
 from disprop.forecast.autoencoder import Network
 from disprop.forecast.models import (
     MAX_ROUNDS,
     PATIENCE,
     BoostedQuantiles,
+    LinearQuantiles,
     LocationScale,
     QuantileModel,
+)
+from disprop.forecast.readings import (
+    BASELINE_NETWORKS,
+    CORRELATION_NETWORK,
+    EVERYTHING,
+    INDUSTRY_NETWORK,
+    INDUSTRY_TRANSFER,
+    NO_STATEMENTS,
+    SENTIMENT_ONLY,
+    SIMILARITY_NETWORK,
+    SOURCE_CORRELATION,
+    THEORY,
+    Reading,
 )
 from disprop.forecast.representations import (
     KNOTS,
@@ -41,13 +64,15 @@ from disprop.forecast.representations import (
     Representation,
     Unchanged,
 )
-from disprop.forecast.tasks import PRIMARY, ForecastTask
+from disprop.forecast.tasks import PRIMARY, ForecastTask, Moment
 
 LEARNING_RATE = 0.05
 LEAVES = (7, 31)
 FEATURE_SHARES = (0.5, 1.0)
 SMALLEST_LEAVES = (200, 1_000, 5_000)
 LATENT_SIZES = (8, 16, 32, 64)
+# The linear twin's twelve ridge penalties, on columns of unit variance.
+PENALTIES = tuple(float(f"{penalty:.2g}") for penalty in np.logspace(-5, 0.5, 12))
 # The seeds the primary task is forecast again with, beside the autoencoder's own 0.
 OTHER_SEEDS = (1, 2, 3, 4)
 
@@ -87,6 +112,10 @@ class Forecaster:
     libraries: tuple[str, ...] = ()
     # The forecaster whose chosen trial it takes over instead of tuning its own.
     follows: str | None = None
+    # The columns it reads of the rows.
+    reading: Reading = EVERYTHING
+    # The tasks it can forecast.
+    forecasts: Callable[[ForecastTask], bool] = lambda task: True
 
     def configuration(self) -> dict[str, object]:
         """What decides its forecasts besides the rows, for fingerprints."""
@@ -97,6 +126,7 @@ class Forecaster:
             ],
             "rounds": [MAX_ROUNDS, PATIENCE],
             "representation": dict(self.fixed),
+            "reading": [self.reading.name, self.reading.version],
             "libraries": {library: _version(library) for library in self.libraries},
         }
 
@@ -170,20 +200,121 @@ RESEEDED = tuple(
         represent=partial(_autoencoder, seed=seed),
         fixed={**AUTOENCODER.fixed, "seed": seed},
         follows=AUTOENCODER.name,
+        forecasts=lambda task: task == PRIMARY,
     )
     for seed in OTHER_SEEDS
 )
 
+
+def _knows_content(task: ForecastTask) -> bool:
+    return task.moment is not Moment.PRE_EVENT
+
+
+def _of_targets(task: ForecastTask) -> bool:
+    return task.firm == "target"
+
+
+def _ablation(
+    name: str, title: str, reading: Reading, forecasts: Callable[[ForecastTask], bool]
+) -> Forecaster:
+    """The main forecaster on other columns, with the same budget."""
+    return replace(FEATURES, name=name, title=title, reading=reading, forecasts=forecasts)
+
+
+def _baseline(
+    name: str, title: str, reading: Reading, forecasts: Callable[[ForecastTask], bool]
+) -> Forecaster:
+    """A location in units of volatility, with its training residuals' quantiles."""
+    return Forecaster(
+        name=name,
+        title=title,
+        represent=lambda settings: Unchanged(),
+        model=partial(LocationScale, location=0),
+        trials=(Trial(),),
+        reading=reading,
+        forecasts=forecasts,
+    )
+
+
+LINEAR = Forecaster(
+    name="linear",
+    title="Linear twin on the theory's interactions",
+    represent=lambda settings: Unchanged(),
+    model=LinearQuantiles,
+    trials=tuple(Trial(model={"penalty": penalty}) for penalty in PENALTIES),
+    libraries=("scipy",),
+    reading=THEORY,
+)
+CONTENT_ABLATIONS = (
+    _ablation("no_statements", "Without Shock statements", NO_STATEMENTS, _knows_content),
+    _ablation("sentiment", "FinBERT tone for Shock statements", SENTIMENT_ONLY, _knows_content),
+)
+NETWORK_ABLATIONS = (
+    _ablation("industry_network", "Industry codes for Links", INDUSTRY_NETWORK, _of_targets),
+    _ablation(
+        "similarity_network", "Product similarity for Links", SIMILARITY_NETWORK, _of_targets
+    ),
+    _ablation(
+        "correlation_network", "Return correlation for Links", CORRELATION_NETWORK, _of_targets
+    ),
+    _ablation(
+        "baseline_networks", "All three baseline networks for Links", BASELINE_NETWORKS, _of_targets
+    ),
+)
+BASELINES = (
+    _baseline(
+        "industry_transfer",
+        "Average Transfer to the Target's industry",
+        INDUSTRY_TRANSFER,
+        lambda task: task.outcome == "transfer",
+    ),
+    _baseline(
+        "source_correlation",
+        "Source reaction times return correlation",
+        SOURCE_CORRELATION,
+        lambda task: task.moment is Moment.POST_REACTION,
+    ),
+)
+
+# The two comparisons, each of its forecasters against LightGBM on the features: of Feature
+# representations (H4d), and of content, networks and simpler models (H4b).
+REPRESENTATIONS = "representations"
+ABLATIONS = "ablations"
+SUITES: dict[str, tuple[str, ...]] = {
+    REPRESENTATIONS: tuple(one.name for one in (FEATURES, AUTOENCODER, PCA, VOLATILITY, *RESEEDED)),
+    ABLATIONS: tuple(
+        one.name
+        for one in (
+            FEATURES,
+            LINEAR,
+            *CONTENT_ABLATIONS,
+            *NETWORK_ABLATIONS,
+            VOLATILITY,
+            *BASELINES,
+        )
+    ),
+}
+
 FORECASTERS: dict[str, Forecaster] = {
     forecaster.name: forecaster
-    for forecaster in (FEATURES, AUTOENCODER, PCA, VOLATILITY, *RESEEDED)
+    for forecaster in (
+        FEATURES,
+        AUTOENCODER,
+        PCA,
+        VOLATILITY,
+        *RESEEDED,
+        LINEAR,
+        *CONTENT_ABLATIONS,
+        *NETWORK_ABLATIONS,
+        *BASELINES,
+    )
 }
 
 
-def forecasters_of(task: ForecastTask) -> list[Forecaster]:
-    """Who forecasts a task: everyone but the other seeds, which forecast the primary one only."""
+def forecasters_of(task: ForecastTask, suite: str | None = None) -> list[Forecaster]:
+    """Who forecasts a task, in one suite or in both."""
     return [
         forecaster
         for forecaster in FORECASTERS.values()
-        if forecaster.follows is None or task == PRIMARY
+        if forecaster.forecasts(task) and (suite is None or forecaster.name in SUITES[suite])
     ]

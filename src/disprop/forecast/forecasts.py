@@ -20,7 +20,7 @@ import polars as pl
 from disprop import checks
 from disprop.forecast.forecasters import FORECASTERS, Forecaster, Trial, forecasters_of
 from disprop.forecast.models import LEVELS
-from disprop.forecast.rows import ROW_INPUTS, load_rows, row_reads
+from disprop.forecast.rows import ROW_INPUTS, ForecastRows, load_rows, row_reads
 from disprop.forecast.tasks import TASKS, ForecastTask, task_named
 from disprop.forecast.walkforward import (
     HOLDOUT,
@@ -150,7 +150,8 @@ def tuning_partitions(context: Context) -> list[str]:
     return [run.partition for run in _runs(context) if run.forecaster.follows is None]
 
 
-def _fold(context: Context, run: Run) -> tuple[Any, Fold | None]:
+def load_fold(context: Context, run: Run) -> tuple[ForecastRows, Fold | None]:
+    """The rows a run learns from and forecasts, and how they split."""
     rows = load_rows(context, run.corpus, run.task, holdout=run.period == HOLDOUT)
     if rows.frame.is_empty():
         return rows, None
@@ -158,9 +159,19 @@ def _fold(context: Context, run: Run) -> tuple[Any, Fold | None]:
     return rows, fold_of(run.period, sessions, rows.frame.get_column("ordinal").to_numpy())
 
 
+def chosen_settings(context: Context, run: Run) -> tuple[Trial, dict[str, Any]] | None:
+    """The trial a run's tuning chose, with what its model settled; None where nothing was tuned."""
+    tuning = context.tables.read("forecast_tuning", [run.tuning]).filter("chosen")
+    if tuning.is_empty():
+        return None
+    chosen = tuning.row(0, named=True)
+    trial = Trial(json.loads(chosen["representation"]), json.loads(chosen["model"]))
+    return trial, json.loads(chosen["settled"])
+
+
 def _forecast_tuning(context: Context, partition: str) -> pl.DataFrame:
     run = Run.of(partition)
-    rows, fold = _fold(context, run)
+    rows, fold = load_fold(context, run)
     if fold is None:
         return pl.DataFrame(schema=FORECAST_TUNING_SCHEMA)
     results = tune(run.forecaster, rows, fold)
@@ -189,13 +200,11 @@ def _forecast_tuning(context: Context, partition: str) -> pl.DataFrame:
 
 def _forecasts(context: Context, partition: str) -> pl.DataFrame:
     run = Run.of(partition)
-    tuning = context.tables.read("forecast_tuning", [run.tuning]).filter("chosen")
-    rows, fold = _fold(context, run)
-    if fold is None or tuning.is_empty():
+    chosen = chosen_settings(context, run)
+    rows, fold = load_fold(context, run)
+    if fold is None or chosen is None:
         return pl.DataFrame(schema=FORECASTS_SCHEMA)
-    chosen = tuning.row(0, named=True)
-    trial = Trial(json.loads(chosen["representation"]), json.loads(chosen["model"]))
-    made = forecast(run.forecaster, trial, json.loads(chosen["settled"]), rows, fold)
+    made = forecast(run.forecaster, *chosen, rows, fold)
     return (
         made.with_columns(pl.lit(value).alias(name) for name, value in run.keys.items())
         .select(FORECASTS_SCHEMA.keys())

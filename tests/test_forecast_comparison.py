@@ -19,7 +19,14 @@ from disprop.forecast import forecasters, representations
 from disprop.forecast.autoencoder import Layers, Network
 from disprop.forecast.comparison import WALK_FORWARD_SPAN, Span, comparisons
 from disprop.forecast.evaluation import pinball_loss
-from disprop.forecast.forecasters import FORECASTERS, Trial, forecasters_of
+from disprop.forecast.forecasters import (
+    ABLATIONS,
+    FORECASTERS,
+    REPRESENTATIONS,
+    SUITES,
+    Trial,
+    forecasters_of,
+)
 from disprop.forecast.forecasts import (
     QUANTILE_COLUMNS,
     Run,
@@ -50,6 +57,10 @@ def _small_trials(name: str) -> tuple[Trial, ...]:
     )
 
 
+# Forecasters whose few trials are quick as they are.
+UNTUNED = ("volatility", "industry_transfer", "source_correlation")
+
+
 def _linear_training(
     rows: np.ndarray, size: int, network: Network, seed: int
 ) -> tuple[Layers, Layers]:
@@ -73,7 +84,11 @@ def compared(forecast_runner: Runner) -> Iterator[Runner]:
             if name in ("autoencoder_seed_2", "autoencoder_seed_3", "autoencoder_seed_4"):
                 # One other seed is enough here.
                 patch.delitem(forecasters.FORECASTERS, name)
-            elif name != "volatility":
+            elif name == "linear":
+                patch.setitem(
+                    forecasters.FORECASTERS, name, replace(forecaster, trials=forecaster.trials[:2])
+                )
+            elif name not in UNTUNED:
                 trials = _small_trials(name) if forecaster.follows is None else ()
                 small = replace(forecaster, trials=trials, libraries=())
                 patch.setitem(forecasters.FORECASTERS, name, small)
@@ -81,7 +96,7 @@ def compared(forecast_runner: Runner) -> Iterator[Runner]:
         for step in STEPS:
             forecast_runner.run(step, _runs(step))
         for step in ("forecast_scores", "forecast_tests", "coverage_tests"):
-            forecast_runner.run(step, _spans())
+            forecast_runner.run(step, [*_spans(), *_spans(ABLATIONS)])
         yield forecast_runner
 
 
@@ -95,23 +110,28 @@ def _runs(step: str) -> list[str]:
     ]
 
 
-def _spans() -> list[str]:
-    return [Span(CORPUS, task, WALK_FORWARD_SPAN).partition for task in COMPARED]
+def _spans(suite: str = REPRESENTATIONS) -> list[str]:
+    return [Span(CORPUS, task, WALK_FORWARD_SPAN, suite).partition for task in COMPARED]
 
 
-def _read(runner: Runner, dataset: str, **keys: str) -> pl.DataFrame:
+def _read(runner: Runner, dataset: str, suite: str = REPRESENTATIONS, **keys: str) -> pl.DataFrame:
     tables = runner.context.tables
-    partitions = _runs(dataset) if dataset in STEPS else _spans()
+    partitions = _runs(dataset) if dataset in STEPS else _spans(suite)
     return tables.read(dataset, partitions).filter(**keys)
 
 
 def test_the_primary_task_is_computed_first_and_the_holdout_is_not_listed(compared: Runner) -> None:
-    tuned = ("features", "autoencoder", "pca", "volatility")
+    tuned = [one.name for one in forecasters_of(PRIMARY) if one.follows is None]
     tuning, listed = (
         partitions(compared.context) for partitions in (tuning_partitions, forecast_partitions)
     )
-    assert tuning[:4] == [f"full-release-transfer-2020-{name}" for name in tuned]
-    assert len(tuning) == 6 * 5 * 4 and HOLDOUT not in periods()
+    assert tuned[:4] == ["features", "autoencoder", "pca", "volatility"]
+    assert tuning[: len(tuned)] == [f"full-release-transfer-2020-{name}" for name in tuned]
+    assert HOLDOUT not in periods()
+    # What a task cannot know, it is not forecast from.
+    assert not [run for run in tuning if "pre_event" in run and "sentiment" in run]
+    assert not [run for run in tuning if "source_reaction" in run and "network" in run]
+    assert not [run for run in tuning if "release" in run and "source_correlation" in run]
     # The other seeds forecast the primary task alone, with the settings the first one chose.
     others = [partition for partition in listed if partition not in tuning]
     assert others == [
@@ -130,7 +150,7 @@ def test_every_trial_is_kept_and_the_lowest_loss_chosen(compared: Runner) -> Non
         chosen = trials.filter("chosen")
         assert chosen.height == 1
         assert chosen.item(0, "loss") == trials.get_column("loss").min()
-    boosted = tuning.filter(pl.col("forecaster") != "volatility")
+    boosted = tuning.filter(~pl.col("forecaster").is_in([*UNTUNED, "linear"]))
     rounds = [json.loads(settled)["rounds"] for settled in boosted.get_column("settled")]
     assert all(len(counts) == len(LEVELS) and max(counts) <= 60 for counts in rounds)
     read = dict(tuning.group_by("forecaster").agg(pl.col("columns").unique().sort()).iter_rows())
@@ -141,7 +161,7 @@ def test_only_the_compressions_lose_variance(compared: Runner) -> None:
     tuning = _read(compared, "forecast_tuning", task="release-transfer")
     for row in tuning.iter_rows(named=True):
         kept = {entry["group"]: entry["share"] for entry in row["variance_kept"]}
-        if row["forecaster"] in ("features", "volatility"):
+        if row["forecaster"] not in ("autoencoder", "pca"):
             assert kept == {}
             continue
         assert set(kept) == {"all", "regime", "source", "content", "target", "link"}
@@ -156,7 +176,8 @@ def test_all_forecasters_forecast_the_same_later_rows(compared: Runner) -> None:
     assert years.equals(forecasts.get_column("period"), check_names=False)
     keys = ["event_id", "cik", "role", "outcome"]
     parts = [part.select(keys) for _, part in forecasts.group_by("forecaster")]
-    assert len(parts) == 5 and all(part.equals(parts[0]) for part in parts)
+    assert len(parts) == len(forecasters_of(PRIMARY))
+    assert all(part.equals(parts[0]) for part in parts)
     quantiles = forecasts.select(QUANTILE_COLUMNS).to_numpy()
     assert np.all(np.diff(quantiles, axis=1) >= 0)
     assert np.isfinite(forecasts.select(pl.col("^(lower|upper)_.*$")).to_numpy()).all()
@@ -293,6 +314,75 @@ def test_the_report_states_the_comparison(
     monkeypatch.setenv("DISPROP_CORPUS", "gold")
     missing = CliRunner().invoke(app, ["forecast", "report"])
     assert missing.exit_code == 1 and "no comparison of the gold corpus yet" in missing.output
+
+
+def test_the_ablations_show_what_each_part_is_worth(compared: Runner) -> None:
+    tests = _read(compared, "forecast_tests", ABLATIONS, task="release-transfer", loss="pinball")
+    lost = {
+        row["forecaster"]: row for row in tests.filter(test="diebold_mariano").iter_rows(named=True)
+    }
+    assert set(lost) == {name for name in SUITES[ABLATIONS] if name != "source_correlation"} - {
+        "features"
+    }
+    # The outcomes' sign is set by the role, which only the extracted Links tell.
+    for name in ("industry_network", "baseline_networks", "volatility", "industry_transfer"):
+        assert lost[name]["difference"] > 0 and lost[name]["p_value"] < 0.01, name
+    # SUE repeats what the statements say here, so neither content ablation loses much.
+    for name in ("no_statements", "sentiment"):
+        assert abs(lost[name]["relative"]) < 0.02
+    # The theory's interactions hold the truth here, so the linear twin finds it.
+    assert lost["linear"]["relative"] < 0.02
+    drift = _read(compared, "forecast_tests", ABLATIONS, task="post_reaction-drift_5")
+    assert "source_correlation" in drift.get_column("forecaster")
+
+
+def test_attributions_add_up_to_the_forecast(compared: Runner) -> None:
+    runs = [Run(CORPUS, PRIMARY, period, FORECASTERS["features"]).partition
+            for period in WALK_FORWARD]  # fmt: skip
+    for step in ("forecast_attributions", "feature_importance"):
+        compared.run(step, runs)
+    tables = compared.context.tables
+    keys = ["event_id", "cik", "role"]
+    explained = tables.read("forecast_attributions", runs).join(
+        tables.read("forecasts", runs), on=keys
+    )
+    groups = [f"median_{group}" for group in ("regime", "source", "content", "target", "link")]
+    total = explained.select(pl.sum_horizontal("median_base", *groups)).to_series()
+    # The rearranged median is the median booster's own forecast unless the quantiles crossed.
+    same = (total - explained.get_column("q50")).abs() < 1e-6
+    assert same.to_numpy().mean() > 0.95
+    assert not explained.get_column("median_prices").to_numpy().any()
+    first = explained.get_column("top").list.first().struct.unnest()
+    assert set(first.get_column("group").unique()) & {"content", "link"}
+    importance = tables.read("feature_importance", runs).filter(period="2021")
+    assert importance.item(0, "feature").startswith(("net_demand", "tone_demand", "role_", "sue"))
+
+
+def test_portfolio_ranges_cover_the_days_impact(compared: Runner) -> None:
+    release = task_named("release-source_reaction")
+    runs = [Run(CORPUS, release, period, FORECASTERS["features"]).partition
+            for period in WALK_FORWARD]  # fmt: skip
+    compared.run("forecast_tuning", runs)
+    compared.run("forecasts", runs)
+    partition = f"{CORPUS}-{WALK_FORWARD_SPAN}"
+    compared.run("portfolio_ranges", [partition])
+    compared.run("portfolio_coverage", [partition])
+    tables = compared.context.tables
+    ranges = tables.read("portfolio_ranges", [partition])
+    assert set(ranges.get_column("session").dt.year()) == {2021}
+    assert (ranges.get_column("lower_95") <= ranges.get_column("lower_80")).all()
+    coverage = tables.read("portfolio_coverage", [partition]).filter(nominal=0.8)
+    assert set(coverage.get_column("family")) == {"random", "index"}
+    assert coverage.get_column("coverage").to_list() == pytest.approx([0.8, 0.8], abs=0.1)
+
+    from disprop.forecast.ablation_report import ablation_report
+
+    spans = [Span(CORPUS, task, WALK_FORWARD_SPAN, ABLATIONS) for task in COMPARED]
+    report = ablation_report(tables, spans)
+    assert "**Content:** the main model has a significantly lower loss than" in report
+    assert "## Portfolio Impact ranges (H4c)" in report and "### What moves the forecasts" in report
+    lines = [line for line in report.splitlines() if line.startswith("|")]
+    assert all(line.endswith("|") for line in lines) and "None" not in report
 
 
 def test_a_difference_shows_with_its_direction() -> None:
