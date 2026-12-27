@@ -120,9 +120,13 @@ class Rows:
         return itertools.product(*(values for _, values in self.where))
 
     def describe(self) -> dict[str, Any]:
-        """The selection as JSON values, for fingerprints."""
+        """The selection as JSON values, for fingerprints.
+
+        Without the partitions it reads, since equal rows give equal results whichever partition
+        holds them: a filing's own row is the same in every corpus's partition, so what one corpus
+        computed for it stays current in another.
+        """
         return {
-            "partitions": None if self.partitions is None else list(self.partitions),
             "where": {column: [_json(value) for value in values] for column, values in self.where},
             "known": self.known,
             "at": _json(self.at),

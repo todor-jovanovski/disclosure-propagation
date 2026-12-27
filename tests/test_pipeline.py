@@ -222,6 +222,39 @@ def test_partitions_that_read_rows_as_known_then_stay_current_as_later_facts_arr
     assert context.tables.read("derived", ["2022"]).get_column("name").to_list() == ["a", "c"]
 
 
+def test_a_corpus_reuses_what_another_computed_for_the_same_filing(tmp_path: Path) -> None:
+    corpora = {"development": ["r1", "r2"], "full": ["r1", "r2", "r3"]}
+    reading = {"corpus": "development"}
+    texts = {"r2": "same"}
+    reports = Step(
+        "reports",
+        "1",
+        lambda _, corpus: pl.DataFrame(
+            {"accession": corpora[corpus], "text": [texts.get(a, a) for a in corpora[corpus]]}
+        ),
+        lambda _: [reading["corpus"]],
+    )
+
+    def row(accession: str) -> Rows:
+        return Rows.of(partitions=[reading["corpus"]], where={"accession": accession})
+
+    passages = Step(
+        "passages",
+        "1",
+        lambda context, accession: context.tables.select("reports", row(accession)),
+        lambda _: corpora[reading["corpus"]],
+        inputs=("reports",),
+        reads=lambda _, accession: {"reports": row(accession)},
+    )
+    runner = Runner(Registry([reports, passages]), make_context(tmp_path))
+    for step in ("reports", "passages"):
+        runner.run(step)
+    reading["corpus"], texts["r2"] = "full", "amended"
+    runner.run("reports")
+    # The filing whose row differs is read again, and the one the first corpus did not hold.
+    assert runner.run("passages").computed == ["r2", "r3"]
+
+
 def test_a_step_reads_only_what_its_partitions_declare(tmp_path: Path) -> None:
     context = make_context(tmp_path)
     for name in ("facts", "other"):
