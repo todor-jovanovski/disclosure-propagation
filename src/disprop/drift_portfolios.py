@@ -6,7 +6,8 @@ session after the Announcement window closes through the Drift horizon, so overl
 one return a day. Its mean is its intercept on the five factors and momentum, with Newey and West's
 (1987) errors over the horizon, before and after costs. A position pays half the effective spread
 when it opens and when it closes, estimated from daily highs, lows and closes (Abdi and Ranaldo
-2017) in the month before.
+2017) in the month before. A firm delisted for its performance inside the horizon also returns its
+replacement return (`disprop.delistings`), as its Drift does.
 
 `effective_spreads` reads prices alone; the portfolios read returns after Events, so they wait for
 the Pre-registration tag.
@@ -98,6 +99,20 @@ def positions(signals: pl.DataFrame, sessions: pl.DataFrame, horizon: int) -> pl
         .join(days, on="ordinal")
         .drop("ordinal")
     )
+
+
+def with_final_returns(
+    returns: pl.DataFrame, finals: pl.DataFrame, sessions: pl.DataFrame
+) -> pl.DataFrame:
+    """The returns (`security`, `session`, `ret`) with each performance delisting's replacement
+    return on the session after its security's last one."""
+    days = sessions.select(pl.col("session").sort()).with_columns(
+        pl.col("session").shift(-1).alias("after")
+    )
+    ended = finals.join(days, left_on="last_session", right_on="session").select(
+        "security", pl.col("after").alias("session"), pl.col("final_return").alias("ret")
+    )
+    return pl.concat([returns.select("security", "session", "ret"), ended.drop_nulls("session")])
 
 
 def portfolio_returns(

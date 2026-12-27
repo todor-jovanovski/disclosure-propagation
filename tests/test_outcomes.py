@@ -132,6 +132,40 @@ def test_outcomes_keep_day0_estimates_and_measure_drift_after_the_window() -> No
     assert failed["announcement_car"] == pytest.approx(ended["announcement_car"])
 
 
+def test_an_outcome_is_unknown_until_the_prices_cover_its_window() -> None:
+    data = store(np.random.default_rng(9))
+    days = data["sessions"].get_column("session").to_list()
+    # The store's last session is the tenth after the Event's window.
+    until = days[DAY0 + 10]
+    for name in ("returns", "panel"):
+        data[name] = data[name].filter(pl.col("session") <= until)
+    measured = pl.DataFrame(
+        {
+            "event_id": ["early", "last", "next"],
+            "cik": [1, 1, 1],
+            "role": ["source"] * 3,
+            "day0": [days[DAY0], until, until],
+            "window_end": [days[DAY0], until, days[DAY0 + 11]],
+        }
+    )
+    found = outcomes(
+        measured,
+        data["panel"],
+        data["returns"],
+        data["market"],
+        data["factors"],
+        data["sessions"],
+        data["finals"],
+    )
+    early, last, following = found.sort("event_id").rows(named=True)
+    assert early["announcement_car"] is not None and early["drift_5"] is not None
+    assert early["drift_20"] is None and early["drift_20_days"] == 10
+    assert last["announcement_car"] is not None
+    assert last["day01_car"] is None and last["drift_5"] is None
+    # The Announcement window's second session is still to come.
+    assert following["announcement_car"] is None
+
+
 def test_a_target_in_two_roles_moved_once() -> None:
     data = store(np.random.default_rng(8))
     days = data["sessions"].get_column("session").to_list()

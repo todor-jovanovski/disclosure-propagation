@@ -12,7 +12,13 @@ import polars as pl
 import pytest
 
 from disprop import preregistration
-from disprop.drift_portfolios import alpha, effective_spreads, portfolio_returns, positions
+from disprop.drift_portfolios import (
+    alpha,
+    effective_spreads,
+    portfolio_returns,
+    positions,
+    with_final_returns,
+)
 from disprop.forecast.content import EVENT_CONTENT_SCHEMA
 from disprop.hypotheses import (
     MAIN,
@@ -197,6 +203,21 @@ def test_a_calendar_time_portfolio_pays_its_spread_twice() -> None:
     assert series.get_column("gross").to_list() == pytest.approx([0.02] * 5)
     # Half a spread on each side when opened and when closed, nothing between.
     assert series.get_column("net").to_list() == pytest.approx([0.016, 0.02, 0.02, 0.02, 0.016])
+
+
+def test_a_failed_firm_returns_its_replacement_the_session_after_its_last() -> None:
+    days = [date(2024, 1, day) for day in (2, 3, 4, 5)]
+    sessions = pl.DataFrame({"session": days})
+    returns = pl.DataFrame({"security": ["f", "f"], "session": days[:2], "ret": [-0.1, -0.2]})
+    finals = pl.DataFrame(
+        {"security": ["f", "g"], "last_session": [days[1], days[3]], "final_return": [-0.55, -0.3]}
+    )
+    # The other's session after lies past the calendar.
+    assert with_final_returns(returns, finals, sessions).rows() == [
+        ("f", days[0], -0.1),
+        ("f", days[1], -0.2),
+        ("f", days[2], -0.55),
+    ]
 
 
 def test_the_spread_estimate_recovers_a_bid_ask_bounce() -> None:

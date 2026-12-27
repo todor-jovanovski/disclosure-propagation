@@ -23,6 +23,7 @@ from disprop.drift_portfolios import (
     EFFECTIVE_SPREADS_SCHEMA,
     drift_portfolios,
     effective_spreads,
+    with_final_returns,
 )
 from disprop.explanatory import pseudo_events, rewire
 from disprop.forecast.content import GUIDANCE_COLUMNS, SURPRISE_COLUMNS, content_partition
@@ -47,7 +48,7 @@ from disprop.hypotheses import (
 )
 from disprop.intensities import MAGNITUDE_WEIGHTS
 from disprop.outcomes import outcomes
-from disprop.pairs import event_pairs, while_listed
+from disprop.pairs import event_pairs, own_events, while_listed
 from disprop.pipeline import Context, Read, Step
 from disprop.preregistration import (
     FINAL_HOLDOUT_START,
@@ -59,6 +60,7 @@ from disprop.product_similarity import PRODUCT_PEERS_SCHEMA, peers_at
 from disprop.sign_matrix import ROLES
 from disprop.steps.abnormal import benchmark_inputs
 from disprop.steps.network import renewal_periods
+from disprop.steps.outcomes import every_event
 
 MAIN_SPAN, HOLDOUT_SPAN = "main", "holdout"
 REWIRED_SEEDS = range(1, 101)
@@ -328,8 +330,13 @@ def _pseudo(
         ),
         on="day0",
     )
-    pairs = context.tables.read("event_pairs", [corpus])
-    return pairs.join(cutoffs.select("event_id"), on="event_id", how="semi"), cutoffs
+    pairs = context.tables.read("event_pairs", [corpus]).join(
+        cutoffs.select("event_id"), on="event_id", how="semi"
+    )
+    # Whether a firm has an Event of its own is a matter of the days moved to.
+    windows = moved.select("event_id", "day0", "window_end")
+    own = own_events(pairs, windows, every_event(context, corpus))
+    return pairs.with_columns(own), cutoffs
 
 
 def _rewired(context: Context, corpus: str, events: pl.DataFrame, seed: int) -> pl.DataFrame:
@@ -345,14 +352,6 @@ def _rewired(context: Context, corpus: str, events: pl.DataFrame, seed: int) -> 
         seed,
     )
     placebo = listed.drop("b_cik").join(swapped.select("link_id", "b_cik"), on="link_id")
-    every = pl.concat(
-        [
-            tables.read("event_filings")
-            .filter(~pl.col("needs_classification"))
-            .select("cik", "day0", "window_end"),
-            tables.read("events", [corpus]).select("cik", "day0", "window_end"),
-        ]
-    ).unique()
     return event_pairs(
         events,
         while_listed(placebo.select(periods.columns), tables.read("delistings")),
@@ -360,7 +359,7 @@ def _rewired(context: Context, corpus: str, events: pl.DataFrame, seed: int) -> 
         tables.read(
             "universe", columns=("session", "cik", "in_universe", "sic", "market_cap", "close")
         ),
-        every,
+        every_event(context, corpus),
         # News of a placebo's firms serves no test of it.
         pl.DataFrame(schema={"cik": pl.Int64(), "reacting": pl.Date()}),
         pl.DataFrame(schema={"cik": pl.Int64(), "created_at": pl.Datetime("us", "UTC")}),
@@ -392,7 +391,7 @@ def _drift_portfolios(context: Context, partition: str) -> pl.DataFrame:
     returns, _, _ = benchmark_inputs(context)
     return drift_portfolios(
         signals,
-        returns.select("security", "session", "ret"),
+        with_final_returns(returns, tables.read("final_returns"), tables.read("sessions")),
         tables.read("effective_spreads"),
         tables.read("french_factors"),
         tables.read("sessions"),
@@ -504,7 +503,7 @@ HYPOTHESIS_TESTS = Step(
 )
 PLACEBO_TESTS = Step(
     name="placebo_tests",
-    version="1",
+    version="2",
     compute=_placebo_tests,
     partitions=placebo_partitions,
     inputs=(
@@ -532,7 +531,7 @@ PLACEBO_TESTS = Step(
 )
 DRIFT_PORTFOLIOS = Step(
     name="drift_portfolios",
-    version="1",
+    version="2",
     compute=_drift_portfolios,
     partitions=_spans,
     inputs=(
@@ -546,6 +545,7 @@ DRIFT_PORTFOLIOS = Step(
         "daily_returns",
         "securities",
         "french_factors",
+        "final_returns",
         "effective_spreads",
         "sessions",
     ),

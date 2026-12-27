@@ -16,7 +16,7 @@ from disprop.steps.events import reacting_sessions
 from disprop.steps.network import open_periods
 
 
-def _every_event(context: Context, corpus: str) -> pl.DataFrame:
+def every_event(context: Context, corpus: str) -> pl.DataFrame:
     """Every firm's Events: all filers' 8-K Events that need no classification, and the corpus's
     classified ones."""
     filed = (
@@ -49,7 +49,7 @@ def _event_pairs(context: Context, corpus: str) -> pl.DataFrame:
         periods,
         evidence,
         universe,
-        _every_event(context, corpus),
+        every_event(context, corpus),
         reacting_sessions(filings.filter(pl.col("form").is_in(NEWS_FORMS)), sessions),
         headlines,
         sessions,
@@ -105,7 +105,7 @@ EVENT_PAIRS = Step(
 
 OUTCOMES = Step(
     name="outcomes",
-    version="1",
+    version="2",
     compute=_outcomes,
     partitions=lambda context: [context.settings.corpus],
     inputs=(
