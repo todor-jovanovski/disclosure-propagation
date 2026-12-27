@@ -632,19 +632,22 @@ Work that depends on no earlier phase runs in parallel with it: the app on its o
 
 ## 19. Thesis outline
 
-1. Introduction: problem, claim, research questions, contributions.
-2. Background: economic links, information transfer, production networks, text-based networks, LLM lookahead, conformal prediction, context-aware notification.
-3. Data and point-in-time engineering: free sources, ticker history and survivorship, the bitemporal model, Universe, Events, Day 0 and outcomes.
-4. Measuring the company network (RQ1).
-5. Typing disclosure content (RQ2).
-6. Propagation: the Sign matrix and explanatory results (RQ3).
-7. Forecasting calibrated impact (RQ4).
-8. Lookahead and robustness: the Final holdout, Masking and re-identification, placebos.
-9. The system: architecture, live pipeline, the mobile app, context-aware delivery, the Prospective forecast log.
-10. Discussion, limitations and future work.
+The [skeleton](thesis/skeleton.md) holds the chapters with their sections, first sentences, figures and tables, and the [research on thesis writing](research/thesis-writing.md) the reasons for their order.
 
-Appendices hold the [annotation guide](annotation-guide.md), the Sign matrix, the pre-registration, the Research model comparison and the data dictionary.
-Notes for writing accumulate in [docs/thesis/notes.md](thesis/notes.md).
+1. Introduction: one report and the companies behind it, the question, the findings, what is new.
+2. Background and hypotheses: how news reaches prices and linked companies, networks from text, calibrated ranges, the Sign matrix, the plan fixed in advance.
+3. Data: free sources, point-in-time discipline, who held which share, the Universe, Events and Day 0, returns and outcomes.
+4. The company network (RQ1).
+5. What a report says (RQ2).
+6. How news spreads (RQ3): the Explanatory track and the Sign matrix.
+7. Forecasting the impact (RQ4): calibrated ranges, with and without an autoencoder.
+8. Can the results be trusted: the Final holdout, Masking and re-identification, placebos, other specifications.
+9. The system: architecture, the live pipeline, the mobile app, context-aware delivery, the Prospective forecast log.
+10. Discussion and limitations.
+11. Conclusion and future work.
+
+Appendices hold the [annotation guide](annotation-guide.md), the pre-registration, the language model's instructions, every estimate and how to repeat the study.
+Notes for writing accumulate in [docs/thesis/notes.md](thesis/notes.md), under the same chapter numbers.
 
 ## 20. Limitations
 

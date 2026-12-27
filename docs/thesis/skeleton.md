@@ -18,7 +18,7 @@ Read alone, these sentences should tell the whole story; where they do not, the 
 
 1. **Language.** The text is planned in English, with a title and an abstract in Macedonian too. Does the mentor agree?
 2. **Length.** About 105 pages, the usual size for a two-year program. For a limit of 80 pages, sections 3.3 to 3.6 and most of chapter 9 would move to appendices.
-3. **The Macedonian title** below is a first translation and needs your ear.
+3. **The Macedonian title** is a first translation and needs your ear.
 4. **Tool.** The chapters would be written as Markdown files in this repository and built into Word and PDF, so that every change can be reviewed and no number is typed twice. LaTeX or writing in Word directly are the alternatives.
 5. **How much of the course projects** belongs here. Chapter 9 gives the app and its delivery ten pages, and the course documents hold the rest.
 
