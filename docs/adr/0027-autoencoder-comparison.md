@@ -42,6 +42,7 @@ Grinsztajn, Oyallon and Varoquaux (2022) give a reason to expect a loss: trees g
   With a dropout of a tenth of the hidden units it keeps at least as much as they do in every fold and at every size tried, at a cost only for 64 values in the largest fold (55% of the variance instead of 64%).
 - Input noise, as in denoising autoencoders, and stopping on held-out sessions: both kept less than dropout.
 - Plain returns, with the Typical move as one more feature: on the same company-days they lost as much over the five years as the unit does (0.02% apart), but more in four of them, and their 95% ranges missed by 2.0 to 3.3 points in the worst fifth of stocks by volatility, against 0.4 to 1.3 in the unit.
+- More LightGBM settings than the twelve: with 24 others drawn from a grid of 225, the best on the tuning year changed the loss of the year after by 0.02%, and with 400 made-up content columns and 8 others by 0.05% at most, in either direction.
 - Tests on every forecast instead of every session: forecasts made for one session share its news, so they are not independent observations; Gu, Kelly and Xiu (2020) average stocks' errors by period for the same reason.
 
 ## Consequences

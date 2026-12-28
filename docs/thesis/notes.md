@@ -640,6 +640,12 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   Their ranges decide it: by fifths of volatility their 95% ranges miss by 2.0 to 3.3 points in the worst fifth, against 0.4 to 1.3 in the unit.
   On days without Events learning adds little to that one distribution, 0.2 to 0.7% in each year from 2021, and it costs 0.7% in 2020, whose model saw only 2017 and 2018; so a gain on Events will have to come from what the Event says and whom it links.
   Twenty is a compromise for one measure that serves every horizon: without learning a half-life of 10 returns is best for one day, 30 for 5 sessions and 40 for 20, and 20 is at most 0.5% behind the best at each.
+- 2026-12-28: The twelve LightGBM settings stay after a wider search on the same company-days, in units of the Typical move.
+  Beside them, 24 settings were drawn at random from a grid of 225: 3 to 63 leaves, learning rates of 0.02 to 0.1, a quarter to all of the columns a tree and 50 to 20,000 rows a leaf.
+  Each was tuned as for the test years 2022 and 2024 and scored on the year after its tuning year: choosing the best of all 36 instead of the best of the twelve lowered that loss by 0.02% in both.
+  With 400 made-up content columns, mostly zero as Shock statements are, on a third of the companies and with 8 other settings, the wider choice raised it by 0.05% for 2022 and lowered it by 0.03% for 2024.
+  Without content, trees of 3 or 7 leaves did better than those of 31 or 63, and leaves of up to 1,000 rows better than larger ones; no level came near the 1,000 rounds allowed (552 at most).
+  The made-up columns carry no signal, so they show that hundreds of nearly empty columns do not upset the choice, not which settings suit content that matters.
 - 2026-12-28: The Typical move in the store: 2.3% for the median company on 1 June 2022, 0.76 times its standard deviation (0.80 for a normal distribution), and unknown for 5.2% of 2022's company-days, against 5.8% for the standard deviation.
   Each year's partition reads a year of returns before it, so the value a company gets on either side of New Year differs by 0.004% at the median.
 
