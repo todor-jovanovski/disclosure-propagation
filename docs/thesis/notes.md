@@ -633,6 +633,15 @@ Record design decisions with their reasons, numbers worth reporting, surprising 
   LightGBM does not make up for it: in 2020 and 2021, the years run so far, it loses 0.8% and 1.3% less in the better unit, and in the planned one it loses more than the better unit does without any learning.
   Open: in 2020 LightGBM on plain returns, reading that move as a feature, lost least of all (75.82 basis points against 76.49 in the better unit), and 2021 to 2024 are still to run.
   Within a tuning year the twelve LightGBM settings lie 0.1 to 0.4% apart, less than the unit moves the same loss (1.3 to 1.4%).
+- 2026-12-28: Decision: the models forecast in units of the Typical move, the mean absolute abnormal return in which a return's weight halves with every 20 that follow it, in place of the 60-session standard deviation.
+  All five test years agree: over 669,350 forecasts of 1,217 sessions LightGBM loses 59.79 basis points in the Typical move against 60.53 in the standard deviation, 1.2% less (t = -21.8 by session), by 0.8% in 2020 to 1.5% in 2023 and 2024.
+  One distribution scaled by the Typical move, without any learning, already beats LightGBM in the old unit in every year, by 1.1% over all five.
+  Plain returns with the Typical move as a feature tie with the unit over the five years (59.78): 0.9% better in 2020 and 0.2 to 0.4% worse in each year after.
+  Their ranges decide it: by fifths of volatility their 95% ranges miss by 2.0 to 3.3 points in the worst fifth, against 0.4 to 1.3 in the unit.
+  On days without Events learning adds little to that one distribution, 0.2 to 0.7% in each year from 2021, and it costs 0.7% in 2020, whose model saw only 2017 and 2018; so a gain on Events will have to come from what the Event says and whom it links.
+  Twenty is a compromise for one measure that serves every horizon: without learning a half-life of 10 returns is best for one day, 30 for 5 sessions and 40 for 20, and 20 is at most 0.5% behind the best at each.
+- 2026-12-28: The Typical move in the store: 2.3% for the median company on 1 June 2022, 0.76 times its standard deviation (0.80 for a normal distribution), and unknown for 5.2% of 2022's company-days, against 5.8% for the standard deviation.
+  Each year's partition reads a year of returns before it, so the value a company gets on either side of New Year differs by 0.004% at the median.
 
 ## 8. Lookahead and robustness
 

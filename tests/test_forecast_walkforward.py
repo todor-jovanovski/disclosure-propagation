@@ -42,7 +42,7 @@ def made_up(spread_from_2020: float) -> ForecastRows:
         }
     )
     features = np.column_stack([volatility, rng.normal(size=len(ordinal))]).astype(np.float32)
-    names = ["target_idiosyncratic_vol_60", "noise"]
+    names = ["target_typical_move", "noise"]
     return ForecastRows(PRIMARY, frame, names, ["target", "target"], features)
 
 

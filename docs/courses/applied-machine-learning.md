@@ -23,17 +23,17 @@ The professor approved the project in December 2026 and added a question: does L
 
 | Version | What LightGBM reads |
 |---|---|
-| Features | The feature groups of [spec 11.2](../spec.md#112-features): 493 columns for Transfer at the Release moment, 403 of them content, and 27 to 496 for the other outcomes and moments |
+| Features | The feature groups of [spec 11.2](../spec.md#112-features): 495 columns for Transfer at the Release moment, 403 of them content, and 28 to 498 for the other outcomes and moments |
 | Autoencoder | 8, 16, 32 or 64 Latent values from the encoder |
 | Principal components | As many linear combinations, to tell what the autoencoder adds from what compressing costs |
-| Volatility alone | No LightGBM: one distribution scaled by the firm's own volatility, to show what learning adds at all |
+| Volatility alone | No LightGBM: one distribution scaled by the firm's Typical move, to show what learning adds at all |
 
 For each test year:
 
 1. The autoencoder is pretrained on the earlier years' feature rows, without any outcome.
    It scales each column by the normal scores of its ranks and learns to return its input through layers of 512 and 256 units and the Latent values, with dropout so that it learns what later Events share rather than the ones it has seen.
 2. It is frozen, and its encoder compresses every row.
-3. LightGBM trains on the Latent values as it does on the features: the same rows, the same twelve settings to choose from on the last training year, the same early stopping, the same unit, each firm's own volatility before the Event.
+3. LightGBM trains on the Latent values as it does on the features: the same rows, the same twelve settings to choose from on the last training year, the same early stopping, the same unit, each firm's Typical move before the Event: its mean absolute abnormal return of a day, recent days weighing more.
 4. Both versions forecast the year, their ranges are calibrated alike, and each forecast is scored once its outcome is known.
 
 The comparison is decided on one number fixed in advance ([Pre-registration](../preregistration.md), H4d): the pinball loss of Transfer at the Release moment, averaged within each session and tested with a two-sided Diebold-Mariano test.

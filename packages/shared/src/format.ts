@@ -501,6 +501,7 @@ const FIRM_FEATURES: Record<string, string> = {
   beta: 'sensitivity to the market',
   total_vol_60: 'recent volatility',
   idiosyncratic_vol_60: 'volatility of its own',
+  typical_move: 'typical daily move',
   amihud_60: 'thin trading',
   log_dollar_volume_60: 'trading volume',
   past_reaction: 'past reactions to its releases',

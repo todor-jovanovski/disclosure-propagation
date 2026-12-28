@@ -463,8 +463,8 @@ Quantiles at 5, 10, 25, 50, 75, 90 and 95% of the outcome predicted at each Pred
 
 | Group | Features |
 |---|---|
-| Target | Size, beta, 60-day idiosyncratic volatility, liquidity, past own reaction magnitudes, sector, past Transfer from the same Source, Link count, Unnamed dependency share |
-| Source | Size, volatility, past reaction magnitudes, Event class and type, Filing lag, preliminary flag, disclosure time of day |
+| Target | Size, beta, 60-day volatility, total and idiosyncratic, Typical move, liquidity, sector, past own reaction magnitudes, past Transfer from the same Source, Link count, Unnamed dependency share |
+| Source | The Target's measures from size to past own reaction magnitudes, Event class and type, Filing lag, preliminary flag, disclosure time of day |
 | Content (Release onward) | Shock card features, surprise measures |
 | Prices (Post-reaction) | The Source's full reaction and the Target's Day 0 move |
 | Link | Type, role, Dependency on both sides, Input specificity, disclosed by, evidence count, Link age, direct mention in the Event, baseline-connection indicators |
@@ -473,7 +473,8 @@ Quantiles at 5, 10, 25, 50, 75, 90 and 95% of the outcome predicted at each Pred
 - Company and regime features are tables by session, each row with the Knowledge time of its last input: a company's when after-hours trading ends, four hours after the close, because a daily bar's volume counts those trades, and the regime's 15 minutes after the close, when VIX closes.
 - An Event's features describe it as its first disclosure showed it (4.2), with the Source's and the market's state from the latest rows known strictly before the earlier of that disclosure's acceptance and the open of its Day 0, so they serve every Prediction moment; the disclosure's class, kinds, Filing lag and time of day are known from the Release moment.
 - Size is the log market capitalization with the size tercile, and beta the Dimson beta of the abnormal returns (4.3); volatility, idiosyncratic volatility, Amihud (2002) illiquidity and dollar volume run over 60 sessions of one-session returns and need 40 of them.
-- Idiosyncratic volatility uses the market model's abnormal returns, not the Fama-French factors', because the factors are revised after the fact (3.1).
+- The Typical move is the mean absolute abnormal return over one-session returns, a return's weight halving with every 20 that follow it, and needs 40 of them; it is the unit the models forecast in (11.3).
+- Idiosyncratic volatility and the Typical move use the market model's abnormal returns, not the Fama-French factors', because the factors are revised after the fact (3.1).
 - Sector is the Fama-French 12 industry of the SIC code known then, unknown where the code is learnt only from a later filing.
 - Events per week counts the Universe's Events with Day 0 in the five sessions through the row's, as known by its Knowledge time; it reads 8-K items alone, so 6-K releases and officer changes, which need classification, are left out.
 - Calendar effects are Day 0's weekday, month and whether a market holiday follows it.
@@ -485,8 +486,8 @@ Quantiles at 5, 10, 25, 50, 75, 90 and 95% of the outcome predicted at each Pred
 
 ### 11.3 Models
 
-- Baselines are a volatility-scaled zero-mean distribution, the Source reaction times return correlation for Drift, and the average Transfer to the Target's industry for Transfer.
-- The main model is gradient-boosted quantile regression (LightGBM, pinball loss), which forecasts in units of the firm's own volatility before the Event, so it starts from the volatility baseline.
+- Baselines are a zero-mean distribution scaled by the firm's Typical move (the volatility baseline), the Source reaction times return correlation for Drift, and the average Transfer to the Target's industry for Transfer.
+- The main model is gradient-boosted quantile regression (LightGBM, pinball loss), which forecasts in units of the firm's Typical move before the Event, so it starts from the volatility baseline.
 - The linear quantile twin uses the same features with only the theory's interactions and is preferred if it matches the main model.
 - Baseline networks and content representations (none, FinBERT sentiment, the taxonomy) are swappable inputs to the main model, compared on the same rows ([ADR-0028](adr/0028-explanatory-specification-and-live-forecasts.md)).
 - Feature representations are swappable too ([ADR-0027](adr/0027-autoencoder-comparison.md)): the main model reads the features themselves, the Latent values into which an autoencoder compresses them, or as many principal components.
@@ -497,7 +498,7 @@ Quantiles at 5, 10, 25, 50, 75, 90 and 95% of the outcome predicted at each Pred
 
 ## 12. Calibration and portfolio impact
 
-- Quantiles are calibrated with conformalized quantile regression on the most recent 12 months of resolved forecasts within each fold's training period, in the units of volatility they are forecast in, so a volatile firm's range widens by more than a calm one's ([ADR-0014](adr/0014-calibrated-risk.md)).
+- Quantiles are calibrated with conformalized quantile regression on the most recent 12 months of resolved forecasts within each fold's training period, in the units they are forecast in, the firm's Typical move, so a volatile firm's range widens by more than a calm one's ([ADR-0014](adr/0014-calibrated-risk.md)).
 - Calibration is separate per Calibration group: VIX tercile, by the breakpoints of the sessions the model was fitted on, Event class, size tercile and Target role.
 - Adaptive conformal inference updates the miscoverage level online through each walk-forward year in its dynamically tuned form (Gibbs and Candès 2024), which weights a grid of step sizes by their recent loss, so no step size is fixed in advance (section 21).
 - The product shows the Expected impact with 80% Impact ranges and 95% stress ranges.

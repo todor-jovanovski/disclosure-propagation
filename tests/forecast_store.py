@@ -102,6 +102,7 @@ def _panel(rng: np.random.Generator) -> tuple[pl.DataFrame, pl.DataFrame]:
                  "sector": SECTORS[_sic(cik)], "beta": 0.8 + 0.02 * cik,
                  "total_vol_60": 1.2 * volatility * float(drift[index]),
                  "idiosyncratic_vol_60": volatility * float(drift[index]),
+                 "typical_move": 0.8 * volatility * float(drift[index]),
                  "amihud_60": 0.01 * cik, "log_dollar_volume_60": 15 + 0.1 * cik}
             )  # fmt: skip
     return pl.DataFrame(universe), pl.DataFrame(features, schema=COMPANY_FEATURES_SCHEMA)

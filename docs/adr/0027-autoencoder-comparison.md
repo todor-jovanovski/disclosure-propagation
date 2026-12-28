@@ -15,8 +15,9 @@ A fourth forecaster, the firm's own volatility without any learning, shows how m
   For each test period the autoencoder is trained on exactly the rows its LightGBM is fitted on, from before the calibration year, then frozen, and only its encoder is used.
   A representation's interface takes no outcome, so none can reach it.
 - **The whole feature row is compressed**, every group of [spec 11.2](../spec.md#112-features) that the Prediction moment knows, after each column is scaled by the normal scores of its ranks.
-- **Every version forecasts in units of the firm's own volatility** before the Event, and is scored in returns.
-  Outcomes spread in proportion to it, which trees approximate in steps: on 1.1 million stand-in rows with made-up outcomes LightGBM on raw returns lost to the volatility baseline (74.30 against 74.22 basis points), and in these units, where it starts from that baseline, it beat it (74.16) in a third of the time.
+- **Every version forecasts in units of the firm's Typical move** before the Event, its mean absolute abnormal return with recent days weighing more, and is scored in returns.
+  Outcomes spread in proportion to a firm's volatility, which trees approximate in steps: on 1.1 million stand-in rows with made-up outcomes LightGBM on raw returns lost to one distribution scaled by volatility (74.30 against 74.22 basis points), and in units of volatility, where it starts from that distribution, it beat it (74.16) in a third of the time.
+  The unit was first the 60-session standard deviation of abnormal returns; on 1.08 million real company-days without Events the Typical move lost less in every test year from 2020 to 2024, 1.2% over all five, since a standard deviation squares each return and one jump keeps it high for 60 sessions.
   What an autoencoder is compared on is thus what it keeps beyond the volatility every version is given.
 - **Every version gets the same budget**: twelve tuning trials over the same twelve LightGBM settings; a compressed version's trials also draw 8, 16, 32 or 64 values, three trials each.
 - **The comparison is pre-registered and two-sided**, with no predicted winner, and decided on one number: the pinball loss of Transfer at the Release moment, by a Diebold-Mariano test on session means.
@@ -40,6 +41,7 @@ Grinsztajn, Oyallon and Varoquaux (2022) give a reason to expect a loss: trees g
 - An autoencoder without regularization: an Event's features repeat for each of its Targets, so the first fold's year of rows holds only some 10,000 distinct Events, and a plain network learnt them by heart: of the next year's variance it kept next to nothing, less than principal components.
   With a dropout of a tenth of the hidden units it keeps at least as much as they do in every fold and at every size tried, at a cost only for 64 values in the largest fold (55% of the variance instead of 64%).
 - Input noise, as in denoising autoencoders, and stopping on held-out sessions: both kept less than dropout.
+- Plain returns, with the Typical move as one more feature: on the same company-days they lost as much over the five years as the unit does (0.02% apart), but more in four of them, and their 95% ranges missed by 2.0 to 3.3 points in the worst fifth of stocks by volatility, against 0.4 to 1.3 in the unit.
 - Tests on every forecast instead of every session: forecasts made for one session share its news, so they are not independent observations; Gu, Kelly and Xiu (2020) average stocks' errors by period for the same reason.
 
 ## Consequences

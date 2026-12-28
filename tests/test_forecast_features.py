@@ -162,6 +162,44 @@ def test_company_volatility_and_liquidity_use_one_session_returns_over_60_sessio
     assert third["log_market_cap"] == pytest.approx(np.log(2e9 * 1.38))
 
 
+def test_a_typical_move_is_the_mean_absolute_abnormal_return_with_recent_days_weighing_more() -> (
+    None
+):
+    features = company_features(UNIVERSE, RETURNS, ABNORMAL, SESSIONS)
+
+    def expected(security: str, day: date) -> float:
+        moves = (
+            ABNORMAL.join(RETURNS.drop("ret"), on=["security", "session"])
+            .filter(
+                pl.col("security") == security,
+                pl.col("session") <= day,
+                pl.col("gap") == 0,
+                ~pl.col("suspect"),
+            )
+            .get_column("ar_market")
+            .abs()
+            .to_numpy()
+        )
+        # Half the weight for a return twenty sessions earlier.
+        weights = 0.5 ** (np.arange(moves.size)[::-1] / 20)
+        return float(np.average(moves, weights=weights))
+
+    # Every one-session return counts, beyond the 60 sessions of the other windows too.
+    for cik, security, day in ((1, "a", S[-1]), (2, "b", S[60]), (4, "d", S[90])):
+        assert features_of(features, cik, day)["typical_move"] == pytest.approx(
+            expected(security, day)
+        )
+    # A session without a usable return keeps the value of the one before it.
+    misprinted = pl.col("suspect") | ((pl.col("security") == "a") & (pl.col("session") == S[90]))
+    without = company_features(UNIVERSE, RETURNS.with_columns(misprinted), ABNORMAL, SESSIONS)
+    before, on = (features_of(without, 1, day)["typical_move"] for day in (S[89], S[90]))
+    assert on == before == features_of(features, 1, S[89])["typical_move"]
+    # Known from the 40th return on, so never for company 3, which has 38.
+    first = features.filter(pl.col("cik") == 1).sort("session").get_column("typical_move")
+    assert first.is_not_null().to_list() == [index >= 40 for index in range(first.len())]
+    assert features.filter(pl.col("cik") == 3).get_column("typical_move").is_null().all()
+
+
 def test_company_rows_cover_the_universe_with_point_in_time_sectors_and_size_groups() -> None:
     features = company_features(UNIVERSE, RETURNS, ABNORMAL, SESSIONS)
     second = features.filter(pl.col("cik") == 2).sort("session")

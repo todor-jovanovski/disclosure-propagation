@@ -78,7 +78,7 @@ Computed by `disprop.fundamentals`: the `revenue_growth` and `h1_pairs` steps re
 - Nested content test (H3c): the joint Wald F test of all content terms by role, in the model with the Source reaction; for Drift at Post-reaction also the walk-forward gain in pinball loss of the main model over the one without Shock statements.
 - H3d and H3e: for each role, the aligned shock, the sum of the Event's shocks with the sign the matrix predicts for that role; H3d tests one-sided that Transfer along it grows with the Supplier's Dependency (percent of revenue), with the Customer's (0.25 to 1), and, for Supply shocks reaching Customers, with specific inputs; H3e tests one-sided that Drift follows it.
 - H3e's economic check: equally weighted calendar-time portfolios, long the Targets whose aligned shocks sum above zero and short those below, held from the session after the Announcement window for 5 and 20 sessions, on days with at least five positions a side; the intercept on the five factors and momentum with Newey-West errors, before and after half the effective spread at each end of a position (Abdi and Ranaldo 2017, monthly, the month before; `disprop.drift_portfolios`).
-- H2a and H2b: the Source reaction on its shocks, SUE, the revenue surprise, guidance changes (each winsorized at 1% and 99%, with an indicator where unknown), size, beta and volatility, with the Source's SIC three-digit industry by quarter absorbed and errors clustered by Day 0 and by Source; H2a is the joint Wald test of the shocks, H2b a one-sided test, on the size of the reaction, that new and changed statements weigh more than reiterated ones (log of one plus their summed magnitude weights).
+- H2a and H2b: the Source reaction on its shocks, SUE, the revenue surprise, guidance changes (each winsorized at 1% and 99%, with an indicator where unknown), size, beta and 60-session idiosyncratic volatility, with the Source's SIC three-digit industry by quarter absorbed and errors clustered by Day 0 and by Source; H2a is the joint Wald test of the shocks, H2b a one-sided test, on the size of the reaction, that new and changed statements weigh more than reiterated ones (log of one plus their summed magnitude weights).
 - HL: the interaction of each role's aligned shock with the Final holdout, one-sided for a weaker effect, and jointly.
 - Re-identification: the same interaction with whether the Research model named the Source of the masked disclosure, on a fixed tenth of the Event disclosures (`reidentifications`).
 - Placebos, each compared by the joint content test: 100 Rewired placebos (each Link's `b` end exchanged with another of its type, every firm keeping its number of Links of each type and side, ten swaps a Link, seeds 1 to 100), the shocks alone, which the Control pairs carry, and one Pseudo-Event per Event (a random session of its year at least 10 sessions from any of its Source's Events, the window's length kept, seed 20261220); the content effects must vanish on each.
@@ -96,10 +96,11 @@ Computed by `disprop.fundamentals`: the `revenue_growth` and `h1_pairs` steps re
 
 ### Models
 
-- Every model forecasts its outcome in units of the forecast firm's 60-session idiosyncratic volatility before the Event, or the fitting rows' median where it is unknown, and is scored in returns.
+- Every model forecasts its outcome in units of the forecast firm's Typical move before the Event, or the fitting rows' median where it is unknown, and is scored in returns.
+  The Typical move is the mean absolute market-model abnormal return over the firm's one-session returns, a return's weight halving with every 20 that follow it, unknown before 40 of them (`disprop.forecast.features`).
 - LightGBM quantile regression, one booster per level (main).
 - Linear twin: quantile regression with a smoothed pinball loss (He et al. 2023) and a ridge penalty, on the firms' state, the regime, the Link, the surprise measures and the theory's interactions alone: each Sign matrix shock by role, by each side's Dependency and, for Supply shocks reaching Customers, by specific inputs; on at most 300,000 rows drawn at random.
-- Baselines, each with its training residuals' quantiles: zero in units of the firm's volatility; for Transfer, the mean Transfer from the Source to the Target's SIC three-digit industry over its last eight Events there; for Drift, the Source reaction times the two firms' return correlation (`disprop.forecast.models`, `disprop.forecast.readings`).
+- Baselines, each with its training residuals' quantiles: zero in units of the firm's Typical move, called the volatility baseline; for Transfer, the mean Transfer from the Source to the Target's SIC three-digit industry over its last eight Events there; for Drift, the Source reaction times the two firms' return correlation (`disprop.forecast.models`, `disprop.forecast.readings`).
 - Content representations swapped into the main model on the same rows: none, or FinBERT's tone in place of the Shock statements; both keep SUE, the revenue surprise and guidance changes.
 - Baseline networks swapped into the main model on the same rows, in place of everything that only the extracted Links know (role, attributes, evidence, mentions, the Target's Links and past Transfer): the industry code, product similarity, return correlation, and all three.
 - Feature representations swapped into the main model (H4d, `disprop.forecast.representations`): the features themselves; the Latent values of an autoencoder; as many principal components.
@@ -113,11 +114,11 @@ Computed by `disprop.fundamentals`: the `revenue_growth` and `h1_pairs` steps re
 - Each year from 2020, 2024 through October, is forecast by models trained on earlier Events in expanding windows of at least three years (`disprop.forecast.walkforward`); the Final holdout is forecast the same way, by models trained before November 2024.
 - Within a fold the training period's last 12 months calibrate the ranges, the model is fitted on everything before them, and its settings are chosen by the pinball loss of the returns, averaged over the seven levels and within each session first, on the last year fitted, after fitting on the years before that; 20 sessions separate fitting, tuning, calibration and test.
 - Tuning budget: twelve trials for every LightGBM forecaster, the same twelve settings, and for the linear twin twelve ridge penalties from 0.00001 to 3.2 in equal steps of their logarithm; a compressed one's trials also draw the number of Latent values or components, three trials each of 8, 16, 32 and 64, but at most half the scaled columns.
-  In each trial every level's boosting stops after 50 rounds without a lower loss, in units of volatility, on the tuning year, at most 1,000, and the final fit keeps the numbers of rounds found.
+  In each trial every level's boosting stops after 50 rounds without a lower loss, in units of the Typical move, on the tuning year, at most 1,000, and the final fit keeps the numbers of rounds found.
 
 ### Calibration
 
-- Conformalized quantile regression of the 50, 80, 90 and 95% ranges (from the 25-75, 10-90 and 5-95% quantile ranges), in the model's units of volatility, separately per Calibration group, the cross of VIX tercile, Event class, size tercile and role; VIX terciles are those of the sessions the fold's model was fitted on; a group with fewer than 50 calibration scores takes the pooled correction.
+- Conformalized quantile regression of the 50, 80, 90 and 95% ranges (from the 25-75, 10-90 and 5-95% quantile ranges), in units of the Typical move, separately per Calibration group, the cross of VIX tercile, Event class, size tercile and role; VIX terciles are those of the sessions the fold's model was fitted on; a group with fewer than 50 calibration scores takes the pooled correction.
 - Online adaptation: dynamically tuned adaptive conformal inference per group (Gibbs and Candès 2024, Algorithm 2), step sizes 0.001 to 0.128 doubling, mixing 1/1000 and learning rate set for intervals of 500 forecasts, each forecast learnt from only once its outcome has resolved in an earlier session; a level that would widen a range without bound takes the largest calibration score.
 
 ### Scores and tests
@@ -168,6 +169,7 @@ Spec section 21 holds every parameter fixed before the freeze; these are the one
 | Quantile levels | 5, 10, 25, 50, 75, 90, 95% |
 | Walk-forward | First test year 2020; at least three training years; 20-session embargo; 12 calibration months |
 | LightGBM's twelve settings | Learning rate 0.05; 7 or 31 leaves; at least 200, 1,000 or 5,000 rows a leaf; half or all of the columns a tree |
+| Typical move | Half-life of 20 one-session returns; at least 40 of them |
 | Boosting rounds | Per level by early stopping on the tuning year, at most 1,000, patience 50 |
 | Latent values and principal components | 8, 16, 32 or 64, three trials each, every number with every leaf size once |
 | Past reactions and Transfer | The last eight Events |
@@ -184,7 +186,6 @@ Spec section 21 holds every parameter fixed before the freeze; these are the one
 ## To settle before the freeze
 
 - The settings proposed with ADR-0027 and ADR-0028, the twelve LightGBM settings and the twin's penalties among them, which stand unless changed before the tag.
-- The unit the Predictive track's models forecast in: the 60-session standard deviation stated above, or the stock's typical move, its mean absolute abnormal return weighted with a half-life of 20 sessions, which lost less on real returns without Events; and whether the main model needs a unit at all once it reads that move (thesis notes, chapter 7).
 - The full corpus's scope (every Event, or Events of linked Sources with a random sample of the rest) and the main Research model, which the Gold set's development split decides (spec 21).
 - Any field coarsened after the ambiguity checks of the Gold set (spec 9.1).
 
@@ -206,4 +207,4 @@ Headline claims require t > 3.
 
 - 9 December 2026: a coverage check of Baseline ranges printed their coverage on windows containing the company's own Events (65.8% for the 80% one-day range, 82.7% for the 95% range), an aggregate of Source reaction magnitudes without any content, Link or Target information; it informed no decision.
 - 27 December 2026: abnormal returns of company-days from 2017 to October 2024 that lie outside the company's own Announcement windows were forecast with the walk-forward code, to compare units and LightGBM settings; no Event, Link or content was joined and no return of the Final holdout's period was read.
-  It informs the choice of the unit, listed above as still to settle.
+  It decided the unit: the Typical move, in which the models lost less in every test year than in the 60-session standard deviation planned before (thesis notes, chapter 7).

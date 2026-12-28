@@ -410,8 +410,8 @@ Read alone, these sentences should tell the whole story; where they do not, the 
 
 ### 7.2 The model
 
-- Trees are fitted to seven quantiles of the move, in units of each stock's own volatility.
-- 493 numbers describe the two companies, the link, the content and the market.
+- Trees are fitted to seven quantiles of the move, in units of each stock's Typical move: how far it moves in a day beyond the market, recent days weighing more.
+- 495 numbers describe the two companies, the link, the content and the market.
 - Each year from 2020 is forecast from the years before it.
 
 **Shows.** Figure 7.2: training, calibration and test years. Table 7.1: the features by group. **From.** Spec 11. **State.** Ready.

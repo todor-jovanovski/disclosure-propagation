@@ -281,6 +281,7 @@ test('a forecast reads as a range and says whether it held only once that is kno
 
 test('drivers are named in words, and those with the same words are one', () => {
   assert.equal(driverName('target_idiosyncratic_vol_60'), 'Its volatility of its own');
+  assert.equal(driverName('target_typical_move'), 'Its typical daily move');
   assert.equal(driverName('source_log_market_cap'), 'The source’s size');
   assert.equal(driverName('net_demand_firm_specific_realized_major_novel'), 'Demand statements');
   assert.equal(

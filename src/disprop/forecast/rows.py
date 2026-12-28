@@ -62,6 +62,7 @@ _COMPANY_NUMBERS = (
     "beta",
     "total_vol_60",
     "idiosyncratic_vol_60",
+    "typical_move",
     "amihud_60",
     "log_dollar_volume_60",
 )
@@ -101,9 +102,9 @@ class ForecastRows:
 
     @property
     def volatility(self) -> np.ndarray:
-        """The daily idiosyncratic volatility of the firm whose outcome is forecast, before the
+        """The volatility of the firm whose outcome is forecast, as its typical move before the
         Event; NaN where it is unknown."""
-        return self.column(f"{self.task.firm}_idiosyncratic_vol_60")
+        return self.column(f"{self.task.firm}_typical_move")
 
 
 def _numbers(group: str, names: Sequence[str]) -> list[Feature]:

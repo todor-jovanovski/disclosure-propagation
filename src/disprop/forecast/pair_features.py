@@ -39,6 +39,7 @@ COMPANY_COLUMNS: dict[str, pl.DataType] = {
     "beta": pl.Float64(),
     "total_vol_60": pl.Float64(),
     "idiosyncratic_vol_60": pl.Float64(),
+    "typical_move": pl.Float64(),
     "amihud_60": pl.Float64(),
     "log_dollar_volume_60": pl.Float64(),
 }
@@ -373,7 +374,7 @@ def _pair_features(context: Context, corpus: str) -> pl.DataFrame:
 
 PAIR_FEATURES = Step(
     name="pair_features",
-    version="1",
+    version="2",
     compute=_pair_features,
     partitions=lambda context: [context.settings.corpus],
     inputs=(

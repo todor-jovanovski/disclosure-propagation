@@ -43,8 +43,11 @@ COMPANY_WINDOW = 60
 MARKET_WINDOW = 20
 # A rolling measure needs observations on two thirds of its window's sessions.
 MIN_SHARE = 2 / 3
-# Calendar days a year's partition reads before the year starts: more than a company window.
-LOOKBACK = timedelta(days=120)
+# A return weighs half as much in a stock's typical move after this many later ones.
+TYPICAL_MOVE_HALF_LIFE = 20.0
+# Calendar days a year's partition reads before the year starts: more than a company window, and
+# twelve half-lives of a typical move, past which a return weighs next to nothing in it.
+LOOKBACK = timedelta(days=370)
 # Sessions through the current one whose Events are counted, a trading week.
 WEEK = 5
 # After-hours trading, which a daily bar's volume counts, ends four hours after the close.
@@ -68,6 +71,9 @@ _COMPANY_COLUMNS: dict[str, pl.DataType] = {
     # Standard deviations of daily returns and of market-model abnormal returns over 60 sessions.
     "total_vol_60": pl.Float64(),
     "idiosyncratic_vol_60": pl.Float64(),
+    # The mean absolute market-model abnormal return of a day, recent days weighing more: the unit
+    # the Predictive track's models forecast in (spec 11.3).
+    "typical_move": pl.Float64(),
     # Amihud (2002) illiquidity: mean absolute return per million dollars traded, over 60 sessions.
     "amihud_60": pl.Float64(),
     "log_dollar_volume_60": pl.Float64(),
@@ -154,6 +160,12 @@ def company_features(
 
     one_session = pl.col("ret").is_not_null() & (pl.col("gap") == 0) & ~pl.col("suspect")
     priced = ~pl.col("suspect") & (pl.col("dollar_volume") > 0)
+    move = pl.when(one_session).then(pl.col("ar_market").abs())
+    typical_move = (
+        move.ewm_mean(half_life=TYPICAL_MOVE_HALF_LIFE, adjust=True, ignore_nulls=True)
+        .forward_fill()
+        .over("cik")
+    )
     frame = (
         universe.join(returns, on=["security", "session"], how="left")
         .join(abnormal, on=["security", "session"], how="left")
@@ -164,6 +176,9 @@ def company_features(
             rolling_std(pl.when(one_session).then(pl.col("ar_market"))).alias(
                 "idiosyncratic_vol_60"
             ),
+            pl.when(move.is_not_null().cum_sum().over("cik") >= minimum)
+            .then(typical_move)
+            .alias("typical_move"),
             (
                 rolling_mean(
                     pl.when(one_session & priced).then(
@@ -490,7 +505,7 @@ def _event_reads(context: Context, corpus: str) -> dict[str, Read]:
 
 COMPANY_FEATURES = Step(
     name="company_features",
-    version="1",
+    version="2",
     compute=_company_features,
     partitions=_years,
     inputs=("universe", "daily_returns", "abnormal_returns", "sessions"),
@@ -501,6 +516,7 @@ COMPANY_FEATURES = Step(
         checks.unique("cik", "session"),
         checks.in_range("total_vol_60", 0.0),
         checks.in_range("idiosyncratic_vol_60", 0.0),
+        checks.in_range("typical_move", 0.0),
         checks.in_range("amihud_60", 0.0),
     ),
 )
@@ -524,7 +540,7 @@ REGIME_FEATURES = Step(
 
 EVENT_FEATURES = Step(
     name="event_features",
-    version="1",
+    version="2",
     compute=_event_features,
     partitions=lambda context: [context.settings.corpus],
     inputs=(*EVENT_DISCLOSURE_INPUTS, "events", "company_features", "regime_features"),

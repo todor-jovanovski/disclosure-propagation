@@ -183,6 +183,10 @@ _Avoid_: Event window
 The number of trading days after Day 0 over which Drift is accumulated.
 _Avoid_: Holding period
 
+**Typical move**:
+How far a stock moves in a day beyond what the market explains: its mean absolute abnormal return, recent days weighing more; the unit in which the Predictive track's models forecast.
+_Avoid_: Usual move, expected move
+
 ### Impact
 
 **Expected impact**:

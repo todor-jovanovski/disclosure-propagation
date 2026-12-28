@@ -210,7 +210,7 @@ def test_outcomes_are_forecast_in_units_of_the_firms_own_volatility(
     assert units_of_return(volatility, slice(0, 5)).tolist() == [0.01, 0.03, 0.02, 0.02, 0.02, 0.5]
     for name, firm in (("release-transfer", "target"), ("release-source_reaction", "source")):
         rows = rows_of(forecast_runner, name)
-        assert rows.volatility == pytest.approx(column(rows, f"{firm}_idiosyncratic_vol_60"))
+        assert rows.volatility == pytest.approx(column(rows, f"{firm}_typical_move"))
 
 
 def test_vix_terciles_come_from_the_fitted_sessions() -> None:

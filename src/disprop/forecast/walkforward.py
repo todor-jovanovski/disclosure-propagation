@@ -7,11 +7,13 @@ trials by pinball loss on the last year fitted, and its last 12 months are held 
 the ranges, so calibration scores are out of sample. Between fitting, calibration and test, 20
 sessions are left out, which outcome windows reaching into the next period would otherwise span.
 
-A model forecasts each outcome in units of the firm's own daily idiosyncratic volatility before
-the Event. Outcomes spread in proportion to it, which trees can only approximate in steps, so in
-returns LightGBM would spend its rounds on relearning the volatility baseline; in these units it
-starts from it. Its ranges widen in the same units, by more for a volatile firm than for a calm
-one, and every loss is measured in returns.
+A model forecasts each outcome in units of the firm's own volatility before the Event, measured
+as its typical move: its mean absolute abnormal return of a day, recent days weighing more, which
+one jump moves less and for a shorter time than it does a standard deviation. Outcomes spread in
+proportion to it, which trees can only approximate in steps, so in returns LightGBM would spend its
+rounds on relearning the volatility baseline; in these units it starts from it. Its ranges widen in
+the same units, by more for a volatile firm than for a calm one, and every loss is measured in
+returns.
 
 A forecaster's representation is fitted with its model and on the same rows, so an autoencoder is
 pretrained anew for each fold, on feature rows from before its calibration year, and then frozen.
