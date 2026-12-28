@@ -18,10 +18,9 @@ from disprop.fundamentals import (
     quarters_between,
     revenue_growth,
 )
-from disprop.pairs import confirmed_delistings
 from disprop.pipeline import Context, Step
 from disprop.preregistration import require_frozen
-from disprop.steps.network import renewal_periods
+from disprop.steps.network import open_periods
 
 _FACT_COLUMNS = (
     "cik",
@@ -41,7 +40,7 @@ def _revenue_growth(context: Context, _: str) -> pl.DataFrame:
 
 def _h1_pairs(context: Context, _: str) -> pl.DataFrame:
     tables = context.tables
-    links = renewal_periods(tables)
+    links = open_periods(tables)
     if links is None:
         return pl.DataFrame(schema=H1_PAIRS_SCHEMA)
     evidence, periods = links
@@ -52,7 +51,6 @@ def _h1_pairs(context: Context, _: str) -> pl.DataFrame:
     return h1_pairs(
         quarters,
         periods,
-        confirmed_delistings(tables.read("filings", columns=("cik", "form", "accepted_at"))),
         evidence,
         universe,
     )
@@ -83,7 +81,7 @@ H1_PAIRS = Step(
     version="1",
     compute=_h1_pairs,
     partitions=lambda context: [context.settings.corpus],
-    inputs=("link_evidence", "resolved_link_records", "annual_reports", "filings", "universe"),
+    inputs=("link_evidence", "resolved_link_records", "annual_reports", "delistings", "universe"),
     checks=(
         checks.schema(H1_PAIRS_SCHEMA),
         checks.not_null("quarter", "cik", "customer_cik", "role"),

@@ -1,7 +1,7 @@
 import {
   ROLE_NAMES,
   companySymbol,
-  displayName,
+  shortName,
   formatDate,
   linkStrength,
   type Link,
@@ -32,7 +32,7 @@ const GRAPH_NODES = 8;
 /** A Link's other firm: its ticker, or the name of an External entity or of a company that has not
  * traded by the moment. */
 export function linkName(link: Link): string {
-  return link.company?.symbol ?? (link.company ? displayName(link.company) : link.name);
+  return link.company?.symbol ?? (link.company ? shortName(link.company) : link.name);
 }
 
 /** Identifies a Link among a firm's: a pair of firms can be linked in more than one role. */
@@ -52,7 +52,7 @@ export function LinkRow({ link }: { link: Link }) {
         label={linkName(link)}
         detail={
           link.company?.symbol
-            ? `${displayName(link.company)} · ${linkStrength(link)}`
+            ? `${shortName(link.company)}, ${uncapitalized(linkStrength(link))}`
             : linkStrength(link)
         }
         accessory={
@@ -72,6 +72,10 @@ export function LinkRow({ link }: { link: Link }) {
       {open ? <LinkEvidence link={link} /> : null}
     </View>
   );
+}
+
+function uncapitalized(text: string): string {
+  return text.charAt(0).toLowerCase() + text.slice(1);
 }
 
 function LinkEvidence({ link }: { link: Link }) {
@@ -105,7 +109,7 @@ function OpenCompany({ cik, symbol }: { cik: number; symbol: string }) {
       hitSlop={6}
       onPress={() => router.push(`/company/${cik}`)}>
       <ThemedText type="smallStrong" themeColor="accent">
-        Open {symbol} ›
+        Open {symbol}
       </ThemedText>
     </Pressable>
   );

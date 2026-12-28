@@ -24,7 +24,7 @@ import polars as pl
 
 from disprop import checks
 from disprop.pipeline import Context, Step
-from disprop.steps.securities import with_ordinals
+from disprop.sessions import with_ordinals
 
 WINDOW_START = 250
 WINDOW_END = 21

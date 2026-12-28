@@ -183,6 +183,10 @@ _Avoid_: Event window
 The number of trading days after Day 0 over which Drift is accumulated.
 _Avoid_: Holding period
 
+**Typical move**:
+How far a stock moves in a day beyond what the market explains: its mean absolute abnormal return, recent days weighing more; the unit in which the Predictive track's models forecast.
+_Avoid_: Usual move, expected move
+
 ### Impact
 
 **Expected impact**:
@@ -196,6 +200,10 @@ _Avoid_: Risk range, confidence interval, expected move, band
 **Baseline range**:
 An Impact range for a holding or a portfolio over the coming trading days that comes from its price history alone, before any Event's contribution.
 _Avoid_: Volatility band, value at risk
+
+**Aligned shock**:
+The sum of an Event's shocks, each with the sign the Sign matrix predicts for a Target's role.
+_Avoid_: Signal, score
 
 **Calibration group**:
 A subset of forecasts calibrated separately so that coverage holds within it: market regime, Event class, size tercile and Target role.
@@ -271,6 +279,22 @@ _Avoid_: Inference model, econometric model
 The quantile models that produce forecasts at each Prediction moment and are compared against baselines on out-of-sample loss.
 _Avoid_: ML model, forecasting model
 
+**Feature representation**:
+The form in which a Predictive-track model reads a forecast's features: the features themselves, an autoencoder's Latent values, or principal components.
+_Avoid_: Content representation, which is what describes a disclosure; encoding, embedding
+
+**Latent values**:
+The few numbers into which an autoencoder, pretrained on earlier feature rows without outcomes, compresses one forecast's features.
+_Avoid_: Code, embedding
+
+**Forecaster**:
+What a model reads, in which Feature representation, joined to a quantile model with its tuning budget; forecasters are compared on the same forecasts.
+_Avoid_: Pipeline, variant
+
+**Attribution**:
+The share of a forecast that one feature contributes, by TreeSHAP; a forecast's attributions add up to it.
+_Avoid_: Explanation, reason
+
 **Training cutoff**:
 The latest training-data date among all language models whose outputs feed features or results.
 _Avoid_: Knowledge cutoff, model date
@@ -288,7 +312,7 @@ The record of hypotheses, the Sign matrix, metrics and decision rules, frozen by
 _Avoid_: Analysis plan, protocol
 
 **Final holdout**:
-The Events after the Training cutoff plus a safety margin, evaluated exactly once with frozen models.
+The two years of Events after the Training cutoff plus a safety margin, November 2024 through October 2026, evaluated exactly once with frozen models.
 _Avoid_: Test set, out-of-sample period
 
 **Lookahead**:

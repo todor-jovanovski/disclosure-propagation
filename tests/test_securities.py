@@ -6,9 +6,9 @@ from disprop.steps.securities import (
     match_queries,
     notes_symbols,
     security_kinds,
-    series_keys,
+    settle_ended,
     symbol_intervals,
-    trading_segments,
+    unfound_matches,
 )
 
 START = date(2024, 1, 1)
@@ -19,79 +19,17 @@ def day(index: int) -> date:
     return START + timedelta(days=index)
 
 
-def bars(key: str, traded: range, idle: range = range(0)) -> pl.DataFrame:
-    rows = [{"key": key, "session": day(i), "volume": 100} for i in traded]
-    rows += [{"key": key, "session": day(i), "volume": 0} for i in idle]
-    return pl.DataFrame(rows, schema={"key": pl.String, "session": pl.Date, "volume": pl.Int64})
-
-
-def history(symbol: str, asof: int, closes: list[float]) -> pl.DataFrame:
-    return pl.DataFrame(
-        {
-            "symbol": symbol,
-            "asof": day(asof),
-            "session": [day(i + 1) for i in range(len(closes))],
-            "close": closes,
-            "volume": [100 + i for i in range(len(closes))],
-        }
-    )
-
-
-def test_histories_with_the_same_start_share_a_key() -> None:
-    closes = [10.0, 11.0, 12.0, 11.5, 12.5, 13.0]
-    frame = pl.concat(
-        [
-            history("FB", 0, closes),
-            history("META", 5, closes),
-            # The old ticker's history cut at a rename, and a longer history fetched a day later.
-            history("OLD", 0, closes[:5]),
-            history("META", 9, [*closes, 13.5]),
-            history("OTHER", 0, [10.0, 11.0, 12.0, 11.5, 12.6, 13.0]),
-        ]
-    )
-    keys = series_keys(frame.lazy())
-    by_query = {(row["symbol"], row["asof"]): row["key"] for row in keys.iter_rows(named=True)}
-    assert (
-        len(
-            {
-                by_query[("FB", day(0))],
-                by_query[("META", day(5))],
-                by_query[("OLD", day(0))],
-                by_query[("META", day(9))],
-            }
-        )
-        == 1
-    )
-    assert by_query[("OTHER", day(0))] != by_query[("FB", day(0))]
-    assert keys.filter(pl.col("symbol") == "OLD").get_column("bars").item() == 5
-
-
-def test_a_long_run_without_trades_splits_a_history() -> None:
-    # Sears: trades, two years of zero-volume placeholders, then another security's trades.
-    frame = pl.concat([bars("k", range(20), idle=range(20, 40)), bars("k", range(40, 60))])
-    segments = trading_segments(frame, SESSIONS)
-    assert segments.select("security", "first_session", "last_session").rows() == [
-        ("k.0", day(0), day(19)),
-        ("k.1", day(40), day(59)),
-    ]
-
-
-def test_a_short_pause_keeps_one_segment() -> None:
-    frame = pl.concat([bars("k", range(20)), bars("k", range(25, 40))])
-    assert trading_segments(frame, SESSIONS).height == 1
-
-
 def test_queries_keep_the_nearest_segment_during_which_their_company_filed() -> None:
     # One ticker, two holders: an old company until day 19, a new one listed from day 100.
-    segments = trading_segments(
-        pl.concat(
-            [
-                bars("k", range(20)),
-                bars("k", range(100, 120)),
-                bars("idle", range(0), idle=range(5)),
-            ]
-        ),
-        SESSIONS,
+    segments = pl.DataFrame(
+        {
+            "key": ["k", "k"],
+            "security": ["k.0", "k.1"],
+            "first_session": [day(0), day(100)],
+            "last_session": [day(19), day(119)],
+            "first_ordinal": [0, 100],
+            "last_ordinal": [19, 119],
+        }
     )
     keys = pl.DataFrame(
         {
@@ -162,6 +100,118 @@ def literal_bars(symbol: str, sessions: range, offset: int = 0) -> pl.DataFrame:
     )
 
 
+def test_a_company_that_is_gone_keeps_what_traded_as_its_own() -> None:
+    def found(cik: int, symbol: str, early: str | None, late: str | None) -> list[dict]:
+        return [
+            {"cik": cik, "symbol": symbol, "asof": day(asof), "valid_on_basis": basis, "key": None,
+             "security": security, "status": "matched" if security else "no_bars"}
+            for asof, basis, security in (
+                (90, "before_the_end", early), (150, "ticker_file", late))
+        ]  # fmt: skip
+
+    matched = pl.DataFrame(
+        [
+            # SVB: the symbol came with the bankruptcy, after the last trade.
+            *found(2, "SIVBQ", None, "svb"),
+            # Blue Buffalo: a fund with a history of its own took the symbol.
+            *found(3, "BUFF", "pets", "fund"),
+            # Key Energy listed its shares anew after a bankruptcy, and reported on.
+            *found(4, "KEG", "old", "new"),
+            *found(5, "SAME", "same", "same"),
+            {**found(6, "KO", None, "ko")[1]},
+        ]
+    ).drop("key")
+    held = [
+        ("svb", range(80), 1),
+        ("pets", range(100), 2), ("fund", range(50, 200), 3), ("old", range(60), 4),
+        ("new", range(70, 100), 4), ("same", range(100), 5), ("ko", range(200), 6),
+    ]  # fmt: skip
+    trades = pl.concat(
+        [security_bars(name, sessions, "-", offset) for name, sessions, offset in held]
+    )
+    own = pl.concat(
+        [
+            literal_bars("BUFF", range(100), 2),
+            literal_bars("BUFF", range(120, 200), 3),
+            literal_bars("KEG", range(60), 4),
+            literal_bars("KEG", range(70, 100), 4),
+        ]
+    )
+    filings = pl.DataFrame(
+        [
+            (cik, datetime.combine(day(when), datetime.min.time(), UTC))
+            for cik in range(1, 7)
+            for when in (0, 105)
+        ],
+        schema={"cik": pl.Int64, "accepted_at": pl.Datetime("us", "UTC")},
+        orient="row",
+    )
+
+    settled = settle_ended(matched, trades, own, filings)
+
+    assert settled.select("symbol", "security").rows() == [
+        ("SIVBQ", "svb"),
+        ("BUFF", "pets"),
+        ("KEG", "old"),
+        ("KEG", "new"),
+        ("SAME", "same"),
+        ("KO", "ko"),
+    ]
+
+
+def test_a_spell_no_query_found_goes_to_the_company_listed_with_its_symbol_then() -> None:
+    def trades(security: str, sessions: range, offset: int) -> pl.DataFrame:
+        bars = security_bars(security, sessions, "-", offset)
+        return bars.with_columns(pl.Series("session_ordinal", list(sessions), pl.Int64))
+
+    # Super Micro before its delisting, a symbol long given up by its company, one whose company
+    # had stopped filing, and one of a company that was never listed with it.
+    unfound = pl.concat(
+        [
+            trades("smci.0", range(60), 1),
+            trades("mlnk.1", range(100, 190), 2),
+            trades("buff.1", range(100, 190), 3),
+            trades("none.0", range(60), 4),
+        ]
+    )
+    own = pl.concat(
+        [
+            literal_bars("SMCI", range(60), 1),
+            literal_bars("MLNK", range(100, 190), 2),
+            literal_bars("BUFF", range(100, 190), 3),
+            literal_bars("NONE", range(60), 4),
+        ]
+    ).with_columns(((pl.col("session") - START).dt.total_days()).alias("session_ordinal"))
+
+    def seen(cik: int, symbol: str, first: date, last: date) -> dict:
+        return {"cik": cik, "symbol": symbol, "from_archive": False,
+                "first_seen": datetime.combine(first, datetime.min.time(), UTC),
+                "last_seen": datetime.combine(last, datetime.min.time(), UTC)}  # fmt: skip
+
+    listings = pl.DataFrame(
+        [
+            seen(1, "SMCI", day(150), day(190)),
+            seen(2, "MLNK", date(2020, 1, 1), date(2022, 6, 1)),
+            seen(3, "BUFF", day(0), day(150)),
+        ]
+    )
+    filings = pl.DataFrame(
+        [(cik, datetime.combine(when, datetime.min.time(), UTC))
+         for cik, when in ((1, day(30)), (2, day(150)), (3, date(2023, 6, 1)))],
+        schema={"cik": pl.Int64, "accepted_at": pl.Datetime("us", "UTC")}, orient="row",
+    )  # fmt: skip
+    matched = pl.DataFrame(
+        {"cik": [1], "symbol": ["SMCI"], "asof": [day(190)], "valid_on_basis": ["ticker_file"],
+         "security": ["smci.1"], "status": ["matched"]}
+    )  # fmt: skip
+
+    found = unfound_matches(matched, unfound, own, listings, filings)
+
+    assert found.select("cik", "symbol", "asof", "security", "status").rows() == [
+        (1, "SMCI", day(0), "smci.0", "matched")
+    ]
+
+
 def test_symbol_intervals_date_each_switch_by_the_bars_traded_under_each_symbol() -> None:
     traded = pl.concat(
         [
@@ -217,12 +267,16 @@ def test_notes_symbols_are_titled_only_as_notes_by_their_company() -> None:
 
 
 def test_security_kinds_find_notes_through_renames_and_funds_still_trading_or_archived() -> None:
-    names_of = ["fngu", "fngb", "msft", "etf", "old", "ia", "unov", "gpja", "spcx", "hart", "circ"]
+    names_of = [
+        "fngu", "fngb", "msft", "etf", "old", "ia", "unov", "gpja", "spcx", "hart", "circ", "jpm",
+        "amj", "ppln",
+    ]  # fmt: skip
     owners = pl.DataFrame(
         {
-            "cik": [2, 2, 1, 4, 5, 6, 7, 8, 9, 10, 11],
+            "cik": [2, 2, 1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 12, 12],
             "symbol": [
-                "FNGU", "FNGB", "MSFT", "MGC", "OLD", "IA", "UNOV", "GPJA", "SPCX", "HART", "CIRC"
+                "FNGU", "FNGB", "MSFT", "MGC", "OLD", "IA", "UNOV", "GPJA", "SPCX", "HART", "CIRC",
+                "JPM", "AMJ", "PPLN",
             ],
             "security": names_of,
         }
@@ -247,7 +301,7 @@ def test_security_kinds_find_notes_through_renames_and_funds_still_trading_or_ar
     )
     # The old company's history ended long before a fund took its symbol; HART and CIRC stopped
     # trading too.
-    last = {"old": 10, "hart": 40, "circ": 40}
+    last = {"old": 10, "hart": 40, "circ": 40, "ppln": 40}
     segments = pl.DataFrame(
         {
             "security": names_of,
@@ -259,7 +313,7 @@ def test_security_kinds_find_notes_through_renames_and_funds_still_trading_or_ar
     notes = pl.DataFrame({"cik": [2], "symbol": ["FNGU"]})
     names = pl.DataFrame(
         {
-            "symbol": ["MSFT", "MGC", "UNOV", "GPJA", "SPCX"],
+            "symbol": ["MSFT", "MGC", "UNOV", "GPJA", "SPCX", "AMJ"],
             "name": [
                 "Microsoft Corporation Common Stock",
                 "Vanguard Morningstar Mega Cap ETF",
@@ -267,6 +321,7 @@ def test_security_kinds_find_notes_through_renames_and_funds_still_trading_or_ar
                 "Georgia Power Company Series 2017A 5.00 Percent Junior Subordinated Notes",
                 # The fund file still lists a closed fund's symbol that a new company took.
                 "Space Exploration Technologies Corp. Class A Common Stock",
+                "JPMorgan Chase Financial Company LLC Alerian MLP Index ETNs due 2044",
             ],
         }
     )
@@ -286,6 +341,7 @@ def test_security_kinds_find_notes_through_renames_and_funds_still_trading_or_ar
         names,
         fund_captures,
         company_captures,
+        pl.DataFrame({"cik": [1, 12], "symbol": ["MSFT", "JPM"]}),
     )
     assert dict(kinds.rows()) == {
         "fngu": "notes",
@@ -299,4 +355,9 @@ def test_security_kinds_find_notes_through_renames_and_funds_still_trading_or_ar
         "spcx": "equity",
         "hart": "fund",
         "circ": "equity",
+        # A bank that issues exchange-traded notes: its shares, a note named as one, and a note
+        # called since, which no list names any more.
+        "jpm": "equity",
+        "amj": "notes",
+        "ppln": "notes",
     }

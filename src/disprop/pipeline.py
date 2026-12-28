@@ -59,6 +59,8 @@ class _Common:
     # A lock per value being built, so that partitions wanting it wait for the one build while
     # the build itself may use the context, from other threads too.
     building: dict[tuple[str, str], threading.Lock] = field(default_factory=dict)
+    # The value each slot holds, by its key.
+    slots: dict[str, tuple[str, str]] = field(default_factory=dict)
     calls: ThreadPoolExecutor | None = None
 
 
@@ -74,11 +76,19 @@ class Context:
         """The same context reading through other tables, sharing everything else."""
         return replace(self, tables=tables)
 
-    def shared[T](self, name: str, inputs: Sequence[str], build: Callable[[], T]) -> T:
+    def shared[T](
+        self,
+        name: str,
+        inputs: Sequence[str],
+        build: Callable[[], T],
+        *,
+        slot: str | None = None,
+    ) -> T:
         """A value that many partitions use, such as a lookup built from whole tables.
 
         It is built once per content of the named datasets, so partitions computed after an input
-        changes get a fresh value; partitions computed at once wait for the one build.
+        changes get a fresh value; partitions computed at once wait for the one build. Values too
+        large to keep side by side name a `slot`, which holds only the latest of them.
         """
         key = (name, "|".join(self.tables.digest(dataset) for dataset in inputs))
         common = self._common
@@ -90,9 +100,14 @@ class Context:
             with common.lock:
                 if key in common.values:
                     return common.values[key]  # type: ignore[return-value]
+                if slot is not None:
+                    # Freed before the next is built, so that two are never held at once.
+                    common.values.pop(common.slots.pop(slot, key), None)
             value = build()
             with common.lock:
                 common.values[key] = value
+                if slot is not None:
+                    common.slots[slot] = key
                 del common.building[key]
             return value
 
@@ -104,7 +119,9 @@ class Context:
                 if not self.settings.sec_user_agent:
                     raise RuntimeError("set DISPROP_SEC_USER_AGENT to 'Name email' in .env")
                 common.http = HttpClient(
-                    user_agent=self.settings.sec_user_agent, limits=self.rate_limits
+                    user_agent=self.settings.sec_user_agent,
+                    limits=self.rate_limits,
+                    schedules=self.settings.rate_limits_dir,
                 )
             return common.http
 
@@ -214,6 +231,9 @@ class Step:
     # Configuration that changes the output without changing the inputs, such as the language
     # model and prompt version, so that changing it makes the partitions stale.
     parameters: Callable[[Context], Mapping[str, object]] | None = None
+    # The same for configuration that differs between partitions, so that changing one leaves the
+    # others current.
+    partition_parameters: Callable[[str], Mapping[str, object]] | None = None
     # Stale partitions are computed at once, `llm_concurrency` of them: for steps that wait on a
     # language model rather than compute.
     concurrent: bool = False
@@ -443,6 +463,8 @@ class Runner:
             payload["inputs"] = {name: self._digest(name, reads.get(name)) for name in step.inputs}
         if step.parameters is not None:
             payload["parameters"] = step.parameters(self.context)
+        if step.partition_parameters is not None:
+            payload["partition_parameters"] = step.partition_parameters(partition)
         encoded = json.dumps(payload, sort_keys=True).encode()
         return hashlib.sha256(encoded).hexdigest()
 

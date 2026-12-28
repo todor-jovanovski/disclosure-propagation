@@ -222,6 +222,39 @@ def test_partitions_that_read_rows_as_known_then_stay_current_as_later_facts_arr
     assert context.tables.read("derived", ["2022"]).get_column("name").to_list() == ["a", "c"]
 
 
+def test_a_corpus_reuses_what_another_computed_for_the_same_filing(tmp_path: Path) -> None:
+    corpora = {"development": ["r1", "r2"], "full": ["r1", "r2", "r3"]}
+    reading = {"corpus": "development"}
+    texts = {"r2": "same"}
+    reports = Step(
+        "reports",
+        "1",
+        lambda _, corpus: pl.DataFrame(
+            {"accession": corpora[corpus], "text": [texts.get(a, a) for a in corpora[corpus]]}
+        ),
+        lambda _: [reading["corpus"]],
+    )
+
+    def row(accession: str) -> Rows:
+        return Rows.of(partitions=[reading["corpus"]], where={"accession": accession})
+
+    passages = Step(
+        "passages",
+        "1",
+        lambda context, accession: context.tables.select("reports", row(accession)),
+        lambda _: corpora[reading["corpus"]],
+        inputs=("reports",),
+        reads=lambda _, accession: {"reports": row(accession)},
+    )
+    runner = Runner(Registry([reports, passages]), make_context(tmp_path))
+    for step in ("reports", "passages"):
+        runner.run(step)
+    reading["corpus"], texts["r2"] = "full", "amended"
+    runner.run("reports")
+    # The filing whose row differs is read again, and the one the first corpus did not hold.
+    assert runner.run("passages").computed == ["r2", "r3"]
+
+
 def test_a_step_reads_only_what_its_partitions_declare(tmp_path: Path) -> None:
     context = make_context(tmp_path)
     for name in ("facts", "other"):
@@ -372,3 +405,40 @@ def test_partitions_computed_at_once_build_a_shared_value_once(tmp_path: Path) -
 
     assert builds == [1]
     assert context.tables.read("s").get_column("v").to_list() == [42] * 4
+
+
+def test_a_slot_holds_only_the_latest_value(tmp_path: Path) -> None:
+    context = concurrent_context(tmp_path, 1)
+    held: list[int] = []
+
+    def build(value: int) -> int:
+        # What was in the slot is gone before the next value is built.
+        held.append(sum(name == "rows" for name, _ in context._common.slots.items()))
+        return value
+
+    def rows(name: str, value: int) -> int:
+        return context.shared(name, [], lambda: build(value), slot="rows")
+
+    assert rows("first", 1) == rows("first", 1) == 1
+    assert rows("second", 2) == 2
+    # The first is built again, since the second took its place; a value without a slot stays.
+    assert context.shared("other", [], lambda: 3) == 3
+    assert rows("first", 1) == 1 and context.shared("other", [], lambda: 4) == 3
+    assert held == [0, 0, 0]
+    assert sorted(name for name, _ in context._common.values) == ["first", "other"]
+
+
+def test_a_partitions_own_parameters_leave_the_others_current(tmp_path: Path) -> None:
+    context = make_context(tmp_path)
+    settings = {"a": 1, "b": 1}
+    step = Step(
+        "s",
+        "1",
+        lambda _, p: pl.DataFrame({"p": [p]}),
+        lambda _: ["a", "b"],
+        partition_parameters=lambda partition: {"setting": settings[partition]},
+    )
+    runner = Runner(Registry([step]), context)
+    assert runner.run("s").computed == ["a", "b"]
+    settings["b"] = 2
+    assert runner.run("s").computed == ["b"]

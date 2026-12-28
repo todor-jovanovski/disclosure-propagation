@@ -18,6 +18,9 @@ TaskManager.defineTask(TASK, async () => {
 
 /** Checks for updates in the background too, as often as the system lets the app. */
 export async function checkInBackground(): Promise<void> {
+  // A simulator has no background tasks.
+  const status = await BackgroundTask.getStatusAsync();
+  if (status === BackgroundTask.BackgroundTaskStatus.Restricted) return;
   if (!(await TaskManager.isTaskRegisteredAsync(TASK))) {
     await BackgroundTask.registerTaskAsync(TASK, { minimumInterval: MINUTES });
   }

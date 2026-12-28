@@ -26,10 +26,13 @@ const LAST_HORIZON = HORIZONS[HORIZONS.length - 1];
 export function LineChart({
   values,
   ranges = [],
-  height = 180,
+  height = 190,
+  label,
   onPick,
 }: {
   values: number[];
+  // What the chart shows, for those who hear it.
+  label?: string;
   ranges?: Range[];
   height?: number;
   onPick?: (index: number | null) => void;
@@ -98,6 +101,9 @@ export function LineChart({
 
   return (
     <View
+      accessible
+      accessibilityRole="image"
+      accessibilityLabel={label}
       style={{ height }}
       onLayout={(event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width)}
       onStartShouldSetResponder={() => true}
@@ -111,7 +117,7 @@ export function LineChart({
             <LinearGradient
               start={vec(0, 0)}
               end={vec(0, height)}
-              colors={[`${theme.accent}40`, `${theme.accent}00`]}
+              colors={[`${theme.accent}22`, `${theme.accent}00`]}
             />
           </Path>
           {fans.map(({ coverage, path }) => (

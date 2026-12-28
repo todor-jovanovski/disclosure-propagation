@@ -1,9 +1,9 @@
-"""How much an update matters to the user now (spec 16.2), until the Predictive track is frozen.
+"""How much an update matters to the user now (spec 16.2).
 
-Urgency is defined on Expected impact, which only the Predictive track forecasts (phase 10). Until
-then each update carries a Baseline Urgency, as each range is a Baseline range: the share of the
-portfolio's 1-day Baseline range that the update's company can move, halved for every
-`HALF_LIFE` until the next session opens, when the market can first react.
+Urgency is defined on Expected impact, which only the Predictive track forecasts: an update whose
+Event it has forecast carries that. Until then each update carries a Baseline Urgency, as each range
+is a Baseline range: the share of the portfolio's 1-day Baseline range that the update's company can
+move, halved for every `HALF_LIFE` until the next session opens, when the market can first react.
 """
 
 from collections.abc import Mapping
@@ -55,9 +55,23 @@ def hours_to_session(sessions: pl.DataFrame, moment: datetime) -> float | None:
     return (opens - moment) / timedelta(hours=1)
 
 
+def _discount(hours: float | None) -> float:
+    return 0.0 if hours is None else 0.5 ** (hours / (HALF_LIFE / timedelta(hours=1)))
+
+
 def baseline_urgency(exposure: float, hours: float | None) -> models.Urgency:
     """An update's Baseline Urgency from its company's exposure and the wait for the market."""
-    discount = 0.0 if hours is None else 0.5 ** (hours / (HALF_LIFE / timedelta(hours=1)))
     return models.Urgency(
-        kind="baseline", value=exposure * discount, exposure=exposure, hours_to_session=hours
+        kind="baseline",
+        value=exposure * _discount(hours),
+        exposure=exposure,
+        hours_to_session=hours,
+    )
+
+
+def impact_urgency(share: float, exposure: float, hours: float | None) -> models.Urgency:
+    """A forecast update's Urgency: `share`, how much its Event changes the portfolio's outlook in
+    half-widths of its 1-day range, and the wait for the market."""
+    return models.Urgency(
+        kind="impact", value=share * _discount(hours), exposure=exposure, hours_to_session=hours
     )

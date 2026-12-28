@@ -20,6 +20,9 @@ export type AmbientStore = {
   /** The decisions on an Event's updates. */
   decisionsOf(eventId: string): Decision[];
   settle(updateId: string, reward: number, at: string): void;
+  /** Removes what replays decided on updates filed after `moment`, with the responses to them,
+   * and returns those decisions. */
+  forgetReplayed(moment: string): Decision[];
   addResponse(response: Response): void;
   responses(updateIds: string[]): Response[];
   /** Every decision and response, for the export. */
@@ -34,6 +37,25 @@ export type AmbientStore = {
 };
 
 const SAMPLE_DAYS = 28;
+
+const listeners = new Set<() => void>();
+let announcing = false;
+
+/** Calls `listener` after the decisions or the responses change, once for changes made together;
+ * returns how to stop. */
+export function onDecisionsChange(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
+
+function changed(): void {
+  if (announcing) return;
+  announcing = true;
+  queueMicrotask(() => {
+    announcing = false;
+    for (const listener of listeners) listener();
+  });
+}
 
 let database: SQLiteDatabase | null = null;
 
@@ -76,6 +98,7 @@ export const store: AmbientStore = {
       decision.decidedAt,
       JSON.stringify(decision)
     );
+    if (result.changes > 0) changed();
     return result.changes > 0;
   },
   decisions(since) {
@@ -112,6 +135,22 @@ export const store: AmbientStore = {
       JSON.stringify(settled),
       updateId
     );
+    changed();
+  },
+  forgetReplayed(moment) {
+    const db = open();
+    const after = Date.parse(moment);
+    const forgotten = parse(
+      db.getAllSync<{ record: string }>('SELECT record FROM decisions')
+    ).filter((decision) => decision.replay && Date.parse(decision.updateAt) > after);
+    db.withTransactionSync(() => {
+      for (const { updateId } of forgotten) {
+        db.runSync('DELETE FROM decisions WHERE update_id = ?', updateId);
+        db.runSync('DELETE FROM responses WHERE update_id = ?', updateId);
+      }
+    });
+    if (forgotten.length) changed();
+    return forgotten;
   },
   addResponse(response) {
     open().runSync(
@@ -121,6 +160,7 @@ export const store: AmbientStore = {
       response.kind,
       response.source
     );
+    changed();
   },
   responses(updateIds) {
     if (!updateIds.length) return [];

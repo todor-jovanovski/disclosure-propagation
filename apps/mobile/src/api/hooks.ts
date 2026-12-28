@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 
 import { useSettings } from '@/settings/settings';
+import { refreshWidget } from '@/updates/run';
 
 export type Holdings = components['schemas']['Holdings'];
 
@@ -82,6 +83,18 @@ export function usePriceHistory(cik: number, sessions: number) {
   );
 }
 
+export function useExposure() {
+  return useAsOfQuery(['exposure'], (client, as_of) =>
+    unwrap(client.GET('/v1/exposure', { params: { query: { as_of } } }))
+  );
+}
+
+export function useTrackRecord() {
+  return useAsOfQuery(['track-record'], (client, as_of) =>
+    unwrap(client.GET('/v1/track-record', { params: { query: { as_of } } }))
+  );
+}
+
 export function useEvent(eventId: string) {
   return useAsOfQuery(['event', eventId], (client, as_of) =>
     unwrap(
@@ -120,15 +133,16 @@ export function useHoldings() {
 
 /** Replaces the holdings and refreshes everything that depends on them. */
 export function useSaveHoldings() {
-  const { client } = useApi();
+  const { client, asOf } = useApi();
   const queries = useQueryClient();
   return useMutation({
     mutationFn: (holdings: Holdings) => unwrap(client!.PUT('/v1/holdings', { body: holdings })),
     onSuccess: (saved) => {
       queries.setQueryData(['holdings'], saved);
-      for (const key of ['portfolio', 'calendar', 'events', 'updates']) {
+      for (const key of ['portfolio', 'calendar', 'events', 'exposure', 'updates']) {
         void queries.invalidateQueries({ queryKey: [key] });
       }
+      void refreshWidget(client!, asOf, new Date()).catch(() => undefined);
     },
   });
 }

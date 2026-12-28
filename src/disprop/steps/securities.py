@@ -1,12 +1,12 @@
 """Securities behind the ticker map's price queries, and the companies that issued them.
 
-A query, a symbol resolved at its `valid_on` date, returns the whole history of one security, so
-identical histories are one security, whichever of its symbols found it (FB and META). A history
-can run past the security's delisting: under SHLD, Sears Holdings' series carries zero-volume
-placeholder bars for two years and then the trades of an unrelated fund that took the symbol.
-Histories are therefore split into trading segments wherever more than ten sessions pass without a
-trade, and a query keeps the segment nearest its date during which its company filed with the
-SEC. A security's symbol on each date is the one its session traded under: Alpaca's bars of each
+`security_bars` holds every trade of each security, one security for each spell of trading, put
+together from Alpaca's answers to the queries and the symbols' own bars (`disprop.histories`). A
+query keeps the spell nearest its date during which its company filed with the SEC. A company that
+is gone was asked for as of two dates, whose securities can differ (`settle_ended`), and the
+spells no query found go to the companies then listed with their symbol (`unfound_matches`).
+
+A security's symbol on each date is the one its session traded under: Alpaca's bars of each
 symbol by itself, without its symbol mapping, date every ticker change to the session, so a
 corporate action is matched to the security that held its symbol then. Neither SEC's sightings nor
 Alpaca's rename records can: the records start in 2019, and SEC's ticker file kept former tickers
@@ -25,20 +25,35 @@ the fund file keeps the symbols of funds that closed or never launched (IA, whic
 Solutions & Support took in 2026).
 """
 
-import hashlib
-from datetime import date
+from datetime import timedelta
 
 import polars as pl
 
 from disprop import checks
+from disprop.histories import (
+    BAR,
+    MAX_IDLE_SESSIONS,
+    PRICES,
+    completed,
+    repeats,
+    series_keys,
+    spells,
+    symbol_runs,
+    unfound,
+)
+from disprop.ownership import LISTED_AS_OF, REFRESHED
 from disprop.pipeline import Context, Step, latest, latest_partition
-from disprop.steps.listings import is_notes_title, normalize_symbol
-from disprop.steps.prices import MARKET_SYMBOL
+from disprop.sessions import with_ordinals
+from disprop.steps.listings import is_notes_title, named_shares, normalize_symbol
+from disprop.steps.prices import BEFORE_THE_END_BASIS, MARKET_SYMBOL
 
-# A trading segment ends when more sessions than this pass without a trade.
-MAX_IDLE_SESSIONS = 10
-# A company must have filed within this many days of its security's trading segment.
+# A company must have filed within this many days of its security's trading.
 FILING_SLACK_DAYS = 92
+# A company listed with a symbol this long before or after a spell of trading can have had it then:
+# the sightings of a symbol can be a year apart.
+LISTING_SLACK = timedelta(days=400)
+# The basis of a match that rests on the symbol's own trades.
+OWN_TRADES = "own_trades"
 # How near a capture of SEC's company ticker file must be to a capture of its fund ticker file for
 # the company to vouch for the symbol.
 COMPANY_FILE_WINDOW_DAYS = 92
@@ -52,6 +67,25 @@ OWNERS_SCHEMA: dict[str, pl.DataType] = {
     "status": pl.String(),
 }
 
+HISTORIES_SCHEMA: dict[str, pl.DataType] = {
+    "symbol": pl.String(),
+    "asof": pl.Date(),
+    "key": pl.String(),
+    # The first session that counts, later than the answer's where another history begins alike.
+    "start": pl.Date(),
+    "bars": pl.UInt32(),
+}
+
+SECURITY_BARS_SCHEMA: dict[str, pl.DataType] = {
+    "security": pl.String(),
+    "session": pl.Date(),
+    "open": pl.Float64(),
+    "high": pl.Float64(),
+    "low": pl.Float64(),
+    "close": pl.Float64(),
+    "volume": pl.Int64(),
+}
+
 SECURITIES_SCHEMA: dict[str, pl.DataType] = {
     "security": pl.String(),
     "symbol": pl.String(),
@@ -59,91 +93,10 @@ SECURITIES_SCHEMA: dict[str, pl.DataType] = {
     "valid_to": pl.Date(),
     "first_session": pl.Date(),
     "last_session": pl.Date(),
-    "query_symbol": pl.String(),
-    "query_asof": pl.Date(),
     "is_market": pl.Boolean(),
     # equity, fund or notes; only equity belongs to a company.
     "kind": pl.String(),
 }
-
-
-# A history is identified by its first bars, which stay fixed as the history grows daily.
-KEY_BARS = 5
-
-
-def _key(first: date, closes: list[int], volumes: list[int]) -> str:
-    text = f"{first}|{closes}|{volumes}"
-    return hashlib.sha256(text.encode()).hexdigest()[:12]
-
-
-def series_keys(bars: pl.LazyFrame) -> pl.DataFrame:
-    """Identify each query's history by its first bars, identical for one security.
-
-    The start of a history does not change when later bars arrive or when partitions are fetched
-    on different days, unlike its end. For some renames Alpaca returns the old ticker's history
-    only up to the rename (WISH, renamed LOGC in 2024), so a key can hold histories of different
-    lengths, and its longest is its representative. Closes enter as integers of a ten-thousandth,
-    because floating-point values can format differently.
-    """
-    return (
-        bars.sort("session")
-        .group_by("symbol", "asof")
-        .agg(
-            pl.col("session").first().alias("first"),
-            (pl.col("close") * 10_000).round().cast(pl.Int64).head(KEY_BARS).alias("closes"),
-            pl.col("volume").head(KEY_BARS).alias("volumes"),
-            pl.len().alias("bars"),
-        )
-        .collect()
-        .with_columns(
-            pl.struct("first", "closes", "volumes")
-            .map_elements(
-                lambda row: _key(row["first"], list(row["closes"]), list(row["volumes"])),
-                return_dtype=pl.String,
-            )
-            .alias("key")
-        )
-        .select("symbol", "asof", "key", "bars")
-        .sort("key", "asof", "symbol")
-    )
-
-
-def with_ordinals(frame: pl.DataFrame, sessions: pl.DataFrame, column: str) -> pl.DataFrame:
-    """Add the ordinal of the session on or after `column` as `<column>_ordinal`."""
-    lookup = (
-        sessions.select("session")
-        .sort("session")
-        .with_row_index("ordinal")
-        .select(pl.col("session").alias(column), pl.col("ordinal").cast(pl.Int64))
-        .rename({"ordinal": f"{column}_ordinal"})
-    )
-    return frame.sort(column).join_asof(lookup, on=column, strategy="forward")
-
-
-def trading_segments(bars: pl.DataFrame, sessions: pl.DataFrame) -> pl.DataFrame:
-    """Split each key's traded bars wherever more than MAX_IDLE_SESSIONS pass without a trade."""
-    traded = with_ordinals(
-        bars.filter(pl.col("volume") > 0).select("key", "session"), sessions, "session"
-    ).sort("key", "session")
-    return (
-        traded.with_columns(
-            (pl.col("session_ordinal").diff().over("key").fill_null(1) > MAX_IDLE_SESSIONS + 1)
-            .cum_sum()
-            .over("key")
-            .alias("segment")
-        )
-        .group_by("key", "segment")
-        .agg(
-            pl.col("session").min().alias("first_session"),
-            pl.col("session").max().alias("last_session"),
-            pl.col("session_ordinal").min().alias("first_ordinal"),
-            pl.col("session_ordinal").max().alias("last_ordinal"),
-        )
-        .with_columns(
-            pl.format("{}.{}", pl.col("key"), pl.col("segment")).alias("security"),
-        )
-        .sort("key", "segment")
-    )
 
 
 def match_queries(
@@ -161,7 +114,10 @@ def match_queries(
     containing the date wins, then for a stale capture the nearest one before it, then the nearest.
     """
     query = ["cik", "symbol", "asof"]
-    located = with_ordinals(queries.join(keys, on=["symbol", "asof"], how="left"), sessions, "asof")
+    found = keys.select("symbol", "asof", "key")
+    located = with_ordinals(
+        queries.join(found, on=["symbol", "asof"], how="left"), sessions, "asof"
+    )
     # Sessions from the segment to the query's date: negative before it, positive after it.
     distance = (
         pl.when(pl.col("asof_ordinal") < pl.col("first_ordinal"))
@@ -183,20 +139,8 @@ def match_queries(
             .alias("rank")
         )
     )
-    filed = (
-        candidates.select(*query, "security", "first_session", "last_session")
-        .join(filings.select("cik", pl.col("accepted_at").dt.date().alias("filed")), on="cik")
-        .filter(
-            pl.col("filed").is_between(
-                pl.col("first_session") - pl.duration(days=FILING_SLACK_DAYS),
-                pl.col("last_session") + pl.duration(days=FILING_SLACK_DAYS),
-            )
-        )
-        .select(*query, "security")
-        .unique()
-    )
     best = (
-        candidates.join(filed, on=[*query, "security"])
+        candidates.join(_filed_during(candidates, filings), on=["cik", "security"])
         .sort("rank", pl.col("distance").abs())
         .unique(query, keep="first")
         .select(*query, "security")
@@ -225,6 +169,132 @@ def match_queries(
 # Sessions a symbol must explain to count for a security that no query of it found.
 MIN_UNQUERIED_SESSIONS = 3
 
+
+def unfound_matches(
+    matched: pl.DataFrame,
+    unfound: pl.DataFrame,
+    own: pl.DataFrame,
+    listings: pl.DataFrame,
+    filings: pl.DataFrame,
+) -> pl.DataFrame:
+    """Companies for the spells of trading that no query found, in the form of matched queries.
+
+    A query finds one spell, but a delisted company can be listed again (Super Micro in 2020) or
+    trade on after a bankruptcy (Valaris in 2021). A spell counts as a company's if it traded
+    under a symbol the company was listed with at about that time, and the company filed then.
+
+    `unfound` holds the spells' trades (security, session, session_ordinal, close, volume), `own`
+    those made under each symbol itself, `listings` when each company was seen with a symbol
+    (cik, symbol, first_seen, last_seen, from_archive), and `filings` each company's filings.
+    """
+    # SEC's ticker file held a list of 2015 until October 2019.
+    old_list = pl.col("from_archive") & (pl.col("first_seen").dt.date() < REFRESHED)
+    seen = listings.select(
+        "cik",
+        "symbol",
+        pl.when(old_list)
+        .then(pl.lit(LISTED_AS_OF))
+        .otherwise(pl.col("first_seen").dt.date())
+        .alias("since"),
+        pl.col("last_seen").dt.date().alias("until"),
+    )
+    under = (
+        symbol_runs(unfound, own, "security")
+        .join(seen, on="symbol")
+        .filter(
+            pl.col("last_session") >= pl.col("since") - LISTING_SLACK,
+            pl.col("first_session") <= pl.col("until") + LISTING_SLACK,
+        )
+        .sort("shared", descending=True)
+        .unique(["cik", "symbol", "first_session"], keep="first")
+    )
+    return (
+        under.join(_filed_during(under, filings), on=["cik", "security"], how="semi")
+        .select(
+            "cik",
+            "symbol",
+            pl.col("first_session").alias("asof"),
+            pl.lit(OWN_TRADES).alias("valid_on_basis"),
+            "security",
+            pl.lit("matched").alias("status"),
+        )
+        .join(matched, on=["cik", "symbol", "asof"], how="anti")
+        .cast(pl.Schema(OWNERS_SCHEMA))
+    )
+
+
+def _filed_during(spans: pl.DataFrame, filings: pl.DataFrame) -> pl.DataFrame:
+    """The pairs of company and security (cik, security) of which the company filed between the
+    `first_session` and the `last_session`."""
+    slack = pl.duration(days=FILING_SLACK_DAYS)
+    return (
+        spans.select("cik", "security", "first_session", "last_session")
+        .join(filings.select("cik", pl.col("accepted_at").dt.date().alias("filed")), on="cik")
+        .filter(
+            pl.col("filed").is_between(
+                pl.col("first_session") - slack, pl.col("last_session") + slack
+            )
+        )
+        .select("cik", "security")
+        .unique()
+    )
+
+
+def settle_ended(
+    matched: pl.DataFrame, trades: pl.DataFrame, symbol_bars: pl.DataFrame, filings: pl.DataFrame
+) -> pl.DataFrame:
+    """The matched queries without those that found another's security for a company that is gone.
+
+    On the date before its end the symbol was surely the company's, but Alpaca can know no
+    security for it then, where the symbol came with the bankruptcy (SIVBQ). The later date can
+    find that security, or whoever took the symbol since (BUFF, now an Innovator fund). So beside
+    the earlier date's security the later's counts only if it traded under the symbol while the
+    company filed, such as the shares a bankrupt company listed anew (KEG).
+
+    `matched` is as `match_queries` gives it, `trades` each security's traded bars (security,
+    session, close, volume), `symbol_bars` those traded under each symbol itself, and `filings`
+    each company's filings (cik, accepted_at).
+    """
+    company_symbol = ["cik", "symbol"]
+    query = [*company_symbol, "asof"]
+    found = pl.col("status") == "matched"
+    early = matched.filter(pl.col("valid_on_basis") == BEFORE_THE_END_BASIS)
+    late = matched.join(early, on=company_symbol, how="semi").filter(
+        pl.col("valid_on_basis") != BEFORE_THE_END_BASIS
+    )
+    pairs = early.join(late, on=company_symbol, suffix="_late")
+    both = pairs.filter(
+        found, pl.col("status_late") == "matched", pl.col("security") != pl.col("security_late")
+    )
+    filed = filings.group_by("cik").agg(
+        pl.col("accepted_at").min().dt.date().alias("first_filed"),
+        pl.col("accepted_at").max().dt.date().alias("last_filed"),
+    )
+    its_own = (
+        both.select(*company_symbol, pl.col("security_late").alias("security"))
+        .join(trades, on="security")
+        .join(symbol_bars.select("symbol", *BAR), on=["symbol", *BAR])
+        .join(filed, on="cik")
+        .filter(pl.col("session").is_between(pl.col("first_filed"), pl.col("last_filed")))
+        .group_by(company_symbol)
+        .agg(pl.len().alias("its_own"))
+        .filter(pl.col("its_own") >= MIN_UNQUERIED_SESSIONS)
+    )
+    another = both.join(its_own, on=company_symbol, how="anti")
+    repeated = pairs.filter(found, pl.col("security") == pl.col("security_late"))
+    only_early = pairs.filter(found, pl.col("status_late") != "matched")
+    dropped = pl.concat(
+        [
+            pairs.filter(~found).select(query),
+            *(
+                one.select(*company_symbol, pl.col("asof_late").alias("asof"))
+                for one in (another, repeated, only_early)
+            ),
+        ]
+    )
+    return matched.join(dropped, on=query, how="anti")
+
+
 INTERVALS_SCHEMA: dict[str, pl.DataType] = {
     "security": pl.String(),
     "symbol": pl.String(),
@@ -248,9 +318,8 @@ def symbol_intervals(
     and a security that none explain keeps the symbol it was queried by. `valid_to` is exclusive,
     and null for the last symbol.
     """
-    bar = ["session", "close", "volume"]
-    matched = traded.select("security", "query_symbol", *bar).join(
-        symbol_bars.select("symbol", *bar), on=bar, how="left"
+    matched = traded.select("security", "query_symbol", *BAR).join(
+        symbol_bars.select("symbol", *BAR), on=BAR, how="left"
     )
     support = (
         matched.drop_nulls("symbol")
@@ -326,6 +395,7 @@ def notes_symbols(cover_pages: pl.DataFrame) -> pl.DataFrame:
 # ETF" and "Qwest Corporation 6.500% Senior Notes due 2051", and names that call a security shares.
 FUND_NAME = r"(?i)\bETFs?\b|\bfunds?\b"
 NOTES_NAME = r"(?i)\bETNs?\b|\bnotes?\b|\bdebentures?\b"
+ETN_NAME = r"(?i)\bETNs?\b"
 EQUITY_NAME = r"(?i)common stock|common shares|ordinary shares|depositary"
 
 
@@ -377,6 +447,7 @@ def security_kinds(
     names: pl.DataFrame,
     fund_captures: pl.DataFrame,
     company_captures: pl.DataFrame,
+    shares: pl.DataFrame,
 ) -> pl.DataFrame:
     """Each security's kind: notes, fund or equity.
 
@@ -385,12 +456,16 @@ def security_kinds(
     sessions and `last_ordinal`; `notes` the (cik, symbol) pairs titled only as notes;
     `fund_symbols` the fund file's symbols that no company lists; `names` the (symbol, name) of
     every security trading now; `fund_captures` and `company_captures` the (captured, symbol) of
-    every archived capture of SEC's fund and company ticker files.
+    every archived capture of SEC's fund and company ticker files; `shares` the (cik, symbol)
+    pairs that a cover page names as shares.
 
     A security is notes if a company that found it titles one of its symbols only as notes, so a
     renamed note goes with it. A security still trading is notes or a fund if its name says so, and
     a fund if it trades under a fund symbol and its name does not call it shares. A security that
     stopped trading is a fund if an archived capture of the fund file lists its symbol of the time.
+    The issuer of an exchange-traded note still trading has issued others, whose names no list
+    keeps once they are called (UBS's MLPI, Credit Suisse's XIV), so its securities that no cover
+    page names as shares are notes too.
     """
     owned = owners.select("cik", "security").unique().join(intervals, on="security")
     noted = pl.concat(
@@ -405,6 +480,15 @@ def security_kinds(
         .with_columns(pl.col("name").fill_null(""))
     )
     named_notes = current.filter(pl.col("name").str.contains(NOTES_NAME))
+    issuers = (
+        owned.join(current.filter(pl.col("name").str.contains(ETN_NAME)), on="security", how="semi")
+        .get_column("cik")
+        .unique()
+    )
+    issued = owned.filter(pl.col("cik").is_in(issuers.implode()))
+    unnamed = issued.join(
+        issued.join(shares, on=["cik", "symbol"], how="semi"), on=["cik", "security"], how="anti"
+    )
     stopped = segments.filter(pl.col("last_ordinal") < pl.lit(latest) - MAX_IDLE_SESSIONS)
     funds = pl.concat(
         [
@@ -426,6 +510,7 @@ def security_kinds(
             pl.when(
                 security.is_in(noted.get_column("security").implode())
                 | security.is_in(named_notes.get_column("security").implode())
+                | security.is_in(unnamed.get_column("security").implode())
             )
             .then(pl.lit("notes"))
             .when(security.is_in(funds.get_column("security").implode()))
@@ -437,42 +522,89 @@ def security_kinds(
     )
 
 
-def _segments(context: Context) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame, pl.DataFrame]:
-    """Every query's series key, one representative query per key, its bars, and the trading
-    segments."""
-    bars = pl.scan_parquet(context.tables.glob("daily_bars"))
-    keys = series_keys(bars)
-    representatives = keys.sort("bars", "asof", "symbol").unique(
-        "key", keep="last", maintain_order=True
-    )
-    representative_bars = (
-        bars.join(representatives.lazy(), on=["symbol", "asof"])
-        .select("key", "session", "close", "volume")
+def _query_histories(context: Context, _: str) -> pl.DataFrame:
+    keys = series_keys(pl.scan_parquet(context.tables.glob("daily_bars")))
+    return keys.select(HISTORIES_SCHEMA.keys()).cast(pl.Schema(HISTORIES_SCHEMA))
+
+
+def _representatives(histories: pl.DataFrame) -> pl.DataFrame:
+    """The query with the longest answer for each history (`key`)."""
+    return histories.sort("bars", "asof", "symbol").unique("key", keep="last", maintain_order=True)
+
+
+def _security_bars(context: Context, _: str) -> pl.DataFrame:
+    tables = context.tables
+    trades = (
+        pl.scan_parquet(tables.glob("daily_bars"))
+        .join(_representatives(tables.read("query_histories")).lazy(), on=["symbol", "asof"])
+        .filter(pl.col("session") >= pl.col("start"), pl.col("volume") > 0)
+        .select("key", "session", *PRICES)
         .collect()
     )
-    segments = trading_segments(representative_bars, context.tables.read("sessions"))
-    return keys, representatives, representative_bars, segments
+    # Up to the answers' last session, since the two are fetched one after the other.
+    own = tables.read("symbol_bars", columns=("symbol", "session", *PRICES)).filter(
+        pl.col("session") <= trades.get_column("session").max()
+    )
+    whole, loose = completed(trades, own, tables.read("sessions"))
+    more = unfound(loose, tables.read("listings").get_column("symbol"))
+    return (
+        spells(pl.concat([whole, more.select(whole.columns)]))
+        .cast(pl.Schema(SECURITY_BARS_SCHEMA))
+        .sort("security", "session")
+    )
+
+
+def _spells(bars: pl.DataFrame, sessions: pl.DataFrame) -> pl.DataFrame:
+    """Each security's first and last session, with their ordinals, and the history it is of."""
+    spans = bars.group_by("security").agg(
+        pl.col("session").min().alias("first_session"),
+        pl.col("session").max().alias("last_session"),
+    )
+    return (
+        with_ordinals(with_ordinals(spans, sessions, "first_session"), sessions, "last_session")
+        .rename({"first_session_ordinal": "first_ordinal", "last_session_ordinal": "last_ordinal"})
+        .with_columns(pl.col("security").str.split(".").list.first().alias("key"))
+        .sort("security")
+    )
 
 
 def _security_owners(context: Context, _: str) -> pl.DataFrame:
-    keys, _representatives, _bars, segments = _segments(context)
-    queries = context.tables.read("listings").select(
-        "cik", "symbol", pl.col("valid_on").alias("asof"), "valid_on_basis"
+    tables = context.tables
+    sessions = tables.read("sessions")
+    bars = tables.read("security_bars", columns=("security", *BAR))
+    own = tables.read("symbol_bars", columns=("symbol", *BAR))
+    filings = tables.read("filings").select("cik", "accepted_at")
+    segments = _spells(bars, sessions)
+    matched = match_queries(
+        tables.read("bar_queries"), tables.read("query_histories"), segments, sessions, filings
     )
-    return match_queries(
-        queries,
-        keys,
-        segments,
-        context.tables.read("sessions"),
-        context.tables.read("filings").select("cik", "accepted_at"),
+    repeated = repeats(bars)
+    matched = (
+        matched.join(repeated, on="security", how="left")
+        .with_columns(pl.coalesce("carried_by", "security").alias("security"))
+        .drop("carried_by")
     )
+    matched = settle_ended(matched, bars, own, filings)
+    unfound = bars.join(matched, on="security", how="anti").join(
+        repeated, on="security", how="anti"
+    )
+    more = unfound_matches(
+        matched,
+        with_ordinals(unfound, sessions, "session"),
+        own,
+        tables.read("listings"),
+        filings,
+    )
+    return pl.concat([matched, more]).sort("cik", "symbol", "asof")
 
 
 def _securities(context: Context, _: str) -> pl.DataFrame:
-    keys, representatives, representative_bars, segments = _segments(context)
+    histories = context.tables.read("query_histories")
+    bars = context.tables.read("security_bars", columns=("security", *BAR))
+    segments = _spells(bars, context.tables.read("sessions"))
     owners = context.tables.read("security_owners").filter(pl.col("status") == "matched")
     market = (
-        keys.filter(pl.col("symbol") == MARKET_SYMBOL)
+        histories.filter(pl.col("symbol") == MARKET_SYMBOL)
         .join(segments, on="key")
         .sort("last_session")
         .tail(1)
@@ -481,17 +613,11 @@ def _securities(context: Context, _: str) -> pl.DataFrame:
     if market.is_empty():
         raise RuntimeError(f"no bars for the market symbol {MARKET_SYMBOL}")
     priced = segments.join(pl.concat([owners.select("security"), market]).unique(), on="security")
-    queried = priced.join(
-        representatives.select("key", pl.col("symbol").alias("query_symbol")), on="key"
-    )
-    traded = representative_bars.join(queried, on="key").filter(
-        pl.col("session").is_between(pl.col("first_session"), pl.col("last_session")),
-        pl.col("volume") > 0,
-    )
-    queries = keys.join(priced.select("key", "security"), on="key").select("security", "symbol")
+    asked = _representatives(histories).select("key", pl.col("symbol").alias("query_symbol"))
+    queries = histories.join(priced, on="key").select("security", "symbol")
     intervals = symbol_intervals(
-        traded,
-        context.tables.read("symbol_bars", columns=("symbol", "session", "close", "volume")),
+        bars.join(priced.join(asked, on="key", how="left"), on="security"),
+        context.tables.read("symbol_bars", columns=("symbol", *BAR)),
         pl.concat([queries, owners.select("security", "symbol")]).unique(),
     )
     company_symbols = {
@@ -522,18 +648,11 @@ def _securities(context: Context, _: str) -> pl.DataFrame:
         assets.filter(pl.col("status") == "active").select("symbol", "name"),
         fund_captures,
         company_captures,
+        named_shares(context.tables.read("cover_pages")),
     )
     is_market = pl.col("security").is_in(market.get_column("security").implode())
     return (
-        intervals.join(
-            priced.select("security", "key", "first_session", "last_session"), on="security"
-        )
-        .join(
-            representatives.select(
-                "key", pl.col("symbol").alias("query_symbol"), pl.col("asof").alias("query_asof")
-            ),
-            on="key",
-        )
+        intervals.join(priced.select("security", "first_session", "last_session"), on="security")
         .join(kinds, on="security")
         .with_columns(
             is_market.alias("is_market"),
@@ -546,12 +665,46 @@ def _securities(context: Context, _: str) -> pl.DataFrame:
     )
 
 
+QUERY_HISTORIES = Step(
+    name="query_histories",
+    version="1",
+    compute=_query_histories,
+    partitions=lambda _: ["all"],
+    inputs=("daily_bars",),
+    checks=(
+        checks.schema(HISTORIES_SCHEMA),
+        checks.not_null(*HISTORIES_SCHEMA),
+        checks.unique("symbol", "asof"),
+    ),
+)
+
+SECURITY_BARS = Step(
+    name="security_bars",
+    version="3",
+    compute=_security_bars,
+    partitions=lambda _: ["all"],
+    inputs=("daily_bars", "query_histories", "symbol_bars", "listings", "sessions"),
+    checks=(
+        checks.schema(SECURITY_BARS_SCHEMA),
+        checks.not_null("security", "session", "close", "volume"),
+        checks.unique("security", "session"),
+    ),
+)
+
 SECURITY_OWNERS = Step(
     name="security_owners",
-    version="5",
+    version="11",
     compute=_security_owners,
     partitions=lambda _: ["all"],
-    inputs=("daily_bars", "listings", "sessions", "filings"),
+    inputs=(
+        "query_histories",
+        "security_bars",
+        "bar_queries",
+        "symbol_bars",
+        "listings",
+        "sessions",
+        "filings",
+    ),
     checks=(
         checks.schema(OWNERS_SCHEMA),
         checks.not_null("cik", "symbol", "asof", "status"),
@@ -561,11 +714,12 @@ SECURITY_OWNERS = Step(
 
 SECURITIES = Step(
     name="securities",
-    version="9",
+    version="14",
     compute=_securities,
     partitions=lambda _: ["all"],
     inputs=(
-        "daily_bars",
+        "query_histories",
+        "security_bars",
         "symbol_bars",
         "security_owners",
         "sessions",
@@ -586,4 +740,4 @@ SECURITIES = Step(
     ),
 )
 
-STEPS = (SECURITY_OWNERS, SECURITIES)
+STEPS = (QUERY_HISTORIES, SECURITY_BARS, SECURITY_OWNERS, SECURITIES)

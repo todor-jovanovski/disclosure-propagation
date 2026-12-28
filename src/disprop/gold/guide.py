@@ -11,7 +11,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from disprop.gold.manifest import REPOSITORY
+from disprop.manifest import REPOSITORY
 
 GUIDE_PATH = REPOSITORY / "docs" / "annotation-guide.md"
 # Where a component's fields fall back to when its own section has no rule for them.

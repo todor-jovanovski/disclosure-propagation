@@ -1,4 +1,4 @@
-"""The Run manifest of a Gold set result: the code, the seed and the data it was drawn from."""
+"""The Run manifest behind a result (spec 14): the code, the data it read, and its details."""
 
 import subprocess
 from collections.abc import Iterable, Mapping
@@ -8,7 +8,7 @@ from typing import Any
 
 from disprop.tables import Tables
 
-REPOSITORY = Path(__file__).resolve().parents[3]
+REPOSITORY = Path(__file__).resolve().parents[2]
 
 
 def code_commit() -> tuple[str | None, bool]:

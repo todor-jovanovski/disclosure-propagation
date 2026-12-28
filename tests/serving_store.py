@@ -4,8 +4,8 @@ Alpha (cik 1) reports each quarter and holds a full history; the morning after i
 release it files exit costs, which join the release's Event. Beta (cik 2) is renamed and changes its
 ticker on 1 June 2022, files a Material Event, and an officer change that still awaits
 classification. Gamma (cik 3) lists on 1 March 2022, so its history is short; it files a 6-K
-release, classified as an Earnings Event, and in October 2022 a delisting notice that its
-deregistration confirms only in November.
+release, classified as an Earnings Event, and its shares stop trading in October 2022 on a
+delisting notice, which five sessions without a trade confirm, a month before its deregistration.
 
 The model steps' tables: Alpha's and Beta's annual reports of 2021 and 2022 are read for Links.
 Beta supplies Alpha, both say so each year; Alpha names Acme Supplies, an External entity, as a
@@ -23,12 +23,17 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 
+from disprop.delistings import delistings
+from disprop.forecast.product import IMPACT_FORECASTS_SCHEMA
 from disprop.headlines import COMPANY_HEADLINES_SCHEMA
+from disprop.implied_moves import IMPLIED_MOVES_SCHEMA
 from disprop.network import link_evidence
 from disprop.sources.alpaca import NEWS_SCHEMA
 from disprop.steps.annual_reports import ANNUAL_REPORTS_SCHEMA
+from disprop.steps.baseline import BASELINE_COVERAGE_SCHEMA
 from disprop.steps.cards import SHOCK_CARDS_SCHEMA
 from disprop.steps.classification import CLASSES_SCHEMA
+from disprop.steps.context_feeds import UPCOMING_SCHEMA
 from disprop.steps.disclosures import SCREENS_SCHEMA
 from disprop.steps.events import EVENT_FILINGS_SCHEMA
 from disprop.steps.figures import GUIDANCE_SCHEMA, RELEASE_KINDS_SCHEMA, REPORTED_FIGURES_SCHEMA
@@ -98,7 +103,7 @@ def _universe() -> pl.DataFrame:
     rows = []
     for cik in (1, 2, 3):
         generator = np.random.default_rng(cik)
-        days = [day for day in sessions() if cik != 3 or day >= GAMMA_LISTED]
+        days = [day for day in sessions() if cik != 3 or GAMMA_LISTED <= day <= GAMMA_NOTICE]
         returns = generator.normal(0, SIGMA, len(days))
         close = 50.0 * np.cumprod(1 + returns)
         for index, day in enumerate(days):
@@ -260,21 +265,20 @@ def _disclosure_screens() -> pl.DataFrame:
     return pl.DataFrame([row], schema=SCREENS_SCHEMA)
 
 
-def _filings() -> pl.DataFrame:
-    """The filings the API reads besides Events: Gamma's delisting and deregistration."""
+def delisting_filings() -> pl.DataFrame:
+    """Gamma's notice and deregistration, and those of notes that Alpha retired while its shares
+    traded on."""
     return pl.DataFrame(
         {
-            "cik": [3, 3],
-            "accession": ["0000000003-25", "0000000003-15"],
-            "form": ["25-NSE", "15-12B"],
-            "accepted_at": [at(GAMMA_NOTICE, 14), at(GAMMA_DEREGISTERED, 14)],
+            "cik": [3, 3, 1, 1],
+            "form": ["25-NSE", "15-12B"] * 2,
+            "accepted_at": [
+                at(GAMMA_NOTICE, 14),
+                at(GAMMA_DEREGISTERED, 14),
+                at(date(2022, 4, 4), 14),
+                at(date(2022, 4, 18), 14),
+            ],
         }
-    )
-
-
-def _sic_history() -> pl.DataFrame:
-    return pl.DataFrame(
-        {"cik": [1, 2, 3], "known_at": [at(date(2010, 1, 1), 0)] * 3, "sic": ["3674"] * 3}
     )
 
 
@@ -310,7 +314,7 @@ def _resolved_link_records() -> dict[str, pl.DataFrame]:
         _record(0, "Beta", "supplier", 2, customer_dependency="sole_source"),
         _record(0, "Acme Supplies Inc.", "supplier", None),
         _record(
-            1, "Alpha", "customer", 1, supplier_dependency="largest_customer", revenue_share=0.3
+            1, "Alpha", "customer", 1, supplier_dependency="largest_customer", revenue_share=30.0
         ),
         _record(2, "Beta", "supplier", 2, customer_dependency="limited_sources"),
         _record(2, "Gamma", "competitor", 3, prominence="principal"),
@@ -330,7 +334,7 @@ def _unnamed_dependencies() -> dict[str, pl.DataFrame]:
         "passage": 2,
         "role": "customer",
         "label": "Customer A",
-        "share": 0.12,
+        "share": 12.0,
         "share_of": "revenue",
         "quote": "Customer A accounted for 12% of our revenue.",
         "quote_verified": True,
@@ -509,6 +513,92 @@ def _headlines() -> dict[str, pl.DataFrame]:
     return {"headlines": news, "company_headlines": about}
 
 
+# When the calendar was fetched, a week before Alpha's October release.
+CALENDAR_FETCHED = at(date(2022, 10, 20), 10)
+
+
+def _context_feeds() -> dict[str, pl.DataFrame]:
+    """One calendar with consensus for Alpha's October release, and its Implied move; the next
+    one, fetched two days before the release, moves its date and its estimate."""
+    release = {"cik": 1, "symbol": "ALP", "release_date": date(2022, 10, 27),
+               "time_of_day": "after_close", "fiscal_end": None, "eps_estimate": 1.1,
+               "revenue_estimate": 4.0e9, "feed": "finnhub",
+               "known_at": CALENDAR_FETCHED}  # fmt: skip
+    later = {**release, "eps_estimate": 1.2, "known_at": CALENDAR_FETCHED + timedelta(days=5)}
+    move = {"cik": 1, "symbol": "ALP", "release_date": date(2022, 10, 27),
+            "expiry": date(2022, 10, 28), "strike": 50.0, "price": 50.0, "implied_move": 0.06,
+            "known_at": CALENDAR_FETCHED}  # fmt: skip
+    return {
+        "earnings_dates": pl.DataFrame([release, later], schema=UPCOMING_SCHEMA),
+        "option_moves": pl.DataFrame([move], schema=IMPLIED_MOVES_SCHEMA),
+    }
+
+
+def _baseline_coverage() -> pl.DataFrame:
+    """Every session 100 ranges of each size resolve, of which the nominal share hold."""
+    return pl.DataFrame(
+        [
+            {"resolved": day, "horizon": horizon, "coverage": coverage, "size_group": size,
+             "ranges": 100, "covered": round(100 * coverage) + size - 2}
+            for day in sessions()
+            for horizon in (1, 5)
+            for coverage in (0.8, 0.95)
+            for size in (1, 2, 3)
+        ],
+        schema=BASELINE_COVERAGE_SCHEMA,
+    )  # fmt: skip
+
+
+def impact_forecasts() -> pl.DataFrame:
+    """The forecasts of a store after the Predictive track: every session of 2022 a Source no one
+    holds has an Event forecast to move ten made-up firms, four in five ranges holding; Alpha's
+    July release, at the Release moment and at Post-reaction, for itself and for Beta, its
+    Supplier; and in November one of Gamma's that reaches Alpha, still open for five sessions."""
+    base = {
+        "event_class": "earnings", "vix_tercile": 2, "size_group": 2, "model": "walk-forward 2022",
+        "drivers": [{"feature": "vix", "group": "regime", "value": 21.0, "median": 0.001,
+                     "width": 0.002}],
+    }  # fmt: skip
+
+    def forecast(event_id: str, source: int, cik: int, role: str, made: datetime, session: date,
+                 resolves: date, expected: float, half: float, realized: float,
+                 moment: str = "release",
+                 outcome: str = "transfer") -> dict[str, object]:  # fmt: skip
+        return {
+            **base, "event_id": event_id, "source_cik": source, "cik": cik, "role": role,
+            "moment": moment, "outcome": outcome, "known_at": made, "session": session,
+            "resolved_at": close_at(resolves), "expected": expected,
+            "lower_80": expected - half, "upper_80": expected + half,
+            "lower_95": expected - 1.6 * half, "upper_95": expected + 1.6 * half,
+            "realized": realized,
+        }  # fmt: skip
+
+    rows = [
+        forecast(
+            f"x-{day.isoformat()}", 90, 100 + firm, "supplier", at(day, 11), day, day, 0.0, 0.02,
+            0.01 if firm < 8 else 0.03 * (-1) ** firm,
+        )
+        for day in sessions()
+        if day.year == 2022
+        for firm in range(10)
+    ]  # fmt: skip
+    made, day0 = at(date(2022, 7, 27), 21, 5), date(2022, 7, 28)
+    reaction = {"outcome": "source_reaction"}
+    rows += [
+        forecast(ALPHA_JULY_RELEASE, 1, 1, "source", made, day0, day0, 0.03, 0.05, 0.02,
+                 **reaction),
+        forecast(ALPHA_JULY_RELEASE, 1, 2, "supplier", made, day0, day0, 0.01, 0.03, 0.015),
+        forecast(ALPHA_JULY_RELEASE, 1, 2, "supplier", at(date(2022, 7, 29), 1), day0,
+                 date(2022, 8, 4), 0.004, 0.06, -0.01, "post_reaction", "drift_5"),
+        forecast(GAMMA_NOVEMBER, 3, 1, "competitor", at(date(2022, 11, 14), 21, 10),
+                 date(2022, 11, 15), date(2022, 11, 15), -0.02, 0.03, -0.01),
+    ]  # fmt: skip
+    return pl.DataFrame(rows, schema=IMPACT_FORECASTS_SCHEMA)
+
+
+GAMMA_NOVEMBER = "0000000003-99"
+
+
 def _model_tables() -> dict[str, dict[str, pl.DataFrame]]:
     """The model steps' tables, each by partition."""
     resolved = _resolved_link_records()
@@ -544,9 +634,9 @@ def _model_tables() -> dict[str, dict[str, pl.DataFrame]]:
     }
 
 
-def build(root: Path, *, model_tables: bool = True) -> Tables:
+def build(root: Path, *, model_tables: bool = True, forecasts: bool = False) -> Tables:
     """Write the store under `root` and return it; without `model_tables`, as before the model
-    steps' run."""
+    steps' run, and with `forecasts`, as after the Predictive track's."""
     tables = Tables(root)
     universe = _universe()
     frames = {
@@ -558,14 +648,16 @@ def build(root: Path, *, model_tables: bool = True) -> Tables:
         "sic_descriptions": pl.DataFrame({"sic": ["3674"], "description": ["Semiconductors"]}),
         "correlation_partners": _correlation_partners(),
         "disclosure_screens": _disclosure_screens(),
-        "filings": _filings(),
-        "sic_history": _sic_history(),
+        "delistings": delistings(delisting_filings(), universe, _sessions()),
         "annual_reports": _annual_reports(),
     }
-    for dataset, frame in {**frames, **_headlines()}.items():
+    for dataset, frame in {**frames, **_headlines(), **_context_feeds()}.items():
         tables.write(dataset, "all", frame, fingerprint="test")
+    tables.write("baseline_coverage", "all", _baseline_coverage(), fingerprint="test")
     if model_tables:
         for dataset, partitions in _model_tables().items():
             for partition, frame in partitions.items():
                 tables.write(dataset, partition, frame, fingerprint="test")
+    if forecasts:
+        tables.write("impact_forecasts", "all", impact_forecasts(), fingerprint="test")
     return tables

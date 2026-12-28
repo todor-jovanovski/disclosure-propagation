@@ -16,7 +16,7 @@ from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from disprop.api import models, responses
+from disprop.api import forecasts, models, responses
 from disprop.api.serving import Serving, ServingUnavailableError, View, aware
 from disprop.api.state import DeviceStore, HoldingsStore, LiveState
 
@@ -183,6 +183,14 @@ def create_app(*, token: str, serving: Path, state: Path) -> FastAPI:
     @router.get("/calendar")
     def get_calendar(view: AsOf, store: Store) -> models.Calendar:
         return responses.calendar(view, store.read())
+
+    @router.get("/exposure")
+    def get_exposure(view: AsOf, store: Store) -> models.Exposure:
+        return responses.exposure(view, store.read())
+
+    @router.get("/track-record")
+    def get_track_record(view: AsOf) -> models.TrackRecord:
+        return forecasts.track_record(view)
 
     @router.get("/events")
     def list_events(

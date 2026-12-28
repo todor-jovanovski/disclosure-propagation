@@ -199,7 +199,7 @@ def test_the_portfolio_values_holdings_and_ranges_them(client: TestClient) -> No
 
 def test_the_portfolio_history_values_todays_holdings_at_past_closes(client: TestClient) -> None:
     hold(client, {1: 100, 3: 10}, [2])
-    moment = at(date(2022, 11, 15), 22)
+    moment = at(date(2022, 9, 15), 22)
     portfolio = get(client, "/v1/portfolio", moment)
 
     history = get(client, "/v1/portfolio/history", moment)

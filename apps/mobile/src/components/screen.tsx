@@ -36,5 +36,5 @@ export function Screen({
 }
 
 const styles = StyleSheet.create({
-  content: { padding: Spacing.three, gap: Spacing.four, paddingBottom: Spacing.six },
+  content: { padding: Spacing.three, gap: Spacing.four + Spacing.one, paddingBottom: Spacing.six },
 });

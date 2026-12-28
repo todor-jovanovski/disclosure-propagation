@@ -1,10 +1,11 @@
 """The ticker history of each company's listed common equity (spec 3.2).
 
 Observations come from annual-report cover pages, dated by acceptance; from the Internet Archive's
-roughly monthly captures of SEC's ticker file since August 2017, dated by capture; and from SEC's
-current company data, dated by the submissions snapshot. Alpaca resolves a ticker to its company
-as of a date, so one ticker with a date at which it was observed is enough to fetch a company's
-whole price history across renames. Debt, preferred shares, warrants, units and rights are
+roughly monthly captures of SEC's ticker file since August 2017, dated by capture; from SEC's
+current company data, dated by the submissions snapshot; and, for a delisted company that none of
+them names, from the text of its last annual report (`stated_tickers`). Alpaca resolves a ticker to
+its company as of a date, so one ticker with a date at which it was observed is enough to fetch a
+company's whole price history across renames. Debt, preferred shares, warrants, units and rights are
 excluded by their cover-page title when one exists and by their symbol otherwise.
 
 Registrants that file one report together (a utility and its subsidiaries, a REIT and its
@@ -18,8 +19,9 @@ listed a ticker, not that the ticker was valid on that date. Even the maintained
 and delistings by weeks (it listed FB for Meta on 3 July 2022, after the switch to META on 9 June),
 so a symbol's last sighting can fall after it stopped being valid, while its first cannot.
 `valid_on`, the date at which a symbol is reliably the company's, is therefore its first sighting
-in the maintained file or the current list, else its latest cover page, else its first sighting in
-the stale file.
+in the maintained file or the current list, else its latest cover page, else the annual report that
+states it, else its first sighting in the stale file. The price queries correct it where the
+company was gone or not trading yet by then (`bar_queries`).
 
 A last sighting only bounds a symbol's end from below, and nothing shows the end until an
 observation lacks the symbol, so a symbol that SEC's current list no longer has `ended_at` the
@@ -34,7 +36,7 @@ securities step).
 """
 
 import re
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 
 import polars as pl
 
@@ -53,6 +55,7 @@ LISTINGS_SCHEMA: dict[str, pl.DataType] = {
     "from_cover_pages": pl.Boolean(),
     "from_archive": pl.Boolean(),
     "from_current": pl.Boolean(),
+    "from_reports": pl.Boolean(),
     "valid_on": pl.Date(),
     "valid_on_basis": pl.String(),
     # The first observation after the last sighting, which shows the symbol gone; null while
@@ -89,6 +92,10 @@ FIRST_FUND_ARCHIVE_YEAR = 2021
 JOINT_REPORT_FORMS = (
     "10-K", "10-K/A", "10-KT", "10-KT/A", "10-Q", "10-Q/A", "20-F", "20-F/A", "40-F", "40-F/A",
 )  # fmt: skip
+# The reports of a company that is still there, unlike notices such as Forms 15 and 25.
+REPORT_FORMS = ("10-K", "10-KT", "20-F", "40-F", "10-Q", "8-K", "6-K")
+# A listed company reports at least every half-year; one silent for longer has stopped.
+STOPPED_REPORTING = timedelta(days=200)
 # The first capture of SEC's ticker file after it began to be maintained (docs/thesis/notes.md).
 MAINTAINED_FROM = datetime(2020, 7, 1, tzinfo=UTC)
 
@@ -106,6 +113,7 @@ _PLAIN = re.compile(r"^[A-Z]{1,5}$")
 # Nasdaq appends letters to a company's symbol for its other securities: W, U and R for warrants,
 # units and rights, P, O, N and M for preferred series and Z for others (GIWWW, NFEGP).
 _DERIVATIVE_SUFFIX = re.compile(r"^[A-Z]?[WURPONMZ]$")
+_AMERICAN_DEPOSITARY = r"(?i)american depositary|\bADSs?\b|\bADRs?\b"
 # Exchange-traded notes, whatever else the title says ("Crude Oil Shares Covered Call ETNs").
 _ETN_TITLE = re.compile(r"\bETNs?\b|exchange[- ]traded notes?", re.IGNORECASE)
 _DEBT_TITLE = re.compile(r"\bnotes?\b|debentures?|\bbonds?\b", re.IGNORECASE)
@@ -127,6 +135,47 @@ def is_common_equity(symbol: str, title: str | None, sibling_symbols: set[str]) 
     if is_derivative_symbol(symbol, sibling_symbols):
         return False
     return bool(_PLAIN.fullmatch(symbol) or _CLASS_SUFFIX.fullmatch(symbol))
+
+
+def cover_symbols(cover_pages: pl.DataFrame) -> pl.DataFrame:
+    """Each symbol on each cover page: (cik, symbol, security_title, date). One tag can hold several
+    ("SHP, SHPG", "BIP; BIP UN")."""
+    return (
+        cover_pages.select(
+            "cik",
+            pl.col("trading_symbol").str.replace_all(r"[,;&]", "|").str.split("|").alias("symbol"),
+            "security_title",
+            pl.col("accepted_at").dt.date().alias("date"),
+        )
+        .explode("symbol")
+        .filter(pl.col("symbol").str.strip_chars() != "")
+        .with_columns(pl.col("symbol").map_elements(normalize_symbol, pl.String))
+        .unique()
+    )
+
+
+def named_shares(cover_pages: pl.DataFrame) -> pl.DataFrame:
+    """The symbols that some cover page of a company names as its shares: (cik, symbol).
+
+    American depositary shares count whatever they represent, since a Brazilian company's are
+    mostly of its preferred shares, the more liquid class (Cemig's CIG).
+    """
+    named = cover_symbols(cover_pages)
+    siblings = named.group_by("cik").agg(pl.col("symbol").unique().alias("siblings"))
+    return (
+        named.join(siblings, on="cik")
+        .filter(
+            pl.struct("symbol", "security_title", "siblings").map_elements(
+                lambda row: is_common_equity(
+                    row["symbol"], row["security_title"], set(row["siblings"])
+                ),
+                return_dtype=pl.Boolean,
+            )
+            | pl.col("security_title").str.contains(_AMERICAN_DEPOSITARY)
+        )
+        .select("cik", "symbol")
+        .unique()
+    )
 
 
 def is_notes_title(title: str) -> bool:
@@ -179,13 +228,15 @@ def without_co_registrants(observed: pl.DataFrame, pairs: pl.DataFrame) -> pl.Da
     return observed.join(contradicted, on=["cik", "symbol", "source"], how="anti")
 
 
-def build_listings(
+def sightings(
     cover_pages: pl.DataFrame,
     archived_tickers: pl.DataFrame,
     companies: pl.DataFrame,
     snapshot: datetime,
     pairs: pl.DataFrame,
 ) -> pl.DataFrame:
+    """Every sighting of a company with a symbol: (cik, symbol, seen_at, exchange, security_title,
+    source), the source being "cover", "archive" or "current"."""
     observed = pl.concat(
         [
             cover_pages.select(
@@ -224,7 +275,33 @@ def build_listings(
             ),
         ]
     ).with_columns(pl.col("symbol").map_elements(normalize_symbol, return_dtype=pl.String))
-    observed = without_co_registrants(observed, pairs)
+    return without_co_registrants(observed, pairs)
+
+
+def build_listings(
+    observed: pl.DataFrame,
+    stated: pl.DataFrame,
+    cover_pages: pl.DataFrame,
+    archived_tickers: pl.DataFrame,
+    snapshot: datetime,
+) -> pl.DataFrame:
+    """One row per company and common-equity symbol.
+
+    `observed` holds the sightings, and `stated` the symbols that only an annual report states
+    (`cik`, `symbol`, `accepted_at`).
+    """
+    observed = pl.concat(
+        [
+            observed,
+            stated.drop_nulls("symbol").select(
+                "cik",
+                pl.col("symbol").map_elements(normalize_symbol, return_dtype=pl.String),
+                pl.col("accepted_at").alias("seen_at"),
+                pl.lit("report").alias("source"),
+            ),
+        ],
+        how="diagonal",
+    )
     siblings = observed.group_by("cik").agg(pl.col("symbol").unique().alias("siblings"))
     equity = observed.join(siblings, on="cik").filter(
         pl.struct("symbol", "security_title", "siblings").map_elements(
@@ -249,18 +326,24 @@ def build_listings(
             (source == "cover").any().alias("from_cover_pages"),
             (source == "archive").any().alias("from_archive"),
             (source == "current").any().alias("from_current"),
+            (source == "report").any().alias("from_reports"),
             seen_at.filter(in_ticker_file).min().alias("in_ticker_file"),
             seen_at.filter(source == "cover").max().alias("on_cover_page"),
             seen_at.filter(stale).min().alias("in_stale_ticker_file"),
+            seen_at.filter(source == "report").max().alias("in_annual_report"),
         )
         .with_columns(
-            pl.coalesce("in_ticker_file", "on_cover_page", "in_stale_ticker_file")
+            pl.coalesce(
+                "in_ticker_file", "on_cover_page", "in_annual_report", "in_stale_ticker_file"
+            )
             .dt.date()
             .alias("valid_on"),
             pl.when(pl.col("in_ticker_file").is_not_null())
             .then(pl.lit("ticker_file"))
             .when(pl.col("on_cover_page").is_not_null())
             .then(pl.lit("cover_page"))
+            .when(pl.col("in_annual_report").is_not_null())
+            .then(pl.lit("annual_report"))
             .otherwise(pl.lit("stale_ticker_file"))
             .alias("valid_on_basis"),
         )
@@ -316,17 +399,30 @@ def with_ends(
     )
 
 
-def _listings(context: Context, _: str) -> pl.DataFrame:
+def company_sightings(context: Context) -> tuple[pl.DataFrame, datetime]:
+    """Every sighting of a company with a symbol, and the instant of the submissions snapshot."""
     snapshot_date = context.tables.read("sec_submissions").get_column("snapshot").max()
     if not isinstance(snapshot_date, date):
         raise RuntimeError("no submissions snapshot yet: run the sec_submissions step first")
     snapshot = datetime.combine(snapshot_date, time(), tzinfo=UTC)
-    return build_listings(
+    observed = sightings(
         context.tables.read("cover_pages"),
         context.tables.read("archived_tickers"),
         context.tables.read("companies"),
         snapshot,
         co_registrants(context.tables.read("filings").select("accession", "cik", "form")),
+    )
+    return observed, snapshot
+
+
+def _listings(context: Context, _: str) -> pl.DataFrame:
+    observed, snapshot = company_sightings(context)
+    return build_listings(
+        observed,
+        context.tables.read("stated_tickers"),
+        context.tables.read("cover_pages"),
+        context.tables.read("archived_tickers"),
+        snapshot,
     )
 
 
@@ -413,10 +509,17 @@ ARCHIVED_TICKERS = Step(
 
 LISTINGS = Step(
     name="listings",
-    version="8",
+    version="9",
     compute=_listings,
     partitions=lambda _: ["all"],
-    inputs=("cover_pages", "archived_tickers", "companies", "sec_submissions", "filings"),
+    inputs=(
+        "cover_pages",
+        "archived_tickers",
+        "companies",
+        "sec_submissions",
+        "filings",
+        "stated_tickers",
+    ),
     checks=(
         checks.schema(LISTINGS_SCHEMA),
         checks.not_null("cik", "symbol", "first_seen", "last_seen", "valid_on"),

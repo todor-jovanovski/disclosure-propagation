@@ -8,15 +8,15 @@ import polars as pl
 
 from disprop import checks
 from disprop.outcomes import OUTCOMES_SCHEMA, outcomes
-from disprop.pairs import NEWS_FORMS, PAIRS_SCHEMA, confirmed_delistings, event_pairs
+from disprop.pairs import NEWS_FORMS, PAIRS_SCHEMA, event_pairs
 from disprop.pipeline import Context, Step
 from disprop.preregistration import require_frozen
 from disprop.steps.abnormal import benchmark_inputs
 from disprop.steps.events import reacting_sessions
-from disprop.steps.network import renewal_periods
+from disprop.steps.network import open_periods
 
 
-def _every_event(context: Context, corpus: str) -> pl.DataFrame:
+def every_event(context: Context, corpus: str) -> pl.DataFrame:
     """Every firm's Events: all filers' 8-K Events that need no classification, and the corpus's
     classified ones."""
     filed = (
@@ -30,7 +30,7 @@ def _every_event(context: Context, corpus: str) -> pl.DataFrame:
 
 def _event_pairs(context: Context, corpus: str) -> pl.DataFrame:
     tables = context.tables
-    links = renewal_periods(tables)
+    links = open_periods(tables)
     if links is None:
         return pl.DataFrame(schema=PAIRS_SCHEMA)
     evidence, periods = links
@@ -47,10 +47,9 @@ def _event_pairs(context: Context, corpus: str) -> pl.DataFrame:
     return event_pairs(
         tables.read("events", [corpus]),
         periods,
-        confirmed_delistings(filings),
         evidence,
         universe,
-        _every_event(context, corpus),
+        every_event(context, corpus),
         reacting_sessions(filings.filter(pl.col("form").is_in(NEWS_FORMS)), sessions),
         headlines,
         sessions,
@@ -70,7 +69,15 @@ def _outcomes(context: Context, corpus: str) -> pl.DataFrame:
     ).join(events.select("event_id", "day0", "window_end"), on="event_id")
     returns, market, factors = benchmark_inputs(context)
     universe = tables.read("universe", columns=("session", "cik", "security", "close", "volume"))
-    return outcomes(measured, universe, returns, market, factors, tables.read("sessions"))
+    return outcomes(
+        measured,
+        universe,
+        returns,
+        market,
+        factors,
+        tables.read("sessions"),
+        tables.read("final_returns"),
+    )
 
 
 EVENT_PAIRS = Step(
@@ -84,6 +91,7 @@ EVENT_PAIRS = Step(
         "resolved_link_records",
         "annual_reports",
         "filings",
+        "delistings",
         "universe",
         "event_filings",
         "sessions",
@@ -97,7 +105,7 @@ EVENT_PAIRS = Step(
 
 OUTCOMES = Step(
     name="outcomes",
-    version="1",
+    version="2",
     compute=_outcomes,
     partitions=lambda context: [context.settings.corpus],
     inputs=(
@@ -107,6 +115,7 @@ OUTCOMES = Step(
         "daily_returns",
         "securities",
         "french_factors",
+        "final_returns",
         "sessions",
     ),
     checks=(

@@ -32,6 +32,9 @@ dependencies = [
 disprop = "disprop.cli:app"
 
 [project.optional-dependencies]
+autoencoder = [
+    "torch>=2.16.0",
+]
 finbert = [
     "torch>=2.16.0",
     "transformers>=5.27.1",

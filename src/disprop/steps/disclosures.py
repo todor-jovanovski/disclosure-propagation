@@ -29,7 +29,12 @@ from disprop.documents import Block, decode, document_blocks
 from disprop.gold import corpus as gold_corpus
 from disprop.pipeline import Context, Step
 from disprop.sources import edgar
-from disprop.steps.annual_reports import TEXT_EXTENSIONS, corpus_reads, listed_filers
+from disprop.steps.annual_reports import (
+    TEXT_EXTENSIONS,
+    corpus_reads,
+    listed_filers,
+    with_live_filings,
+)
 from disprop.steps.sec import fetch_filing_index
 from disprop.tables import Rows
 
@@ -161,6 +166,10 @@ OFFICER = re.compile(
     r"principal financial officer|CEO|CFO|co-chief executive|interim chief)\b",
     re.IGNORECASE,
 )
+
+# The live corpus reaches this far back: the last eight quarterly results of a Source, whose
+# reactions are features of its next one, and the earlier statements its Novelty is judged by.
+LIVE_SPAN = dt.timedelta(days=800)
 
 
 def corpus_disclosures(
@@ -296,7 +305,12 @@ def _disclosures(context: Context, corpus: str) -> pl.DataFrame:
     if corpus == "gold":
         filers = gold_corpus.disclosure_filers(context.tables.read("gold_sample"))
         return corpus_disclosures(event_filings, filings, corpus, filers)
-    if corpus == "full":
+    if corpus == "live":
+        filings = with_live_filings(context, filings)
+        filings = filings.filter(
+            pl.col("accepted_at") >= pl.col("accepted_at").max() - pl.lit(LIVE_SPAN)
+        )
+    if corpus in ("full", "live"):
         candidates = filings.filter(pl.col("form").is_in(["8-K", *SIX_K_FORMS]))
         filers = listed_filers(context.tables, candidates)
         return corpus_disclosures(event_filings, filings, corpus, filers)
@@ -483,7 +497,7 @@ DISCLOSURES = Step(
     version="3",
     compute=_disclosures,
     partitions=lambda context: [context.settings.corpus],
-    inputs=("event_filings", "filings", "universe", "gold_sample"),
+    inputs=("event_filings", "filings", "live_filings", "universe", "gold_sample"),
     reads=corpus_reads,
     checks=(
         checks.schema(DISCLOSURES_SCHEMA),

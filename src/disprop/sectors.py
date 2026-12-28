@@ -30,6 +30,10 @@ def _sector_ranges() -> tuple[tuple[int, int, str], ...]:
     return tuple(ranges)
 
 
+# The twelve industries, in Kenneth French's order.
+SECTORS = (*dict.fromkeys(industry for _, _, industry in _sector_ranges()), OTHER_SECTOR)
+
+
 def _industry(code: int) -> str:
     for low, high, industry in _sector_ranges():
         if low <= code <= high:

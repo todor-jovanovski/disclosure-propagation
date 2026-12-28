@@ -31,3 +31,11 @@ def test_leakage_check_rejects_inputs_known_at_or_after_the_moment() -> None:
     assert checks.knowledge_before("knowledge_time", "moment")(frame.head(1)) == []
     [failure] = checks.knowledge_before("knowledge_time", "moment")(frame)
     assert failure.startswith("lookahead: 1 rows")
+
+
+def test_an_input_known_at_the_moment_itself_may_be_used_where_it_decides_it() -> None:
+    known = [datetime(2024, 1, 1, 9), datetime(2024, 1, 1, 10), datetime(2024, 1, 1, 11)]
+    frame = pl.DataFrame({"known_at": known, "moment": [datetime(2024, 1, 1, 10)] * 3})
+    assert checks.known_by("known_at", "moment")(frame.head(2)) == []
+    [failure] = checks.known_by("known_at", "moment")(frame)
+    assert failure == "lookahead: 1 rows with known_at after moment"

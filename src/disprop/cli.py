@@ -1,13 +1,16 @@
 """Command line: `uv run disprop --help`."""
 
 import logging
+from pathlib import Path
 from typing import Annotated
 
 import typer
 
 from disprop.api.cli import app as api_app
 from disprop.config import Settings
+from disprop.forecast.cli import app as forecast_app
 from disprop.gold import cli as gold_cli
+from disprop.hypotheses_cli import app as hypotheses_app
 from disprop.live.cli import app as live_app
 from disprop.model_cli import app as model_app
 from disprop.pipeline import Context, Runner
@@ -18,7 +21,9 @@ from disprop.tables import Tables
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 app.add_typer(api_app, name="api")
+app.add_typer(forecast_app, name="forecast")
 app.add_typer(gold_cli.app, name="gold")
+app.add_typer(hypotheses_app, name="hypotheses")
 app.add_typer(live_app, name="live")
 app.add_typer(model_app, name="model")
 
@@ -32,6 +37,20 @@ def _runner() -> Runner:
         rate_limits=RATE_LIMITS,
     )
     return Runner(build_registry(), context)
+
+
+@app.command()
+def backup(
+    destination: Annotated[Path, typer.Argument(help="A folder on storage of your own.")],
+    tables: Annotated[
+        bool, typer.Option(help="Also the tables and the serving database, which can be rebuilt.")
+    ] = True,
+) -> None:
+    """Copy the store: the forecast log, the app's state, the models' outputs, the raw files."""
+    from disprop.api.settings import ApiSettings
+    from disprop.backup import backup as copy
+
+    copy(ApiSettings(), destination, typer.echo, tables=tables)
 
 
 @app.command()

@@ -15,14 +15,14 @@ from typing import Any
 
 import polars as pl
 
+from disprop.preregistration import FINAL_HOLDOUT_START
+
 SEED = 20261214
 DEVELOPMENT_SHARE = 0.3
 BLIND_SHARE = 0.2
 DEVELOPMENT = "development"
 TEST = "test"
 SPLITS = (DEVELOPMENT, TEST)
-# The Final holdout starts three months after the latest Research model cutoff (spec 8, 13).
-FINAL_HOLDOUT_START = date(2024, 11, 1)
 # Eras by first day: before and after COVID, up to the holdout, and the holdout itself; the two
 # months between the Training cutoff and the holdout belong to the third, so no unit falls outside.
 ERAS: tuple[tuple[str, date], ...] = (

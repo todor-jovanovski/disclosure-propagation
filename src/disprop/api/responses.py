@@ -1,7 +1,8 @@
 """The API's responses, assembled from the serving database as known at one moment.
 
 Until the Predictive track is frozen, every range is a Baseline range and no response pairs an Event
-with the returns after it (spec 16.3).
+with the returns after it (spec 16.3): the serving database then holds no forecast, and the parts
+that read them (`disprop.api.forecasts`) are empty.
 """
 
 import math
@@ -14,11 +15,13 @@ from zoneinfo import ZoneInfo
 
 import polars as pl
 
+from disprop.api import forecasts as predicted
 from disprop.api import models
+from disprop.api.alerts import alerts
 from disprop.api.calendar import estimate_release
 from disprop.api.history import adjusted_closes, holdings_values
 from disprop.api.serving import View, filing_url
-from disprop.api.urgency import baseline_urgency, hours_to_session, link_weight
+from disprop.api.urgency import baseline_urgency, hours_to_session, impact_urgency, link_weight
 from disprop.baseline_ranges import COVERAGES, HORIZONS
 from disprop.masking import fill_names
 from disprop.network import LEVELS, link_attributes
@@ -36,10 +39,18 @@ RECENT_EVENTS = 10
 HEADLINES = 10
 
 
-NOTES = (
+BASELINE_NOTE = (
     "Ranges are Baseline ranges from price history alone; Impact ranges follow once the "
-    "Predictive track is frozen.",
-    "Earnings dates are estimated from each company's reporting history.",
+    "Predictive track is frozen."
+)
+IMPACT_NOTE = (
+    "Impact ranges and expected impacts are research forecasts of returns beyond the market's; "
+    "Baseline ranges come from price history alone."
+)
+NOTES = (
+    "Earnings dates come from a calendar feed where one lists the company, else they are "
+    "estimated from its reporting history and say so.",
+    "Consensus estimates and implied moves are context from other sources; no forecast reads them.",
     "Officer changes appear once classified as a change of chief executive or chief financial "
     "officer.",
     '"Moves with" lists the companies whose returns moved most with a company\'s; it is not a '
@@ -69,7 +80,8 @@ def status(view: View, api_version: str, live: models.LiveStatus | None) -> mode
         prices_through=prices_through,
         filings_through=filings_through,
         live=live,
-        notes=list(NOTES),
+        alerts=alerts(view, live, view.moment),
+        notes=[IMPACT_NOTE if predicted.has_forecasts(view) else BASELINE_NOTE, *NOTES],
     )
 
 
@@ -102,22 +114,48 @@ def _range(horizon: int, coverage: float, half_width: float) -> models.Range:
 
 
 def next_releases(view: View, ciks: Sequence[int]) -> dict[int, models.UpcomingEvent]:
-    """The next Earnings Event of each company that traded at the latest session, estimated from
-    its releases known at the moment."""
+    """The next Earnings Event of each company that traded at the latest session, from the calendar
+    feed where it lists the company, else estimated from its releases known at the moment."""
     trading = view.prices(ciks).get_column("cik").to_list()
-    earnings = view.disclosures(trading).filter(pl.col("event_class") == "earnings")
     today = view.moment.astimezone(EASTERN).date()
+    listed = {row["cik"]: row for row in view.upcoming(trading, today).iter_rows(named=True)}
+    unlisted = [cik for cik in trading if cik not in listed]
+    earnings = view.disclosures(unlisted).filter(pl.col("event_class") == "earnings")
     estimates = {}
     for (cik,), releases in earnings.group_by("cik"):
         estimate = estimate_release(releases.get_column("event_date").to_list(), today)
         session = None if estimate is None else view.session_on_or_after(estimate)
         if session is not None:
             estimates[int(cik)] = session
-    companies = view.companies(sorted(estimates))
+    companies = view.companies(sorted({*estimates, *listed}))
     return {
-        cik: models.UpcomingEvent(company=companies[cik], release_date=day, estimated=True)
-        for cik, day in estimates.items()
+        **{
+            cik: models.UpcomingEvent(company=companies[cik], release_date=day, estimated=True)
+            for cik, day in estimates.items()
+        },
+        **{cik: _listed(companies[cik], row) for cik, row in listed.items()},
     }
+
+
+def _listed(company: models.Company, row: Mapping[str, Any]) -> models.UpcomingEvent:
+    """A release from the calendar feed, with what the Context feeds say about it."""
+    known = row["eps_estimate"] is not None or row["revenue_estimate"] is not None
+    return models.UpcomingEvent(
+        company=company,
+        release_date=row["release_date"],
+        estimated=False,
+        time_of_day=row["time_of_day"],
+        consensus=models.Consensus(
+            eps=row["eps_estimate"], revenue=row["revenue_estimate"], feed=row["feed"]
+        )
+        if known
+        else None,
+        implied_move=None
+        if row["implied_move"] is None
+        else models.ImpliedMove(
+            move=row["implied_move"], expiry=row["expiry"], quoted_at=row["quoted_at"]
+        ),
+    )
 
 
 def portfolio_ranges_at(
@@ -256,23 +294,39 @@ def calendar(view: View, holdings: models.Holdings) -> models.Calendar:
         for partner in view.partners(cik, CALENDAR_PARTNERS):
             if partner.company.cik not in relations:
                 relations[partner.company.cik] = ("moves_with", companies[cik], None)
-    releases = next_releases(view, list(relations)) if sessions else {}
-    entries = [
-        models.CalendarEntry(
-            event=release, relation=relations[cik][0], via=relations[cik][1], role=relations[cik][2]
-        )
-        for cik, release in releases.items()
-        if sessions[0] <= release.release_date <= sessions[-1]
-    ]
-    order = {"holding": 0, "watchlist": 1, "linked": 2, "moves_with": 3}
-    entries.sort(key=lambda entry: (entry.event.release_date, order[entry.relation]))
     prices = {row["cik"]: row for row in view.prices(held).iter_rows(named=True)}
     values = {
         position.cik: position.shares * prices[position.cik]["close"]
         for position in holdings.holdings
         if position.cik in prices
     }
+    total = sum(values.values())
+    weights = {cik: value / total for cik, value in values.items()} if total > 0 else {}
+    week = predicted.week_forecasts(view, sessions[-1]) if sessions else pl.DataFrame()
+    own_reactions = {
+        cik: found[-1]
+        for (_, cik, role), found in (predicted.shaped(view, week) if week.height else {}).items()
+        if role == "source"
+    }
+    impacts = predicted.portfolio_impacts(week, weights) if week.height and weights else {}
+    releases = next_releases(view, list(relations)) if sessions else {}
+    entries = [
+        models.CalendarEntry(
+            event=release,
+            relation=relations[cik][0],
+            via=relations[cik][1],
+            role=relations[cik][2],
+            forecast=own_reactions.get(cik),
+            portfolio_impact=impacts.get(cik),
+        )
+        for cik, release in releases.items()
+        if sessions[0] <= release.release_date <= sessions[-1]
+    ]
+    order = {"holding": 0, "watchlist": 1, "linked": 2, "moves_with": 3}
+    entries.sort(key=lambda entry: (entry.event.release_date, order[entry.relation]))
     ranges, note = portfolio_ranges_at(view, values, horizons=(CALENDAR_SESSIONS,))
+    if week.height and weights:
+        ranges = predicted.week_ranges(view, weights, ranges, week)
     return models.Calendar(
         as_of=view.moment, sessions=sessions, entries=entries, ranges=ranges, range_note=note
     )
@@ -296,6 +350,7 @@ def company_detail(view: View, cik: int) -> models.CompanyDetail | None:
         next_event=next_releases(view, [cik]).get(cik),
         recent_events=view.events([cik])[:RECENT_EVENTS],
         network=company_network(view, cik),
+        track_record=[] if row is None else predicted.baseline_record(view, row["size_group"]),
         moves_with=view.partners(cik, PARTNERS),
         headlines=view.headlines(cik, HEADLINES),
     )
@@ -418,9 +473,12 @@ def company_network(view: View, cik: int) -> models.CompanyNetwork | None:
     )
 
 
-def targets(view: View, cik: int) -> list[models.Target] | None:
-    """The firms linked to a Source that traded at the latest session, with their ranges; None
-    until the company network is published."""
+def targets(
+    view: View, cik: int, made: Mapping[tuple[int, str], list[models.Forecast]]
+) -> list[models.Target] | None:
+    """The firms linked to a Source that traded at the latest session, with their ranges and what
+    was forecast for them (`made`, by firm and role); None until the company network is
+    published."""
     if not view.published("resolved_link_records"):
         return None
     links = links_of(view, [cik])[cik]
@@ -431,7 +489,14 @@ def targets(view: View, cik: int) -> list[models.Target] | None:
         if link.company is None or link.company.cik not in prices:
             continue
         ranges, note = company_ranges(prices[link.company.cik])
-        result.append(models.Target(link=link, ranges=ranges, range_note=note))
+        result.append(
+            models.Target(
+                link=link,
+                ranges=ranges,
+                range_note=note,
+                forecasts=made.get((link.company.cik, link.role), []),
+            )
+        )
     return result
 
 
@@ -509,11 +574,18 @@ def event_detail(view: View, event_id: str) -> models.EventDetail | None:
     )
     closes = dict(view.sessions.select("session", "close_at").iter_rows())
     before = [session for session in closes if session < event.day0]
+    # The Event carries its first disclosure's accession, whichever one was asked for.
+    made = predicted.shaped(view, predicted.event_forecasts(view, [event.event_id]))
+    by_firm = {(firm, role): found for (_, firm, role), found in made.items()}
     return models.EventDetail(
         as_of=view.moment,
         event=event,
         shock_card=shock_card(view, event),
-        targets=targets(view, cik),
+        consensus=view.consensus(cik, event.event_date)
+        if event.event_class == "earnings"
+        else None,
+        forecasts=by_firm.get((cik, "source"), []),
+        targets=targets(view, cik, by_firm),
         moves_with=view.partners(cik, PARTNERS),
         headlines=view.headlines(
             cik,
@@ -537,9 +609,11 @@ def updates(view: View, holdings: models.Holdings, since: datetime, limit: int) 
         for disclosure in event.disclosures
     }
     hours = hours_to_session(view.sessions, view.moment)
+    effects = _update_effects(view, holdings, [event.event_id for event in events.values()])
     result = []
     for row in new.iter_rows(named=True):
         exposure = exposures[row["cik"]]
+        share = effects.get(events[row["accession"]].event_id)
         result.append(
             models.Update(
                 update_id=row["accession"],
@@ -548,11 +622,117 @@ def updates(view: View, holdings: models.Holdings, since: datetime, limit: int) 
                 relation=exposure.relation,
                 via=exposure.via,
                 role=exposure.role,
-                urgency=baseline_urgency(exposure.share, hours),
+                urgency=baseline_urgency(exposure.share, hours)
+                if share is None
+                else impact_urgency(share, exposure.share, hours),
                 event=events[row["accession"]],
             )
         )
     return models.Updates(as_of=view.moment, updates=result)
+
+
+def _values(view: View, holdings: models.Holdings) -> dict[int, float]:
+    """What each holding priced at the latest session is worth."""
+    shares = {position.cik: position.shares for position in holdings.holdings}
+    closes = dict(view.prices(list(shares)).select("cik", "close").iter_rows())
+    return {cik: count * closes[cik] for cik, count in shares.items() if cik in closes}
+
+
+def _update_effects(
+    view: View, holdings: models.Holdings, event_ids: Sequence[str]
+) -> dict[str, float]:
+    """How much each forecast Event changes the portfolio's outlook, in half-widths of its 1-day
+    range (`forecasts.impact_share`)."""
+    values = _values(view, holdings)
+    total = sum(values.values())
+    if not event_ids or total <= 0:
+        return {}
+    made = predicted.event_forecasts(view, sorted(set(event_ids)))
+    day = _day_half_width(portfolio_ranges_at(view, values, horizons=(1,))[0])
+    if made.is_empty() or day is None:
+        return {}
+    weights = {cik: value / total for cik, value in values.items()}
+    release = made.filter(pl.col("moment") == "release")
+    # An Event of a holding moves it by its own reaction, any other by its Transfer.
+    reached = predicted.effects_on(release, weights)
+    result = {}
+    for (event_id,), firms in reached.group_by("event_id"):
+        effect = float((firms["expected"] * firms["weight"]).sum())
+        half = float((firms["half"] * firms["weight"]).sum())
+        result[str(event_id)] = predicted.impact_share(effect, half, day)
+    return result
+
+
+EXPOSURE_SOURCES = 30
+
+
+def exposure(view: View, holdings: models.Holdings) -> models.Exposure:
+    """Hidden exposure: the companies the user does not hold that reach the holdings through a
+    Link, by how much of the portfolio's range they can move, and what their open Events are
+    forecast to do to it."""
+    shares = [position.cik for position in holdings.holdings]
+    values = _values(view, holdings)
+    total = sum(values.values())
+    weights = {cik: value / total for cik, value in values.items()} if total > 0 else {}
+    effects = predicted.open_effects(view, weights) if weights else pl.DataFrame()
+    impact = predicted.has_forecasts(view)
+    links = links_of(view, shares)
+    companies = view.companies(shares)
+    paths: dict[int, list[models.ExposurePath]] = defaultdict(list)
+    for held, held_links in links.items():
+        for link in held_links:
+            if link.company is not None and link.company.cik not in shares:
+                paths[link.company.cik].append(
+                    models.ExposurePath(holding=companies[held], role=link.role, weight=link.weight)
+                )
+    reach = _exposures(view, holdings.model_copy(update={"watchlist": []}))
+    expected = (
+        dict(
+            effects.group_by("source_cik")
+            .agg((pl.col("expected") * pl.col("weight")).sum().alias("effect"))
+            .iter_rows()
+        )
+        if effects.height
+        else {}
+    )
+    chosen = sorted(paths, key=lambda cik: (-abs(expected.get(cik, 0.0)), -reach[cik].share, cik))[
+        :EXPOSURE_SOURCES
+    ]
+    named = view.companies(chosen)
+    releases = next_releases(view, chosen)
+    by_event = (
+        [
+            float(value)
+            for value in effects.group_by("event_id")
+            .agg((pl.col("expected") * pl.col("weight")).sum())
+            .get_column("expected")
+        ]
+        if effects.height
+        else []
+    )
+    note = None
+    if not view.published("resolved_link_records"):
+        note = "The links between companies have not been read from filings yet."
+    elif not paths:
+        note = "No filing known at this moment links another company to your holdings."
+    return models.Exposure(
+        as_of=view.moment,
+        kind="impact" if impact else "baseline",
+        sources=[
+            models.ExposureSource(
+                company=named[cik],
+                reach=reach[cik].share,
+                paths=sorted(paths[cik], key=lambda path: -path.weight),
+                next_event=releases.get(cik),
+                expected=expected.get(cik),
+            )
+            for cik in chosen
+        ],
+        channels=predicted.channel_effects(view, effects),
+        favorable=sum(value for value in by_event if value > 0) if impact else None,
+        unfavorable=sum(value for value in by_event if value < 0) if impact else None,
+        note=note,
+    )
 
 
 @dataclass(frozen=True)

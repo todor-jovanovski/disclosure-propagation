@@ -1,12 +1,13 @@
 import type { Company } from '@disprop/shared';
 import { StyleSheet, View } from 'react-native';
 
-import { companyHue } from '@/components/monogram';
+import { useCompanyHue } from '@/components/monogram';
 import { Radius, Spacing } from '@/constants/theme';
 
 /** Each holding's share of the portfolio's value as a segment in its company's hue, largest
  * first, matching the monograms of the rows under it. */
 export function AllocationBar({ shares }: { shares: { company: Company; weight: number }[] }) {
+  const hueOf = useCompanyHue();
   const ordered = [...shares]
     .filter((share) => share.weight > 0)
     .sort((a, b) => b.weight - a.weight);
@@ -16,7 +17,7 @@ export function AllocationBar({ shares }: { shares: { company: Company; weight: 
       {ordered.map(({ company, weight }) => (
         <View
           key={company.cik}
-          style={[styles.segment, { flex: weight, backgroundColor: companyHue(company) }]}
+          style={[styles.segment, { flex: weight, backgroundColor: hueOf(company) }]}
         />
       ))}
     </View>
@@ -26,12 +27,11 @@ export function AllocationBar({ shares }: { shares: { company: Company; weight: 
 const styles = StyleSheet.create({
   bar: {
     flexDirection: 'row',
-    height: 10,
+    height: 8,
     gap: 2,
     borderRadius: Radius.pill,
     overflow: 'hidden',
-    marginHorizontal: Spacing.three,
-    marginVertical: Spacing.three,
+    margin: Spacing.three,
   },
   segment: { height: '100%' },
 });

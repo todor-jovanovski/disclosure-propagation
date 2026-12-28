@@ -162,6 +162,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/exposure": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Exposure */
+        get: operations["get_exposure"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/track-record": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Track Record */
+        get: operations["get_track_record"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/events": {
         parameters: {
             query?: never;
@@ -244,6 +278,9 @@ export interface components {
             via: components["schemas"]["Company"] | null;
             /** Role */
             role: ("customer" | "supplier" | "competitor") | null;
+            forecast: components["schemas"]["Forecast"] | null;
+            /** Portfolio Impact */
+            portfolio_impact: number | null;
         };
         /** Company */
         Company: {
@@ -273,6 +310,8 @@ export interface components {
             /** Recent Events */
             recent_events: components["schemas"]["Event"][];
             network: components["schemas"]["CompanyNetwork"] | null;
+            /** Track Record */
+            track_record: components["schemas"]["Coverage"][];
             /** Moves With */
             moves_with: components["schemas"]["Partner"][];
             /** Headlines */
@@ -288,6 +327,54 @@ export interface components {
             unnamed_dependencies: components["schemas"]["UnnamedDependency"][];
             /** Linked Events */
             linked_events: components["schemas"]["Event"][];
+        };
+        /**
+         * Consensus
+         * @description Analysts' estimates of a coming release, a Context feed.
+         */
+        Consensus: {
+            /** Eps */
+            eps: number | null;
+            /** Revenue */
+            revenue: number | null;
+            /** Feed */
+            feed: string;
+        };
+        /**
+         * Coverage
+         * @description How often the ranges of a Calibration group held (the Track record).
+         */
+        Coverage: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "baseline" | "impact";
+            /** Outcome */
+            outcome: ("source_reaction" | "transfer" | "drift_5" | "drift_20") | "return";
+            /** Horizon Days */
+            horizon_days: number;
+            /** Nominal */
+            nominal: number;
+            /** Group */
+            group: string;
+            /** Ranges */
+            ranges: number;
+            /** Coverage */
+            coverage: number | null;
+        };
+        /**
+         * CoveragePoint
+         * @description The share of ranges that held over the year to a month's end.
+         */
+        CoveragePoint: {
+            /**
+             * Month
+             * Format: date
+             */
+            month: string;
+            /** Coverage */
+            coverage: number;
         };
         /**
          * Device
@@ -317,6 +404,25 @@ export interface components {
             items: string[];
             /** Url */
             url: string;
+        };
+        /**
+         * Driver
+         * @description One feature's share of a forecast (TreeSHAP), in return.
+         */
+        Driver: {
+            /** Feature */
+            feature: string;
+            /**
+             * Group
+             * @enum {string}
+             */
+            group: "regime" | "source" | "content" | "target" | "link" | "prices";
+            /** Value */
+            value: number | null;
+            /** Impact */
+            impact: number;
+            /** Width */
+            width: number;
         };
         /** Event */
         Event: {
@@ -362,12 +468,135 @@ export interface components {
             as_of: string;
             event: components["schemas"]["Event"];
             shock_card: components["schemas"]["ShockCard"] | null;
+            consensus: components["schemas"]["Consensus"] | null;
+            /** Forecasts */
+            forecasts: components["schemas"]["Forecast"][];
             /** Targets */
             targets: components["schemas"]["Target"][] | null;
             /** Moves With */
             moves_with: components["schemas"]["Partner"][];
             /** Headlines */
             headlines: components["schemas"]["Headline"][];
+        };
+        /**
+         * Exposure
+         * @description Hidden exposure: what reaches the portfolio through companies it does not hold.
+         */
+        Exposure: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "baseline" | "impact";
+            /** Sources */
+            sources: components["schemas"]["ExposureSource"][];
+            /** Channels */
+            channels: components["schemas"]["ExposureChannel"][];
+            /** Favorable */
+            favorable: number | null;
+            /** Unfavorable */
+            unfavorable: number | null;
+            /** Note */
+            note: string | null;
+        };
+        /**
+         * ExposureChannel
+         * @description The forecast effect of the Shock statements of one Channel at companies not held.
+         */
+        ExposureChannel: {
+            /**
+             * Channel
+             * @enum {string}
+             */
+            channel: "demand" | "supply" | "input_cost" | "pricing" | "inventory" | "investment" | "financial_condition" | "corporate_control" | "reporting_integrity" | "regulation" | "idiosyncratic";
+            /** Favorable */
+            favorable: number;
+            /** Unfavorable */
+            unfavorable: number;
+        };
+        /**
+         * ExposurePath
+         * @description A holding a Source reaches, and through which Link.
+         */
+        ExposurePath: {
+            holding: components["schemas"]["Company"];
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "customer" | "supplier" | "competitor";
+            /** Weight */
+            weight: number;
+        };
+        /**
+         * ExposureSource
+         * @description A company the user does not hold that reaches the portfolio through its Links.
+         */
+        ExposureSource: {
+            company: components["schemas"]["Company"];
+            /** Reach */
+            reach: number;
+            /** Paths */
+            paths: components["schemas"]["ExposurePath"][];
+            next_event: components["schemas"]["UpcomingEvent"] | null;
+            /** Expected */
+            expected: number | null;
+        };
+        /**
+         * Forecast
+         * @description A forecast of the Predictive track for one firm at one Prediction moment.
+         */
+        Forecast: {
+            /**
+             * Moment
+             * @enum {string}
+             */
+            moment: "pre_event" | "release" | "post_reaction";
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "source_reaction" | "transfer" | "drift_5" | "drift_20";
+            /**
+             * Made At
+             * Format: date-time
+             */
+            made_at: string;
+            /**
+             * Session
+             * Format: date
+             */
+            session: string;
+            /**
+             * Resolves At
+             * Format: date-time
+             */
+            resolves_at: string;
+            /** Expected */
+            expected: number;
+            /** Lower 80 */
+            lower_80: number;
+            /** Upper 80 */
+            upper_80: number;
+            /** Lower 95 */
+            lower_95: number;
+            /** Upper 95 */
+            upper_95: number;
+            /** Drivers */
+            drivers: components["schemas"]["Driver"][];
+            /** Realized */
+            realized: number | null;
+            /** Group Forecasts */
+            group_forecasts: number;
+            /** Group Coverage */
+            group_coverage: number | null;
+            /** Model */
+            model: string;
         };
         /** Guidance */
         Guidance: {
@@ -440,6 +669,24 @@ export interface components {
             holdings: components["schemas"]["Position"][];
             /** Watchlist */
             watchlist: number[];
+        };
+        /**
+         * ImpliedMove
+         * @description How far option prices expect a stock to move over its release, a Context feed.
+         */
+        ImpliedMove: {
+            /** Move */
+            move: number;
+            /**
+             * Expiry
+             * Format: date
+             */
+            expiry: string;
+            /**
+             * Quoted At
+             * Format: date-time
+             */
+            quoted_at: string;
         };
         /**
          * Link
@@ -786,6 +1033,8 @@ export interface components {
             /** Filings Through */
             filings_through: string | null;
             live: components["schemas"]["LiveStatus"] | null;
+            /** Alerts */
+            alerts: string[];
             /** Notes */
             notes: string[];
         };
@@ -800,6 +1049,34 @@ export interface components {
             ranges: components["schemas"]["Range"][];
             /** Range Note */
             range_note: string | null;
+            /** Forecasts */
+            forecasts: components["schemas"]["Forecast"][];
+        };
+        /**
+         * TrackRecord
+         * @description How the ranges the app shows have held up to the moment, over the past year.
+         */
+        TrackRecord: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "baseline" | "impact";
+            /** Groups */
+            groups: components["schemas"]["Coverage"][];
+            /** History */
+            history: components["schemas"]["CoveragePoint"][];
+            /** Logged */
+            logged: number;
+            /** Resolved */
+            resolved: number;
+            /** Note */
+            note: string | null;
         };
         /**
          * UnnamedDependency
@@ -845,6 +1122,10 @@ export interface components {
             release_date: string;
             /** Estimated */
             estimated: boolean;
+            /** Time Of Day */
+            time_of_day: ("before_open" | "during_session" | "after_close") | null;
+            consensus: components["schemas"]["Consensus"] | null;
+            implied_move: components["schemas"]["ImpliedMove"] | null;
         };
         /**
          * Update
@@ -889,14 +1170,17 @@ export interface components {
          * Urgency
          * @description How much an update matters to the user now (spec 16.2). Until the Predictive track is
          *     frozen it is a Baseline Urgency: the share of the portfolio's 1-day Baseline range that the
-         *     update's company can move, halved for every 12 hours until the next session opens.
+         *     update's company can move. Once the update's Event is forecast, it is the change the Event
+         *     makes to the portfolio's Expected impact, or a quarter of what it adds to the portfolio's
+         *     range if that is more, over the half-width of the portfolio's 1-day range. Either is halved
+         *     for every 12 hours until the next session opens.
          */
         Urgency: {
             /**
              * Kind
-             * @constant
+             * @enum {string}
              */
-            kind: "baseline";
+            kind: "baseline" | "impact";
             /** Value */
             value: number;
             /** Exposure */
@@ -1231,6 +1515,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Calendar"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_exposure: {
+        parameters: {
+            query?: {
+                /** @description The moment to answer as of, by default now; without a zone, UTC. */
+                as_of?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Exposure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_track_record: {
+        parameters: {
+            query?: {
+                /** @description The moment to answer as of, by default now; without a zone, UTC. */
+                as_of?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackRecord"];
                 };
             };
             /** @description Validation Error */

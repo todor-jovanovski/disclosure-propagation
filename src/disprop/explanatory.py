@@ -12,7 +12,7 @@ its number of Links, and Pseudo-Events move each Event to a random day of its So
 without an Event.
 """
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from itertools import combinations
 
@@ -25,6 +25,11 @@ HEADLINE_T = 3.0
 # The equivalence margin is this share of the mean absolute estimate of the role's
 # predicted-nonzero cells (spec 21).
 MARGIN_SHARE = 0.1
+# Rows of a regression centred and summed at once.
+CHUNK = 131_072
+# Directions of the scaled design with less than this share of the largest one's variation are
+# collinear up to rounding, single precision's included.
+COLLINEAR = 1e-9
 
 
 @dataclass(frozen=True)
@@ -42,7 +47,11 @@ class Fit:
 
     @property
     def t_values(self) -> np.ndarray:
-        return self.coefficients / self.standard_errors
+        """Not a number for a term without variation, which has no error of its own."""
+        errors = self.standard_errors
+        return np.divide(
+            self.coefficients, errors, out=np.full(len(errors), np.nan), where=errors > 0
+        )
 
     def table(self) -> pl.DataFrame:
         t_values = self.t_values
@@ -57,29 +66,63 @@ class Fit:
         )
 
 
-def demean(values: np.ndarray, groups: np.ndarray) -> np.ndarray:
-    """Each value less its group's mean: the within transformation of one fixed effect."""
-    _, inverse = np.unique(groups, return_inverse=True)
-    counts = np.bincount(inverse).astype(float)
-    flat = values.reshape(len(values), -1)
-    means = (
-        np.stack(
-            [np.bincount(inverse, weights=flat[:, column]) for column in range(flat.shape[1])],
-            axis=1,
-        )
-        / counts[:, None]
-    )
-    return (flat - means[inverse]).reshape(values.shape)
-
-
 def _codes(labels: np.ndarray) -> np.ndarray:
     return np.unique(labels, return_inverse=True)[1]
 
 
-def _meat(scores: np.ndarray, clusters: np.ndarray) -> np.ndarray:
-    summed = np.zeros((clusters.max() + 1, scores.shape[1]))
-    np.add.at(summed, clusters, scores)
-    return summed.T @ summed
+def _joint(dimensions: Sequence[np.ndarray]) -> np.ndarray:
+    """The codes of the intersection of several clusterings."""
+    joint = dimensions[0].astype(np.int64)
+    for codes in dimensions[1:]:
+        joint = joint * (int(codes.max()) + 1) + codes
+    return _codes(joint)
+
+
+class _Within:
+    """A design with its fixed effect absorbed, read in chunks: millions of rows of a hundred
+    terms are held once, in single precision, and centred and summed in double."""
+
+    def __init__(self, y: np.ndarray, x: np.ndarray, group: np.ndarray) -> None:
+        self.y, self.x, self.group = y, x, group
+        counts = np.bincount(group).astype(float)
+        self.y_means = np.bincount(group, weights=y) / counts
+        self.x_means = np.column_stack(
+            [np.bincount(group, weights=x[:, column]) / counts for column in range(x.shape[1])]
+        )
+
+    def chunks(self, order: np.ndarray | None = None) -> Iterator[tuple]:
+        """The rows, the centred outcomes and the centred design of each chunk."""
+        for start in range(0, len(self.y), CHUNK):
+            rows = (
+                np.arange(start, min(start + CHUNK, len(self.y)))
+                if order is None
+                else order[start : start + CHUNK]
+            )
+            group = self.group[rows]
+            yield (
+                rows,
+                self.y[rows] - self.y_means[group],
+                self.x[rows].astype(np.float64) - self.x_means[group],
+            )
+
+    def meat(self, coefficients: np.ndarray, clusters: np.ndarray) -> np.ndarray:
+        """The sum over clusters of the outer products of their summed scores."""
+        columns = self.x.shape[1]
+        total = np.zeros((columns, columns))
+        # In order of the clusters, each chunk's sums are final but for the last cluster's.
+        order = np.argsort(clusters, kind="stable")
+        open_cluster, open_sum = -1, np.zeros(columns)
+        for rows, y, x in self.chunks(order):
+            scores = x * (y - x @ coefficients)[:, None]
+            found, firsts = np.unique(clusters[rows], return_index=True)
+            sums = np.add.reduceat(scores, firsts, axis=0)
+            if found[0] == open_cluster:
+                sums[0] += open_sum
+            else:
+                total += np.outer(open_sum, open_sum)
+            open_cluster, open_sum = found[-1], sums[-1].copy()
+            total += sums[:-1].T @ sums[:-1]
+        return total + np.outer(open_sum, open_sum)
 
 
 def fe_ols(
@@ -93,17 +136,26 @@ def fe_ols(
     by each array in `clusters`, combined as Cameron, Gelbach and Miller (2011) do.
 
     Groups of the fixed effect with a single row carry no variation within and are dropped first.
+    A term that varies in no group, or only as others do, has no estimate of its own: the
+    least-squares solution of the least norm shares it.
     """
     group = _codes(fixed_effect)
     kept = np.bincount(group)[group] > 1
-    y, x, group = y[kept], x[kept], group[kept]
-    dimensions = [_codes(cluster[kept]) for cluster in clusters]
-    within_y, within_x = demean(y, group), demean(x, group)
-    coefficients, *_ = np.linalg.lstsq(within_x, within_y, rcond=None)
-    residuals = within_y - within_x @ coefficients
-    bread = np.linalg.pinv(within_x.T @ within_x)
-    scores = within_x * residuals[:, None]
-    observations, parameters = within_x.shape
+    within = _Within(np.asarray(y, dtype=np.float64)[kept], x[kept], _codes(group[kept]))
+    dimensions = [_codes(np.asarray(cluster)[kept]) for cluster in clusters]
+    parameters = x.shape[1]
+    crossed, projected = np.zeros((parameters, parameters)), np.zeros(parameters)
+    for _, centred_y, centred_x in within.chunks():
+        crossed += centred_x.T @ centred_x
+        projected += centred_x.T @ centred_y
+    # Scaled to unit diagonal, so that terms in different units weigh alike in the inverse.
+    scale = np.sqrt(np.diag(crossed))
+    scale = np.where(scale > 0, scale, 1.0)
+    bread = np.linalg.pinv(
+        crossed / np.outer(scale, scale), rcond=COLLINEAR, hermitian=True
+    ) / np.outer(scale, scale)
+    coefficients = bread @ projected
+    observations = len(within.y)
     counts = [int(codes.max()) + 1 for codes in dimensions]
     fewest = min(counts)
     adjustment = fewest / (fewest - 1) * (observations - 1) / (observations - parameters)
@@ -112,20 +164,14 @@ def fe_ols(
     for subset_size in range(1, len(dimensions) + 1):
         sign = (-1) ** (subset_size + 1)
         for chosen in combinations(range(len(dimensions)), subset_size):
-            meat += sign * _meat(scores, _joint([dimensions[index] for index in chosen]))
+            meat += sign * within.meat(
+                coefficients, _joint([dimensions[index] for index in chosen])
+            )
     covariance = adjustment * bread @ meat @ bread
     # Two-way clustering can leave the matrix not positive semi-definite.
     values, vectors = np.linalg.eigh((covariance + covariance.T) / 2)
     covariance = vectors @ np.diag(np.clip(values, 0, None)) @ vectors.T
     return Fit(list(names), coefficients, covariance, observations, fewest - 1)
-
-
-def _joint(dimensions: Sequence[np.ndarray]) -> np.ndarray:
-    """The codes of the intersection of several clusterings."""
-    joint = dimensions[0].astype(np.int64)
-    for codes in dimensions[1:]:
-        joint = joint * (int(codes.max()) + 1) + codes
-    return _codes(joint)
 
 
 def one_sided_p(fit: Fit, term: str, predicted_sign: int) -> float:

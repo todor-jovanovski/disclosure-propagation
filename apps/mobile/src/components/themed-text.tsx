@@ -1,12 +1,12 @@
 import { StyleSheet, Text, type TextProps } from 'react-native';
 
-import type { ThemeColor } from '@/constants/theme';
+import { Fonts, type ThemeColor } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 export type ThemedTextProps = TextProps & {
   type?:
     | 'display'
-    | 'title'
+    | 'answer'
     | 'heading'
     | 'value'
     | 'default'
@@ -14,6 +14,7 @@ export type ThemedTextProps = TextProps & {
     | 'small'
     | 'smallStrong'
     | 'caption'
+    | 'quote'
     | 'link';
   themeColor?: ThemeColor;
   /** Figures of equal width, so numbers line up and do not shift as they change. */
@@ -33,15 +34,23 @@ export function ThemedText({
 }
 
 const styles = StyleSheet.create({
-  display: { fontSize: 34, lineHeight: 41, fontWeight: 700, fontVariant: ['tabular-nums'] },
-  title: { fontSize: 28, lineHeight: 34, fontWeight: 700 },
-  heading: { fontSize: 20, lineHeight: 26, fontWeight: 600 },
+  display: {
+    fontSize: 40,
+    lineHeight: 46,
+    fontWeight: 700,
+    letterSpacing: -0.8,
+    fontVariant: ['tabular-nums'],
+  },
+  // The sentence a screen answers with.
+  answer: { fontSize: 22, lineHeight: 29, fontWeight: 600, letterSpacing: -0.3 },
+  heading: { fontSize: 19, lineHeight: 25, fontWeight: 700, letterSpacing: -0.2 },
   value: { fontSize: 17, lineHeight: 22, fontWeight: 600, fontVariant: ['tabular-nums'] },
-  default: { fontSize: 16, lineHeight: 22 },
+  default: { fontSize: 16, lineHeight: 23 },
   strong: { fontSize: 16, lineHeight: 22, fontWeight: 600 },
-  small: { fontSize: 14, lineHeight: 19 },
-  smallStrong: { fontSize: 14, lineHeight: 19, fontWeight: 600 },
-  caption: { fontSize: 12, lineHeight: 16 },
-  link: { fontSize: 16, lineHeight: 22 },
+  small: { fontSize: 15, lineHeight: 21 },
+  smallStrong: { fontSize: 15, lineHeight: 21, fontWeight: 600 },
+  caption: { fontSize: 13, lineHeight: 18 },
+  quote: { fontSize: 17, lineHeight: 25, fontFamily: Fonts.quote },
+  link: { fontSize: 16, lineHeight: 22, fontWeight: 600 },
   numeric: { fontVariant: ['tabular-nums'] },
 });

@@ -1,0 +1,8 @@
+[Unit]
+Description=Disclosure Propagation: is the live system well
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/thesis
+EnvironmentFile=%h/.config/disprop/deploy.env
+ExecStart=%h/.local/bin/uv run disprop live check

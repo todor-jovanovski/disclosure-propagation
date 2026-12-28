@@ -24,12 +24,13 @@ and 99th percentiles in the panel.
 import calendar
 import math
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Sequence
 from datetime import UTC, date, datetime, time, timedelta
 
 import numpy as np
 import polars as pl
 
+from disprop.dependency import supplier_dependency
 from disprop.explanatory import Fit, fe_ols, one_sided_p
 from disprop.figures import Fact
 from disprop.pairs import CONTROL_CANDIDATES, CONTROL_TOLERANCE, CONTROLS, links_at, with_attributes
@@ -186,9 +187,7 @@ def quarter_moment(quarter: date) -> datetime:
     return closed.astimezone(UTC) - timedelta(microseconds=1)
 
 
-def open_links(
-    quarters: Sequence[date], periods: pl.DataFrame, delistings: pl.DataFrame
-) -> pl.DataFrame:
+def open_links(quarters: Sequence[date], periods: pl.DataFrame) -> pl.DataFrame:
     """Every Link open at each quarter's end as known then, from each of its firms' side: the
     quarter, the firm (`source_cik`), its counterparty (`cik`) and the counterparty's `role`."""
     firms = (
@@ -202,9 +201,7 @@ def open_links(
         schema={"event_id": pl.String(), "moment": pl.Datetime("us", "UTC")},
     )
     events = moments.join(pl.DataFrame({"cik": firms}, schema={"cik": pl.Int64()}), how="cross")
-    return links_at(events, periods, delistings).with_columns(
-        pl.col("event_id").str.to_date().alias("quarter")
-    )
+    return links_at(events, periods).with_columns(pl.col("event_id").str.to_date().alias("quarter"))
 
 
 def h1_control_candidates(
@@ -272,18 +269,17 @@ def h1_control_candidates(
 def h1_pairs(
     quarters: Sequence[date],
     periods: pl.DataFrame,
-    delistings: pl.DataFrame,
     evidence: pl.DataFrame,
     universe: pl.DataFrame,
 ) -> pl.DataFrame:
     """Each quarter's Supply links open at its end, with the Supplier's Dependency on the
     Customer, and each pair's ranked control candidates.
 
-    `periods` are the Links' renewal periods, `delistings` the confirmed delistings, `evidence`
-    the `link_evidence` table, and `universe` the company panel (`session`, `cik`, `in_universe`,
-    `sic`, `market_cap`).
+    `periods` are the Links' periods while both firms were listed, `evidence` the `link_evidence`
+    table, and `universe` the company panel (`session`, `cik`, `in_universe`, `sic`,
+    `market_cap`).
     """
-    links = open_links(quarters, periods, delistings)
+    links = open_links(quarters, periods)
     supply = links.filter(pl.col("role") == "customer")
     attributed = with_attributes(supply, evidence).select(
         "quarter",
@@ -357,16 +353,14 @@ def h1_panel(pairs: pl.DataFrame, growth: pl.DataFrame) -> pl.DataFrame:
     )
 
 
-def dependency(panel: pl.DataFrame, scale: Mapping[str, float]) -> pl.Series:
-    """The Supplier's Dependency on the Customer as a number: the revenue share in percent where
-    stated, else its level on `scale`, the Pre-registration's ordinal mapping in the same unit;
-    zero for control firms."""
-    levels = pl.col("supplier_dependency").replace_strict(
-        list(scale), list(scale.values()), default=None, return_dtype=pl.Float64
-    )
-    value = pl.coalesce("revenue_share", levels)
+def dependency(panel: pl.DataFrame) -> pl.Series:
+    """The Supplier's Dependency on the Customer in percent of revenue (`disprop.dependency`); zero
+    for control firms."""
     return panel.select(
-        pl.when(pl.col("role") == "supplier").then(value).otherwise(0.0).alias("dependency")
+        pl.when(pl.col("role") == "supplier")
+        .then(supplier_dependency())
+        .otherwise(0.0)
+        .alias("dependency")
     ).to_series()
 
 
@@ -376,13 +370,13 @@ def winsorized(values: np.ndarray) -> np.ndarray:
     return np.clip(values, low, high)
 
 
-def h1_fit(panel: pl.DataFrame, scale: Mapping[str, float]) -> tuple[Fit, dict[str, float]]:
+def h1_fit(panel: pl.DataFrame) -> tuple[Fit, dict[str, float]]:
     """H1's regression and the one-sided p-value of each predicted interaction.
 
-    Rows of a linked pair whose Dependency the scale cannot place are left out, and so are rows
+    Rows of a linked pair whose filings state no Dependency are left out, and so are rows
     without an industry.
     """
-    frame = panel.with_columns(dependency(panel, scale)).filter(
+    frame = panel.with_columns(dependency(panel)).filter(
         pl.col("dependency").is_not_null(), pl.col("sic3").is_not_null()
     )
     linked = (frame.get_column("role") == "supplier").cast(pl.Float64).to_numpy()

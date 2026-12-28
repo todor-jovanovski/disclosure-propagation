@@ -120,15 +120,6 @@ export const MATERIAL_KIND_NAMES: Record<string, string> = {
   officer_change: 'Change of CEO or CFO',
 };
 
-/** "Earnings Event", or "Material Event: Bankruptcy" with its kinds. */
-export function eventName(event: Pick<Event, 'event_class' | 'material_kinds'>): string {
-  const kinds = event.material_kinds.map((kind) => MATERIAL_KIND_NAMES[kind] ?? kind);
-  if (event.event_class === 'earnings') {
-    return kinds.length ? `Earnings Event with ${kinds.join(', ')}` : 'Earnings Event';
-  }
-  return kinds.length ? `Material Event: ${kinds.join(', ')}` : 'Material Event';
-}
-
 export const RELATION_NAMES: Record<Relation, string> = {
   holding: 'Held',
   watchlist: 'Watched',
@@ -276,14 +267,17 @@ export function formatFigure(
   return `${negative ? '-' : ''}${symbol}${digits}${SCALE_WORDS[scale]}${suffix}`;
 }
 
-/** Guidance as a range of figures, a single figure, or its withdrawal. */
+/** Guidance as a range of figures, a single figure, or its withdrawal; a range names its scale
+ * once, "$4,300 to $4,500 million". */
 export function formatGuidance(guidance: Guidance): string {
   if (guidance.status === 'withdrawn') return 'Withdrawn';
   const show = (text: string) =>
     guidance.percent ? `${text}%` : formatFigure(text, guidance.scale, guidance.currency);
   const { low_text: low, high_text: high } = guidance;
-  if (low && high && low !== high) return `${show(low)} to ${show(high)}`;
-  return show(low ?? high ?? '');
+  if (!low || !high || low === high) return show(low ?? high ?? '');
+  const from = show(low);
+  const words = guidance.percent ? '' : SCALE_WORDS[guidance.scale];
+  return `${words && from.endsWith(words) ? from.slice(0, -words.length) : from} to ${show(high)}`;
 }
 
 /** A calendar date from the API ("2026-12-14") as "Mon, Dec 14, 2026". */
@@ -316,16 +310,390 @@ export function formatMoment(isoMoment: string): string {
   return moment.format(new Date(isoMoment));
 }
 
-// SEC's records end some names with the state of incorporation, which tells apart filers of the
-// same name: "DIODES INC /DEL/", "NVIDIA CORP/CA".
-const STATE_SUFFIX = /\s*\/[A-Z]{2,3}\/?$/;
+// SEC's records end some names with the state of incorporation, or a word, between slashes, which
+// tells apart filers of the same name: "DIODES INC /DEL/", "NVIDIA CORP/CA", "US BANCORP \DE\".
+const STATE_SUFFIX = /\s*[/\\](?:\s*[A-Z]{2,3}\s*[/\\]?)?$/;
+// Legal forms as they are written, and brands whose capitals no rule gives back.
+const LEGAL_FORMS: Record<string, string> = {
+  INC: 'Inc',
+  CORP: 'Corp',
+  CO: 'Co',
+  LTD: 'Ltd',
+  PLC: 'plc',
+};
+const BRANDS: Record<string, string> = {
+  CONOCOPHILLIPS: 'ConocoPhillips',
+  FEDEX: 'FedEx',
+  JPMORGAN: 'JPMorgan',
+  MCDONALDS: 'McDonald’s',
+  MERCADOLIBRE: 'MercadoLibre',
+  NEXTERA: 'NextEra',
+  NVIDIA: 'NVIDIA',
+  PEPSICO: 'PepsiCo',
+  UNITEDHEALTH: 'UnitedHealth',
+};
+// Words of up to three letters are taken for abbreviations but for these.
+const SHORT_WORDS = new Set(
+  (
+    'AIR AND ARM ART BAY BIG BOX CAR DE DU FOR FOX GAS HOT ICE KEY LA LAM LE NEW OF OIL OLD ON ONE ' +
+    'OUT PET RED RIO SEA SIX SKY SUN THE TO TOP TOY TWO WAY'
+  ).split(' ')
+);
+const SMALL_WORDS = /^(?:Of|And|The|For|De|Du|La|Le|On|To)$/;
+const LEGAL_END =
+  /[\s,]+(?:inc|corp|co|ltd|plc|llc|l\.?p|n\.?v|s\.?a|ag|se|corporation|company|limited)\.?$/i;
 
-/** A company's name without the state SEC's records add to some, or what else is known of it. */
+/** One word of a name written in capitals, as it is usually written: an abbreviation stays, and
+ * so does a word equal to the ticker. */
+function readableWord(word: string, symbol: string | null): string {
+  const bare = word.replace(/[.,]+$/, '');
+  const written = LEGAL_FORMS[bare] ?? BRANDS[bare];
+  if (written) return word.replace(bare, written);
+  const letters = word.replace(/[^A-Z]/g, '');
+  const abbreviation =
+    /[&\d]|\.[A-Z]/.test(word) ||
+    (!SHORT_WORDS.has(letters) &&
+      (bare === symbol || !/[AEIOUY]/.test(letters) || letters.length <= 3));
+  if (abbreviation) return word;
+  return word
+    .toLowerCase()
+    .replace(
+      /(^|[-/(])(mc)?(\p{L})/gu,
+      (_, before: string, mc: string | undefined, letter: string) =>
+        mc ? `${before}Mc${letter.toUpperCase()}` : `${before}${letter.toUpperCase()}`
+    );
+}
+
+/** A company's name as it reads: without what SEC adds to tell filers apart, and not in capitals;
+ * or what else is known of it. */
 export function displayName(company: Company): string {
-  return company.name?.replace(STATE_SUFFIX, '') || company.symbol || `CIK ${company.cik}`;
+  const name = company.name?.replace(STATE_SUFFIX, '').trim();
+  if (!name) return company.symbol || `CIK ${company.cik}`;
+  const own = name.replace(LEGAL_END, '');
+  if (own !== own.toUpperCase()) return name;
+  const words = name.split(/\s+/).map((word, index) => {
+    // A legal form SEC already writes as it reads.
+    if (word !== word.toUpperCase()) return word;
+    if (index > 0 && word === 'COM') return '.com';
+    const read = readableWord(word, company.symbol);
+    return index > 0 && SMALL_WORDS.test(read) ? read.toLowerCase() : read;
+  });
+  return words.join(' ').replace(' .com', '.com');
+}
+
+/** The name people say: "Apple" for Apple Inc., "Amazon" for Amazon.com Inc. */
+export function shortName(company: Company): string {
+  let name = displayName(company);
+  for (let shorter = name.replace(LEGAL_END, ''); shorter !== name;) {
+    // "Deere & Co" is not "Deere &".
+    if (!shorter || /&$/.test(shorter)) break;
+    name = shorter;
+    shorter = name.replace(LEGAL_END, '');
+  }
+  return name.replace(/\.com$/, '');
 }
 
 /** A company's ticker, or what else is known of it. */
 export function companySymbol(company: Company): string {
   return company.symbol ?? `CIK ${company.cik}`;
+}
+
+export type Forecast = components['schemas']['Forecast'];
+export type Driver = components['schemas']['Driver'];
+export type Coverage = components['schemas']['Coverage'];
+export type UpcomingEvent = components['schemas']['UpcomingEvent'];
+
+const count = new Intl.NumberFormat('en-US');
+// Hermes ignores Intl's compact notation, so amounts are scaled here.
+const COMPACT_SCALES: [number, string][] = [
+  [1e12, 'T'],
+  [1e9, 'B'],
+  [1e6, 'M'],
+];
+
+/** A count such as 1234567 as "1,234,567". */
+export function formatCount(value: number): string {
+  return count.format(value);
+}
+
+/** An amount of dollars in few characters, "$4.3B", for estimates of revenue. */
+export function formatCompactMoney(value: number): string {
+  const [size, suffix] = COMPACT_SCALES.find(([scale]) => value >= scale) ?? [1, ''];
+  const digits = value / size;
+  return `$${count.format(Number(digits.toFixed(digits < 100 ? 1 : 0)))}${suffix}`;
+}
+
+/** A signed amount of dollars: "+$120", "-$85". */
+export function formatSignedMoney(value: number): string {
+  return signed(money.format(value), value);
+}
+
+/** What a range says of its subject, "your portfolio" or a company, as a sentence: an 80% range
+ * holds four times in five. With a value, in money. */
+export function rangeSentence(subject: string, range: Range, value?: number | null): string {
+  const often = range.horizon_days === 1 ? 'Four days in five' : 'Four times in five';
+  const when =
+    range.horizon_days === 1
+      ? 'by the next close'
+      : `over the next ${range.horizon_days} trading days`;
+  const show = (part: number) => (value ? money.format(Math.abs(part) * value) : bare(part));
+  if (isSymmetric(range))
+    return `${often}, ${subject} moves less than ${show(range.upper)} either way ${when}.`;
+  const ends = value
+    ? formatMoneyRange(range, value).replace(' to ', ' and ')
+    : `${formatReturn(range.lower)} and ${formatReturn(range.upper)}`;
+  return `${often}, ${subject} moves between ${ends} ${when}.`;
+}
+
+function bare(value: number): string {
+  return percent.format(Math.abs(value));
+}
+
+/** How a range has held, against what it promises: "79.7% held, 80% promised". */
+export function coverageSentence(coverage: Coverage): string {
+  if (coverage.coverage === null) return 'Too few have ended to say how often they hold.';
+  const promised = weight.format(coverage.nominal);
+  return `${percent.format(coverage.coverage)} of ${formatCount(coverage.ranges)} held, ${promised} promised`;
+}
+
+const OUTCOME_NAMES: Record<Forecast['outcome'], string> = {
+  source_reaction: 'Its own reaction',
+  transfer: 'Reaction to this Event',
+  drift_5: 'The 5 trading days after',
+  drift_20: 'The 20 trading days after',
+};
+const MOMENT_NAMES: Record<Forecast['moment'], string> = {
+  pre_event: 'Before the release',
+  release: 'At the release',
+  post_reaction: 'After the reaction',
+};
+
+export function outcomeName(outcome: Forecast['outcome']): string {
+  return OUTCOME_NAMES[outcome];
+}
+
+export function momentName(predictionMoment: Forecast['moment']): string {
+  return MOMENT_NAMES[predictionMoment];
+}
+
+/** A forecast's 80% or 95% range in the shape every range has. */
+export function forecastRange(forecast: Forecast, coverage: 0.8 | 0.95 = 0.8): Range {
+  const inner = coverage === 0.8;
+  return {
+    kind: 'impact',
+    horizon_days: { source_reaction: 1, transfer: 1, drift_5: 5, drift_20: 20 }[forecast.outcome],
+    coverage,
+    lower: inner ? forecast.lower_80 : forecast.lower_95,
+    upper: inner ? forecast.upper_80 : forecast.upper_95,
+    expected: forecast.expected,
+  };
+}
+
+/** Whether a forecast's outcome fell inside its 80% range, or null while it is unknown. */
+export function forecastHeld(forecast: Forecast): boolean | null {
+  if (forecast.realized === null) return null;
+  return forecast.realized >= forecast.lower_80 && forecast.realized <= forecast.upper_80;
+}
+
+const FIRM_FEATURES: Record<string, string> = {
+  log_market_cap: 'size',
+  size_group: 'size',
+  beta: 'sensitivity to the market',
+  total_vol_60: 'recent volatility',
+  idiosyncratic_vol_60: 'volatility of its own',
+  typical_move: 'typical daily move',
+  amihud_60: 'thin trading',
+  log_dollar_volume_60: 'trading volume',
+  past_reaction: 'past reactions to its releases',
+  past_reactions: 'number of past releases',
+};
+const FEATURES: Record<string, string> = {
+  vix: 'Expected market volatility (VIX)',
+  market_vol_20: 'Recent market volatility',
+  weekly_events: 'How busy the week is',
+  weekday: 'Day of the week',
+  month: 'Month of the year',
+  pre_holiday: 'A holiday follows',
+  filing_lag: 'Time from the event to its filing',
+  event_earnings: 'Whether it is an Earnings Event',
+  statements: 'How much the disclosure says',
+  sue: 'Earnings surprise',
+  revenue_surprise: 'Revenue surprise',
+  guidance_initiated: 'New guidance',
+  guidance_withdrawn: 'Withdrawn guidance',
+  source_reaction: 'How the source moved',
+  target_reaction: 'How it moved that day',
+  own_event: 'A release of its own that day',
+  target_links: 'How many companies it is linked to',
+  target_unnamed_share: 'Reliance on an unnamed customer',
+  target_past_transfer: 'How it moved with this source before',
+  target_past_transfer_size: 'How much it moved with this source before',
+  target_past_transfers: 'How often this source reached it before',
+  revenue_share: 'Share of revenue from the other firm',
+  supplier_dependency: 'How much the supplier depends on it',
+  customer_dependency: 'How much the customer depends on it',
+  specificity: 'How specific the goods are',
+  prominence: 'How directly they compete',
+  link_reports: 'How often filings state the link',
+  link_age_days: 'Age of the link',
+  disclosed_by_source: 'The source states the link',
+  disclosed_by_target: 'It states the link itself',
+  mentions: 'Whether the disclosure names it',
+  mentions_at_release: 'Whether the disclosure names it',
+  same_sic3: 'Same industry',
+  return_correlation: 'How closely the two stocks move',
+  correlation_partner: 'Among the stocks that move most alike',
+  product_peer: 'Similar products',
+  product_similarity: 'How similar their products are',
+};
+const CATEGORIES: Record<string, string> = {
+  role: 'Its role',
+  flow: 'What flows between them',
+  time_of_day: 'Time of the release',
+  release_kind: 'Kind of release',
+  event: 'Kind of event',
+};
+
+/** A model feature in words, as a forecast's drivers name it. */
+export function driverName(feature: string): string {
+  if (feature in FEATURES) return FEATURES[feature];
+  const firm = /^(source|target)_(.+)$/.exec(feature);
+  if (firm) {
+    const owner = firm[1] === 'source' ? 'The source’s' : 'Its';
+    if (firm[2].startsWith('sector_')) return `${owner} sector`;
+    if (firm[2] in FIRM_FEATURES) return `${owner} ${FIRM_FEATURES[firm[2]]}`;
+  }
+  const content = /^(net|count|tone|guidance_change)_(.+)$/.exec(feature);
+  if (content) {
+    if (content[1] === 'guidance_change') return `Guidance change: ${plain(content[2])}`;
+    const channel = Object.keys(CHANNEL_NAMES)
+      .sort((a, b) => b.length - a.length)
+      .find((name) => content[2].startsWith(name)) as ShockStatement['channel'] | undefined;
+    if (channel) {
+      const name = CHANNEL_NAMES[channel];
+      if (content[1] === 'tone') return `Tone on ${name.toLowerCase()}`;
+      const wide = content[2].includes('market_wide') ? ' across the market' : '';
+      return `${name} statements${wide}`;
+    }
+  }
+  const category = Object.keys(CATEGORIES).find((name) => feature.startsWith(`${name}_`));
+  return category ? CATEGORIES[category] : plain(feature);
+}
+
+function plain(name: string): string {
+  const words = name.replaceAll('_', ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** Drivers with the same words, such as two columns of demand statements, as one. */
+export function namedDrivers(drivers: Driver[]): { name: string; impact: number }[] {
+  const sums = new Map<string, number>();
+  for (const driver of drivers) {
+    const name = driverName(driver.feature);
+    sums.set(name, (sums.get(name) ?? 0) + driver.impact);
+  }
+  return [...sums]
+    .map(([name, impact]) => ({ name, impact }))
+    .sort((a, b) => Math.abs(b.impact) - Math.abs(a.impact));
+}
+
+const TIMES: Record<NonNullable<UpcomingEvent['time_of_day']>, string> = {
+  before_open: 'before the open',
+  during_session: 'during the day',
+  after_close: 'after the close',
+};
+
+/** What is known of a coming release beside its date: when in the day, whether it is estimated. */
+export function releaseTiming(event: UpcomingEvent): string {
+  if (event.estimated) return 'date estimated from past releases';
+  return event.time_of_day ? TIMES[event.time_of_day] : 'date confirmed';
+}
+
+/** What analysts expect of a release: "EPS $1.10, revenue $4B"; null without an estimate. */
+export function consensusText(consensus: UpcomingEvent['consensus']): string | null {
+  if (!consensus) return null;
+  const parts = [
+    consensus.eps === null ? null : `EPS ${price.format(consensus.eps)}`,
+    consensus.revenue === null ? null : `revenue ${formatCompactMoney(consensus.revenue)}`,
+  ].filter((part) => part !== null);
+  return parts.length ? parts.join(', ') : null;
+}
+
+const MAGNITUDE_WEIGHTS: Record<ShockStatement['magnitude'], number> = {
+  minor: 1,
+  moderate: 2,
+  major: 3,
+};
+// What a Channel's quantity moving up and down is called in a sentence about the company.
+const MOVES: Partial<Record<ShockStatement['channel'], [string, string]>> = {
+  demand: ['demand is rising', 'demand is falling'],
+  supply: ['supply is improving', 'supply is tightening'],
+  input_cost: ['its costs are rising', 'its costs are falling'],
+  pricing: ['its prices are rising', 'its prices are falling'],
+  inventory: ['its inventory is building', 'its inventory is shrinking'],
+  investment: ['it is investing more', 'it is investing less'],
+  financial_condition: ['its finances are stronger', 'its finances are weaker'],
+  regulation: ['regulation weighs more on it', 'regulation weighs less on it'],
+};
+const CONTROL: Record<ShockStatement['control_subtype'], string> = {
+  acquired: 'it is being acquired',
+  acquirer: 'it is acquiring a company',
+  divestiture: 'it is selling part of itself',
+  spin_off: 'it is spinning off part of itself',
+  not_applicable: 'its ownership is changing',
+};
+
+/** What a disclosure says, in one sentence built from its typed statements alone: the two Channels
+ * that weigh most, each by the way its quantity moves on balance. Null when none has a way. */
+export function cardSentence(name: string, statements: ShockStatement[]): string | null {
+  const weights = new Map<string, { said: string; weight: number }>();
+  const add = (key: string, said: string, by: number) =>
+    weights.set(key, { said, weight: (weights.get(key)?.weight ?? 0) + by });
+  for (const statement of statements) {
+    const weight = MAGNITUDE_WEIGHTS[statement.magnitude];
+    const moves = MOVES[statement.channel];
+    if (moves) {
+      const way = { up: 1, down: -1, not_applicable: 0 }[statement.quantity_direction];
+      add(statement.channel, '', way * weight);
+    } else if (statement.channel === 'corporate_control') {
+      add('corporate_control', CONTROL[statement.control_subtype], weight);
+    } else if (statement.channel === 'reporting_integrity') {
+      add('reporting_integrity', 'its past reporting has a problem', weight);
+    }
+  }
+  const said = [...weights]
+    .filter(([, { weight }]) => weight !== 0)
+    .sort(([, a], [, b]) => Math.abs(b.weight) - Math.abs(a.weight))
+    .slice(0, 2)
+    .map(([channel, { said: words, weight }]) => {
+      const moves = MOVES[channel as ShockStatement['channel']];
+      return moves ? moves[weight > 0 ? 0 : 1] : words;
+    });
+  return said.length ? `${name} says ${said.join(' and ')}.` : null;
+}
+
+const KIND_SENTENCES: Record<string, string> = {
+  bankruptcy: 'filed for bankruptcy',
+  cybersecurity_incident: 'reported a cybersecurity incident',
+  exit_costs: 'is closing or cutting operations',
+  impairment: 'wrote down assets',
+  non_reliance: 'said its past financial statements cannot be relied on',
+  officer_change: 'is changing its CEO or CFO',
+};
+
+/** What an Event is, in one sentence, before anything of its content has been read. */
+export function eventSentence(
+  name: string,
+  event: Pick<Event, 'event_class' | 'material_kinds'>
+): string {
+  const kinds = event.material_kinds.map((kind) => KIND_SENTENCES[kind] ?? 'reported an event');
+  const parts = event.event_class === 'earnings' ? ['released results', ...kinds] : kinds;
+  return `${name} ${parts.length ? parts.join(' and ') : 'filed a material event'}.`;
+}
+
+/** What an Event is in a word or two, for a list: "Results", "Bankruptcy", "Results, Impairment". */
+export function eventLabel(event: Pick<Event, 'event_class' | 'material_kinds'>): string {
+  const kinds = event.material_kinds.map((kind) => MATERIAL_KIND_NAMES[kind] ?? kind);
+  const parts = event.event_class === 'earnings' ? ['Results', ...kinds] : kinds;
+  return parts.length ? parts.join(', ') : 'Material event';
 }

@@ -20,6 +20,7 @@ from disprop.api.app import create_app
 from disprop.api.models import Holdings, Position
 from disprop.api.publish import publish
 from disprop.api.state import HoldingsStore
+from disprop.delistings import delistings
 from disprop.tables import Tables
 from tests import serving_store
 from tests.serving_store import (
@@ -42,7 +43,11 @@ MOMENTS = [
     at(date(2022, 7, 28), 11),
     at(date(2022, 7, 28), 12),
     at(date(2022, 9, 15), 12),
+    at(date(2022, 10, 7), 12),
+    at(date(2022, 10, 11), 12),
+    at(date(2022, 10, 21), 12),
     at(date(2022, 10, 27), 21, 5),
+    at(date(2022, 11, 15), 12),
     at(date(2022, 11, 15), 15),
 ]
 
@@ -69,8 +74,11 @@ def known_at(tables: Tables, moment: datetime, root: Path) -> Tables:
         "disclosure_screens": tables.read("disclosure_screens").filter(
             pl.col("accepted_at") <= moment
         ),
-        "filings": tables.read("filings").filter(pl.col("accepted_at") <= moment),
-        "sic_history": tables.read("sic_history").filter(pl.col("known_at") <= moment),
+        "delistings": delistings(
+            serving_store.delisting_filings().filter(pl.col("accepted_at") <= moment),
+            tables.read("universe").filter(pl.col("session").is_in(closed.implode())),
+            sessions,
+        ),
         "annual_reports": tables.read("annual_reports").filter(pl.col("accepted_at") <= moment),
         "link_evidence": tables.read("link_evidence").filter(pl.col("accepted_at") <= moment),
         "shock_cards": _cards_known_at(tables.read("shock_cards"), moment),
@@ -78,6 +86,14 @@ def known_at(tables: Tables, moment: datetime, root: Path) -> Tables:
         "company_headlines": tables.read("company_headlines").filter(
             pl.col("created_at") <= moment
         ),
+        "earnings_dates": tables.read("earnings_dates").filter(pl.col("known_at") <= moment),
+        "option_moves": tables.read("option_moves").filter(pl.col("known_at") <= moment),
+        "baseline_coverage": tables.read("baseline_coverage").filter(
+            pl.col("resolved").is_in(closed.implode())
+        ),
+        "impact_forecasts": tables.read("impact_forecasts")
+        .filter(pl.col("known_at") <= moment)
+        .with_columns(pl.when(pl.col("resolved_at") <= moment).then(pl.col("realized"))),
     }
     copy = Tables(root)
     for dataset, frame in frames.items():
@@ -146,6 +162,8 @@ def answers(client: TestClient, moment: datetime) -> dict[str, Any]:
         f"/v1/events/{ALPHA_JULY_RELEASE}",
         f"/v1/events/{GAMMA_SIX_K}",
         "/v1/updates?since=2021-01-01T00:00:00Z",
+        "/v1/exposure",
+        "/v1/track-record",
     ]
     result = {}
     for path in paths:
@@ -158,7 +176,7 @@ def answers(client: TestClient, moment: datetime) -> dict[str, Any]:
 @pytest.fixture(scope="module")
 def store(tmp_path_factory: pytest.TempPathFactory) -> tuple[Tables, TestClient]:
     root = tmp_path_factory.mktemp("full")
-    tables = serving_store.build(root / "tables")
+    tables = serving_store.build(root / "tables", forecasts=True)
     return tables, client_for(tables, root)
 
 
@@ -207,7 +225,7 @@ def test_the_moments_exercise_what_they_should(store: tuple[Tables, TestClient])
         links = answers(full, moment)["/v1/companies/1"][1]["network"]["links"]
         return [link["name"] for link in links if link["role"] == "competitor"]
 
-    # Gamma's delisting notice came on 3 October; its deregistration confirmed it on 1 November.
-    assert competitors(at(date(2022, 10, 27), 21, 5)) == ["Gamma Holdings"]
-    assert competitors(at(date(2022, 11, 15), 15)) == []
+    # Gamma's last trade and delisting notice came on 3 October, and five sessions tell.
+    assert competitors(at(date(2022, 10, 7), 12)) == ["Gamma Holdings"]
+    assert competitors(at(date(2022, 10, 11), 12)) == []
     assert all(status == 200 for status, _ in answers(full, MOMENTS[-1]).values())

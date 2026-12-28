@@ -3,13 +3,14 @@ from datetime import UTC, date, datetime, timedelta
 import polars as pl
 import pytest
 
+from disprop.share_counts import reported_counts
 from disprop.steps.universe import (
     ads_ratio_history,
     build_universe,
+    company_shares,
     one_company_per_trade,
     program_history,
     session_owners,
-    share_history,
 )
 
 START = date(2019, 1, 1)
@@ -49,41 +50,19 @@ def traded(
     )
 
 
-def evidence(*rows: tuple[str, int, int, str]) -> pl.DataFrame:
+def holders(*rows: tuple[str, int, int]) -> pl.DataFrame:
     return pl.DataFrame(
-        [{"security": s, "cik": c, "date": day(d), "kind": k} for s, c, d, k in rows],
-        schema={"security": pl.String, "cik": pl.Int64, "date": pl.Date, "kind": pl.String},
+        [{"security": security, "cik": cik, "since": day(since)} for security, cik, since in rows],
+        schema={"security": pl.String, "cik": pl.Int64, "since": pl.Date},
     )
 
 
-def test_a_successor_takes_over_from_its_first_filing() -> None:
-    # Disney: the old registrant's cover pages, then the new holding company's first filing.
-    sessions = traded("dis", "DIS", range(100), 100.0)
+def test_each_session_belongs_to_the_company_that_held_the_security_then() -> None:
     owners = session_owners(
-        sessions,
-        evidence(
-            ("dis", 1, 0, "cover_page"),
-            ("dis", 1, 10, "first_filing"),
-            ("dis", 2, 60, "first_filing"),
-            ("dis", 2, 90, "cover_page"),
-        ),
+        traded("dis", "DIS", range(100), 100.0), holders(("dis", 1, 0), ("dis", 2, 60))
     )
     by_day = dict(owners.select("session", "cik").rows())
     assert (by_day[day(0)], by_day[day(59)], by_day[day(60)], by_day[day(99)]) == (1, 1, 2, 2)
-
-
-def test_on_a_shared_date_the_company_in_the_ticker_file_wins() -> None:
-    # A parent and a subsidiary file one annual report; SEC's ticker file maps the parent.
-    sessions = traded("eix", "EIX", range(30), 50.0)
-    owners = session_owners(
-        sessions,
-        evidence(
-            ("eix", 2, 0, "cover_page"),
-            ("eix", 1, 0, "cover_page"),
-            ("eix", 1, 20, "ticker_file"),
-        ),
-    )
-    assert set(owners.get_column("cik").to_list()) == {1}
 
 
 def test_a_trade_two_securities_carry_belongs_to_the_company_with_the_latest_evidence() -> None:
@@ -99,12 +78,9 @@ def test_a_trade_two_securities_carry_belongs_to_the_company_with_the_latest_evi
             traded("shell", "SHL", range(12, 14), 23.0),
         ]
     )
-    found = evidence(
-        ("old-aa", 1, 0, "cover_page"),
-        ("alcoa-corp", 2, 9, "ticker_file"),
-        ("shell", 3, 0, "cover_page"),
-    )
-    owners = one_company_per_trade(session_owners(bars, found), bars, found)
+    found = holders(("old-aa", 1, 0), ("alcoa-corp", 2, 9), ("shell", 3, 0))
+    evidence = found.rename({"since": "date"})
+    owners = one_company_per_trade(session_owners(bars, found), bars, evidence)
     days = {
         cik: sorted(group.get_column("session").to_list())
         for (cik,), group in owners.group_by("cik")
@@ -114,6 +90,54 @@ def test_a_trade_two_securities_carry_belongs_to_the_company_with_the_latest_evi
     assert days[3] == [day(12), day(13)]
 
 
+def test_a_trade_with_a_joint_reports_evidence_belongs_to_the_company_that_goes_on() -> None:
+    # Healthcare Trust of America bought Healthcare Realty and took its name and symbol: the first
+    # report after it names HR for both, the later ones for the buyer alone.
+    shared = traded("old-hr", "HR", range(10, 20), 23.0)
+    bars = pl.concat(
+        [
+            traded("old-hr", "HR", range(10), 30.0),
+            shared,
+            traded("hta", "HTA", range(10), 28.0),
+            shared.with_columns(pl.lit("hta").alias("security")),
+        ]
+    )
+    evidence = pl.DataFrame(
+        {
+            "security": ["old-hr", "old-hr", "hta", "hta", "hta"],
+            "cik": [1, 1, 2, 2, 2],
+            "date": [day(0), day(10), day(0), day(10), day(60)],
+        }
+    )
+    owned = session_owners(bars, holders(("old-hr", 1, 0), ("hta", 2, 0)))
+    owners = one_company_per_trade(owned, bars, evidence)
+    held = dict(owners.group_by("cik").len().rows())
+    assert held == {1: 10, 2: 20}
+
+
+def test_a_security_no_cover_page_names_as_shares_gives_way_to_one_that_does() -> None:
+    # Credit Suisse's shares and a note linked to volatility that SEC's file listed under it, which
+    # traded on for two days; the notes of another company, whose cover pages name no shares.
+    bars = pl.concat(
+        [
+            traded("cs", "CS", range(3), 13.0),
+            traded("xiv", "XIV", range(5), 90.0, volume=10**6),
+            traded("tva", "TVC", range(3), 25.0),
+        ]
+    )
+    owned = session_owners(bars, holders(("cs", 1, 0), ("xiv", 1, 0), ("tva", 2, 0)))
+    named = pl.DataFrame({"cik": [1, 1], "symbol": ["CS", "CSGN"]})
+
+    held = company_shares(owned, bars, named)
+
+    days = {
+        security: sorted(group.get_column("session").to_list())
+        for (security,), group in held.group_by("security")
+    }
+    assert days["cs"] == days["tva"] == [day(0), day(1), day(2)]
+    assert days["xiv"] == [day(3), day(4)]
+
+
 def test_universe_sizes_dual_class_and_depositary_shares_and_excludes_blank_checks() -> None:
     sessions = pl.concat(
         [
@@ -121,7 +145,7 @@ def test_universe_sizes_dual_class_and_depositary_shares_and_excludes_blank_chec
             traded("brka", "BRK.A", range(5), 600_000.0, volume=10),
             traded("brkb", "BRK.B", range(5), 400.0, volume=100_000),
             # TSMC: ordinary shares outstanding, ADSs of five shares each.
-            traded("tsm", "TSM", range(5), 200.0),
+            traded("tsm", "TSM", range(5), 200.0, volume=10_000_000),
             traded("spac", "SPAC", range(5), 10.0),
         ]
     )
@@ -167,7 +191,7 @@ def test_universe_sizes_dual_class_and_depositary_shares_and_excludes_blank_chec
         sessions,
         owned,
         sic,
-        share_history(facts, filings),
+        reported_counts(facts, filings),
         ads_ratio_history(cover_pages),
         program_history(depositary_ratios()),
         filed(1, 2, 3),
@@ -251,7 +275,7 @@ def test_a_title_without_a_ratio_takes_the_depositary_program_ratio_or_one() -> 
         sessions,
         owned,
         sic,
-        share_history(facts, filings),
+        reported_counts(facts, filings),
         ads_ratio_history(cover_pages),
         # TSMC's 2007 amendment states five shares per ADS; NOAH's program states none readably.
         program_history(depositary_ratios((1, -4000, 5.0), (3, -3000, None))),
@@ -282,14 +306,18 @@ def test_a_company_that_stopped_filing_leaves_the_universe() -> None:
             }
         )
     )
-    shares = pl.DataFrame(
-        schema={"cik": pl.Int64, "known_at": pl.Datetime("us", "UTC"), "shares": pl.Float64}
+    counts = pl.DataFrame(
+        schema={
+            "cik": pl.Int64,
+            "known_at": pl.Datetime("us", "UTC"),
+            "counts": pl.List(pl.Float64),
+        }
     )
     universe = build_universe(
         sessions,
         owned,
         sic,
-        shares,
+        counts,
         empty_titles,
         program_history(depositary_ratios()),
         filed(1, index=-10),

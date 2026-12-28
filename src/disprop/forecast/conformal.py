@@ -34,19 +34,26 @@ def conformity_scores(y: np.ndarray, lower: np.ndarray, upper: np.ndarray) -> np
 
 
 def correction(scores: np.ndarray, alpha: float) -> float:
-    """The widening that covers a share 1 - alpha of new outcomes: the ceil((1 - alpha)(n + 1))-th
-    smallest score, infinite when that exceeds n, and negative infinity for alpha of 1 or more."""
-    if alpha >= 1:
-        return -math.inf
-    rank = math.ceil((1 - max(alpha, 0.0)) * (len(scores) + 1))
-    if rank > len(scores):
-        return math.inf
-    return float(np.sort(scores)[rank - 1])
+    """The widening that covers a share 1 - alpha of new outcomes, from scores in ascending order:
+    the ceil((1 - alpha)(n + 1))-th smallest, infinite when that exceeds n, and negative infinity
+    for alpha of 1 or more."""
+    return float(_corrections(_bounded(scores), np.array([alpha]))[0])
+
+
+def _bounded(scores: np.ndarray) -> np.ndarray:
+    """Ascending scores between minus and plus infinity, so that a score's rank is its place."""
+    return np.concatenate([[-np.inf], scores, [np.inf]])
+
+
+def _corrections(bounded: np.ndarray, alphas: np.ndarray) -> np.ndarray:
+    ranks = np.ceil((1 - np.maximum(alphas, 0.0)) * (len(bounded) - 1))
+    return bounded[np.clip(ranks, 0, len(bounded) - 1).astype(np.int64)]
 
 
 @dataclass
 class MondrianCalibration:
-    """Calibration scores per group, with the pooled scores for groups that have too few."""
+    """Calibration scores per group, ascending, with the pooled ones for groups that have too
+    few."""
 
     scores: dict[Hashable, np.ndarray]
     pooled: np.ndarray
@@ -82,9 +89,12 @@ def _pinball(beta: float, theta: np.ndarray, alpha: float) -> np.ndarray:
 
 @dataclass
 class AdaptiveLevel:
-    """One Calibration group's miscoverage level, adapted online (DtACI, Algorithm 2)."""
+    """One Calibration group's miscoverage level, adapted online (DtACI, Algorithm 2) against its
+    calibration scores."""
 
     alpha: float
+    # The group's calibration scores, ascending.
+    calibration: np.ndarray
     step_sizes: Sequence[float] = STEP_SIZES
     interval: int = INTERVAL
     levels: np.ndarray = field(init=False)
@@ -93,32 +103,70 @@ class AdaptiveLevel:
     def __post_init__(self) -> None:
         self.levels = np.full(len(self.step_sizes), self.alpha)
         self.weights = np.ones(len(self.step_sizes))
+        self._steps = np.asarray(self.step_sizes)
+        self._bounded = _bounded(self.calibration)
+        spread = (1 - self.alpha) ** 2 * self.alpha**2
+        self._learning_rate = math.sqrt(3 / self.interval) * math.sqrt(
+            (math.log(len(self.step_sizes) * self.interval) + 2) / spread
+        )
 
     @property
     def mixing(self) -> float:
         return 1 / (2 * self.interval)
 
-    @property
-    def learning_rate(self) -> float:
-        experts = len(self.step_sizes)
-        spread = (1 - self.alpha) ** 2 * self.alpha**2
-        return math.sqrt(3 / self.interval) * math.sqrt(
-            (math.log(experts * self.interval) + 2) / spread
-        )
-
     def current(self) -> float:
         """The level to use for the next forecast: the experts' levels, weighted."""
         return float(self.weights @ self.levels / self.weights.sum())
 
-    def update(self, score: float, calibration: np.ndarray) -> None:
+    def widening(self) -> float:
+        """How much the next range widens at the current level. A level so low that no score
+        reaches it would widen without bound; it takes the largest score, and the experts go on
+        as if it had been unbounded, so they recover as they would."""
+        widest = _corrections(self._bounded, np.array([self.current()]))[0]
+        return float(np.clip(widest, self.calibration[0], self.calibration[-1]))
+
+    def update(self, score: float) -> None:
         """Learn from a resolved forecast's conformity score."""
-        beta = largest_covering_alpha(score, calibration)
+        beta = largest_covering_alpha(score, self.calibration)
         losses = _pinball(beta, self.levels, self.alpha)
-        weighted = self.weights * np.exp(-self.learning_rate * losses)
+        weighted = self.weights * np.exp(-self._learning_rate * losses)
         total = weighted.sum()
-        self.weights = (1 - self.mixing) * weighted + total * self.mixing / len(self.weights)
+        weights = (1 - self.mixing) * weighted + total * self.mixing / len(weighted)
         # Rescaled for numerical range; only ratios matter.
-        self.weights /= self.weights.sum()
-        corrections = np.array([correction(calibration, level) for level in self.levels])
-        missed = (score > corrections).astype(float)
-        self.levels = self.levels + np.asarray(self.step_sizes) * (self.alpha - missed)
+        self.weights = weights / weights.sum()
+        missed = score > _corrections(self._bounded, self.levels)
+        self.levels = self.levels + self._steps * (self.alpha - missed)
+
+
+def adaptive_widening(
+    scores: np.ndarray,
+    groups: Sequence[Hashable],
+    made: np.ndarray,
+    resolved: np.ndarray,
+    calibration: MondrianCalibration,
+    alpha: float,
+) -> np.ndarray:
+    """How much each forecast's range widens, its group's level adapting through the year.
+
+    The forecasts come in order of the session they are made for (`made`, session ordinals), and a
+    group learns from one's conformity score only once its outcome has resolved in an earlier
+    session (`resolved`), in the order the outcomes resolve.
+    """
+    widening = np.empty(len(scores))
+    members: dict[Hashable, list[int]] = {}
+    for position, group in enumerate(groups):
+        members.setdefault(group, []).append(position)
+    for group, positions in members.items():
+        rows = np.asarray(positions)
+        level = AdaptiveLevel(alpha, calibration.of(group))
+        learning = rows[np.argsort(resolved[rows], kind="stable")]
+        resolving = resolved[learning]
+        learnt = 0
+        sessions, starts = np.unique(made[rows], return_index=True)
+        for session, start, stop in zip(sessions, starts, [*starts[1:], len(rows)], strict=True):
+            known = int(np.searchsorted(resolving, session, side="left"))
+            for row in learning[learnt:known]:
+                level.update(float(scores[row]))
+            learnt = known
+            widening[rows[start:stop]] = level.widening()
+    return widening

@@ -2,11 +2,11 @@ import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { Radius, Spacing, type ThemeColor } from '@/constants/theme';
+import { Spacing, type ThemeColor } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
-/** A short label on a tint of its color; outlined, it marks something uncertain, such as an
- * estimated date. */
+/** A short label led by a dot of the color that means it; the dot is hollow for something
+ * uncertain, such as an estimated date. */
 export function Chip({
   label,
   color = 'textSecondary',
@@ -19,14 +19,14 @@ export function Chip({
   const theme = useTheme();
   const tint = theme[color];
   return (
-    <View
-      style={[
-        styles.chip,
-        outlined
-          ? { borderColor: tint, borderWidth: StyleSheet.hairlineWidth * 2, borderStyle: 'dashed' }
-          : { backgroundColor: `${tint}1F` },
-      ]}>
-      <ThemedText type="caption" style={[styles.label, { color: tint }]} numberOfLines={1}>
+    <View style={styles.chip}>
+      <View
+        style={[
+          styles.dot,
+          outlined ? { borderColor: tint, borderWidth: 1.5 } : { backgroundColor: tint },
+        ]}
+      />
+      <ThemedText type="caption" themeColor="textSecondary" numberOfLines={1}>
         {label}
       </ThemedText>
     </View>
@@ -39,12 +39,7 @@ export function Chips({ children }: { children: ReactNode }) {
 }
 
 const styles = StyleSheet.create({
-  chip: {
-    alignSelf: 'flex-start',
-    borderRadius: Radius.pill,
-    paddingHorizontal: Spacing.two,
-    paddingVertical: Spacing.half,
-  },
-  label: { fontWeight: 600 },
-  row: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.one + Spacing.half },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one + Spacing.half },
+  dot: { width: 8, height: 8, borderRadius: 4 },
+  row: { flexDirection: 'row', flexWrap: 'wrap', columnGap: Spacing.three, rowGap: Spacing.half },
 });

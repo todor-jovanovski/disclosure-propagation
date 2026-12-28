@@ -14,7 +14,7 @@ export type Decision = {
   eventId: string;
   /** When the update's filing was accepted, its Knowledge time. */
   updateAt: string;
-  /** What the update said, such as "NVDA: Earnings Event", for the Digest and the widget. */
+  /** What the update said, such as "NVIDIA: Results", for the Digest and the widget. */
   title: string;
   /** When the policy decided, by the phone's clock, and the moment the app answered as of, which
    * differs from it in a replay. */
@@ -25,6 +25,9 @@ export type Decision = {
    * sample the very context the policy learns about (ADR-0024). */
   trigger: Trigger;
   policy: PolicyName;
+  /** Whether the app could not notify, for want of the permission, which left only the widget: the
+   * evaluation leaves such a decision out. Absent from logs older than the field. */
+  muted?: boolean;
   /** The mode used, its probability under the policy, and every mode's. */
   mode: Mode;
   propensity: number;

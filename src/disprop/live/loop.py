@@ -8,7 +8,8 @@ back goes with the next cycle after it. Past filing dates are rechecked every `P
 until EDGAR's daily index closes them. Every `HEADLINES_EVERY` it fetches the news headlines
 published since, which Alpaca's source posts in batches about every half hour, and the next publish
 carries them. Once a night, after the last session's daily bars are final and before EDGAR opens,
-it fetches those bars, rebuilds the price tables the serving database reads and publishes.
+it fetches those bars, rebuilds the price tables the serving database reads, fetches the coming
+releases with consensus and Implied moves, and publishes.
 
 The steps are the backfill's own (ADR-0017), so the live system serves exactly what the research
 computes.
@@ -59,11 +60,15 @@ NIGHTLY_AT = time(1, 0)
 NIGHTLY_BY = time(5, 0)
 # The steps between the daily bars and the serving database's prices, in dependency order.
 NIGHTLY_STEPS = (
+    "query_histories",
+    "security_bars",
     "security_owners",
     "securities",
     "daily_returns",
     "universe",
+    "delistings",
     "baseline_ranges",
+    "baseline_coverage",
     "correlation_partners",
 )
 
@@ -260,6 +265,16 @@ class LiveLoop:
         except RunFailedError:
             log.warning("headlines refresh failed", exc_info=True)
 
+    def refresh_calendars(self, runner: Runner, now: datetime) -> None:
+        """Fetch the day's earnings dates with consensus, and the Implied moves of the week's
+        releases; Context feeds, so a failure costs a day of them and nothing else."""
+        today = eastern_today(now).isoformat()
+        try:
+            for step in ("earnings_dates", "option_moves"):
+                runner.run(step, [today], force=True)
+        except RunFailedError:
+            log.warning("calendar refresh failed", exc_info=True)
+
     def nightly_due(self, now: datetime) -> bool:
         eastern = now.astimezone(edgar.EASTERN)
         in_window = NIGHTLY_AT <= eastern.time() < NIGHTLY_BY
@@ -275,6 +290,7 @@ class LiveLoop:
         runner.run("symbol_bars", force=True)
         for step in NIGHTLY_STEPS:
             runner.run(step)
+        self.refresh_calendars(runner, now)
         runner.run("event_filings")
         publish(runner.context.tables, self._settings.serving_path)
         self._state.record_nightly(now.astimezone(edgar.EASTERN).date())

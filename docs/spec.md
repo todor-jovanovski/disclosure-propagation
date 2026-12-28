@@ -108,15 +108,19 @@ A headline counts for a company only if its symbol was one of the company's tick
 - Listed firms are operating companies with SEC filings whose shares trade on NYSE, Nasdaq or NYSE American, including ADRs of foreign private issuers.
 - Blank-check companies (SIC 6770), funds, ETFs, closed-end funds and over-the-counter stocks are excluded.
 - A company is listed only while it files with the SEC: a security still trading more than 400 days after its company's last filing carries a reused ticker and leaves the Universe.
-- Listing periods come from a point-in-time ticker map built from XBRL cover-page symbols, archived SEC ticker files and SEC's current ticker list, with end dates from Form 25 notices, joined to Alpaca bars by symbol and date.
+- Listing periods come from a point-in-time ticker map built from XBRL cover-page symbols, archived SEC ticker files, SEC's current ticker list and, for a delisted company none of them names, the symbol its last annual report states, joined to Alpaca bars by symbol and date.
+- The prices of a company that stopped reporting are asked for as of two weeks before its end as well, because SEC's file kept its ticker for years, when another company may trade under it, and those of a symbol that nobody had traded under when it was sighted as of its first session.
+- A security's trades are Alpaca's answer to the query, without another company's trades strung before them, completed by the symbol's own trades where the answer is cut, and split wherever more than ten sessions pass without a trade; a company holds every such spell of a symbol during which it was listed with it and filed (`disprop.histories`, [ADR-0029](adr/0029-who-holds-a-security.md)).
+- A security that several companies' symbols find belongs, session by session, to the companies whose claims on it are least contradicted: a cover page or SEC's ticker file showing a company with the symbol the security traded under that day is a claim, and a cover page naming other symbols only a denial ([ADR-0029](adr/0029-who-holds-a-security.md)).
+- While a company holds a security that its cover pages name as its shares, the others that they never do, preferred shares and notes known from SEC's ticker file alone, are none of its classes.
 - A security's symbol on each session is the one its trades were reported under, which Alpaca's bars of each symbol by itself, without its symbol mapping, date exactly, because Alpaca's rename records start in 2019 and SEC's ticker file kept former tickers for years.
-- A trade belongs to one company: where Alpaca's history of a ticker runs on into its next holder's trades, so that two companies' securities carry the same bars, the company with the latest evidence of holding its security keeps them.
-- A security that a company's symbols find but that is a fund or exchange-traded or listed notes belongs to no company: notes by the company's cover-page titles, a security still trading also by its name in Alpaca's asset list or its symbol in SEC's fund ticker file, and one that stopped trading by its symbol in an archived capture of the fund ticker file taken while it traded.
+- A trade belongs to one company: where Alpaca's history of a ticker runs on into its next holder's trades, so that two companies' securities carry the same bars, the company with the latest evidence of holding its security keeps them, and after a joint report the one whose evidence goes on for longer.
+- A security that a company's symbols find but that is a fund or exchange-traded or listed notes belongs to no company: notes by the company's cover-page titles, a security still trading also by its name in Alpaca's asset list or its symbol in SEC's fund ticker file, and one that stopped trading by its symbol in an archived capture of the fund ticker file taken while it traded; the issuer of an exchange-traded note still trading has issued every other security of its that no cover page names as shares.
 - Subsidiaries are merged into their listed parent, and a registrant that files its reports together with another lists no symbol that SEC's ticker file maps only to the other, so a utility's subsidiary never carries the utility's shares.
-- Market capitalization multiplies the latest share count known before the session by the price per ordinary share; a depositary share's ratio comes from its cover-page title when stated, else from its program's Form F-6 registrations, and a foreign issuer without a program lists its ordinary shares.
+- Market capitalization multiplies the latest share count known before the session, at the scale that its trading makes plausible (`disprop.share_counts`), by the price per ordinary share; a depositary share's ratio comes from its cover-page title when stated, else from its program's Form F-6 registrations, and a foreign issuer without a program lists its ordinary shares.
 - A Target qualifies for an Event if its price was at least $5 at the close before Day 0 and it traded on Day 0.
 - A Target with its own Event inside the window is excluded from Transfer estimation and kept with a flag.
-- A Target that delists inside a Drift horizon receives its final return; performance-related delistings without one receive an exchange-specific replacement return estimated from the sample's own performance delistings with known final prices, following Shumway (1997).
+- A Target that delists inside a Drift horizon receives its final return; an acquired firm's last close already sits at the deal's terms, and a performance delisting (a delisting notice without a merger, after a bankruptcy filing within a year or with closes below $1) takes a replacement return on the session after its last one, -30% on NYSE and NYSE American (Shumway 1997) and -55% on Nasdaq (Shumway and Warther 1999), because free prices end with the listing (`final_returns`).
 - Results are reported by size tercile, with a robustness run that includes stocks below $5.
 - A size tercile is a third of the session's Universe companies by market capitalization, and a company outside the Universe is placed by the same breakpoints, so a tercile is one size range wherever it is used.
 - The share of delisted firms that the ticker map recovers is measured and reported, because coverage before mandatory cover-page tagging (2019-2021) is incomplete.
@@ -177,7 +181,7 @@ A headline counts for a company only if its symbol was one of the company's tick
 - A return that is likely wrong is left out: a bad print, which the next session undoes or reverses on thin volume, and a price that at least doubles while the shares traded shrink by about as much without a burst of volume, an exchange of shares that no record dates (new shares out of bankruptcy under the old ticker).
 - Announcement-window abnormal returns use a market model with SPY as the market.
 - Betas are estimated over trading days −250 to −21 relative to Day 0 with at least 120 valid days, using Dimson (1979) betas with one lead and one lag to correct for infrequent trading, and Day 0's estimates apply to every session of an Event's windows.
-- Drift abnormal returns use the Fama-French five factors plus momentum, estimated over the same window.
+- Drift abnormal returns use the Fama-French five factors plus momentum, estimated over the same window; the library is published up to two months late, and a Drift past its last day is unknown until then.
 - Industry co-movement stays inside the outcome and is handled in the test design ([ADR-0013](adr/0013-two-modeling-tracks.md)).
 
 | Outcome | Window |
@@ -253,12 +257,13 @@ These rules seed the annotation guide.
 ### 5.6 Aggregation and Validity periods
 
 - A Link's Validity period starts at the Knowledge time of its earliest supporting filing.
-- It ends when neither firm's next annual report re-confirms it, or when either firm delists or merges.
+- It ends when neither firm's next annual report re-confirms it, or at the last trade of either firm's shares when it delists or merges.
 - Evidence not renewed within 15 months expires.
 - Only annual reports read for Links count as next reports, so a firm whose reports are not read neither renews a Link nor ends it, and evidence after a firm has delisted is ignored.
 - When both firms disclose the same relationship, the Link keeps both sides' Dependency.
-- Each report's evidence keeps the strongest statement of each attribute among its passages, and a Link's attributes at a moment come from each side's latest evidence before it.
-- The Links at a moment are computed from the evidence, the reports read for Links and the delistings known then, because a delisting counts only once its deregistration is filed, which may be months after the notice that ends the Link.
+- Each report's evidence keeps the strongest statement of each attribute among its passages, and a Link's attributes at a moment come from each side's latest evidence before it within the current Validity period; the flow is the latest one stated.
+- The Links at a moment are computed from the evidence, the reports read for Links and the delistings known then.
+- A company is delisted when its shares have not traded for five sessions and a delisting notice (Form 25) was filed from thirty days before the last one on, or without a notice when they have not for sixty, until they trade again; for a company whose trades the store does not hold, a notice and a deregistration (Form 15) within four months stand for it. A notice alone covers one class, and some 210 listed companies withdrew notes, warrants or a second listing and trade on ([ADR-0029](adr/0029-who-holds-a-security.md)).
 
 ### 5.7 Baseline networks
 
@@ -342,8 +347,9 @@ Destocking by the Source's customers is typed as Demand down from the Source's p
 
 - For each Channel, Scope and timing combination, the net signed intensity is the sum over its statements of the quantity-direction sign times a magnitude weight times a Novelty weight.
 - The Explanatory track uses fixed weights set before the freeze (section 21).
-- The Predictive track receives the raw components and learns their weights within each training window.
-- Statement counts per combination and direct counterparty mentions per counterparty are also features.
+- The Predictive track receives the raw components and learns their weights within each training window: for every combination, the statements saying up less those saying down, apart by magnitude and by whether they are novel (new or changed) or reiterated.
+  Corporate control, by subtype, Reporting integrity and Idiosyncratic have no quantity direction, so they count their statements instead.
+- Statement counts per combination, net Tone per Channel and direct counterparty mentions per counterparty are also features.
 - The product's readable Shock card is rendered from the typed statements and their quotes, never from free-text summaries.
 
 ### 6.6 Event classification
@@ -394,7 +400,7 @@ Economy-wide statements carry no Link-specific prediction, because the market mo
 - The Gold set pre-fill comes from Qwen3, which can never be a Research model because its cutoff is undocumented.
   It is served like the Research models, on a server set apart in the settings (`DISPROP_PREFILL_*`), and runs their tasks on the unmasked text the author labels, so its quotes can be found there.
 - Fine-tuning with LoRA is allowed only on human-decided Gold set development labels.
-- Models are served behind an OpenAI-compatible server (vLLM on the in-house GPU machine, in batch-invariant mode where supported; never on the Mac, which cannot hold them), and the content-addressed output cache is the record ([ADR-0017](adr/0017-pipeline-and-reproducibility.md)).
+- Models are served behind an OpenAI-compatible server (vLLM on the in-house GPU machine, without its batch-invariant mode; never on the Mac, which cannot hold them), and the content-addressed output cache is the record: a call's first answer counts, and a rerun of the models does not repeat it exactly ([ADR-0017](adr/0017-pipeline-and-reproducibility.md)).
 
 ## 9. Gold set and RQ1 validation
 
@@ -418,24 +424,24 @@ Economy-wide statements carry no Link-specific prediction, because the market mo
 - The rules for every field are in the [annotation guide](annotation-guide.md), which the tool shows next to each field.
 - The drawn sample and the labels are kept in git under `gold/` ([ADR-0023](adr/0023-gold-set-in-git.md)).
 - Reported figures are checked automatically against XBRL facts.
-- Blind-versus-pre-filled agreement, test-retest stability under prompt perturbation and construct-validity checks serve as ambiguity signals, and ambiguous fields are coarsened before the full corpus runs.
-- Construct-validity checks during taxonomy design use only development-split Events, which are then excluded from H2b, so no outcome data from the analysis sample is seen before the freeze.
+- Blind-versus-pre-filled agreement and test-retest stability under a reworded prompt, beyond what a second reading in the same words changes (`disprop model stability`), serve as ambiguity signals, and ambiguous fields are coarsened before the full corpus runs; no outcome is read for it ([ADR-0028](adr/0028-explanatory-specification-and-live-forecasts.md)).
+- Events of the development split, whose labels shape the prompts, are excluded from H2b.
 
 ### 9.2 Evaluation layers
 
 | Layer | Measures |
 |---|---|
 | Intrinsic accuracy | Precision, recall and F1 of Link records and Links by type, direction and counterparty; Dependency and entity accuracy; filter and screen recall; weighted to the corpus by each item's chance of being drawn, per stratum, with intervals from a bootstrap over firms (`disprop gold evaluate`) |
-| External agreement | Supply links against customers named in XBRL concentration facts; Competition links against product similarity |
+| External agreement | Supply links against customers named in XBRL concentration facts; Competition links against product similarity (`disprop hypotheses network`) |
 | Unique coverage | Share of Links absent from each baseline network; overlap statistics |
 | Fundamental co-movement (H1) | Supplier sales growth regressed on Customer sales growth in the same quarter, with industry-by-quarter fixed effects, against Control pairs, with a Dependency interaction |
 
 ## 10. Explanatory track
 
-- The unit is a Source Event and Target pair, covering Links by role and Control pairs.
+- The unit is a Source Event and a measured firm, a Target with its roles or a control firm, once each ([ADR-0028](adr/0028-explanatory-specification-and-live-forecasts.md)).
 - Each linked pair gets up to three Control pairs: firms in the Target's SIC three-digit industry on Day 0, with no Link to the Source, passing the Target filters, without their own Event in the window, nearest in log market capitalization within the tolerance in section 21.
 - The outcome is Transfer or Drift.
-- Regressors are signed intensities for each Channel, Scope and timing interacted with Target role, Dependency and, for Supply shocks reaching Customers, Input specificity.
+- Regressors are the signed intensities of the Sign matrix's rows, alone and by Target role; Dependency and, for Supply shocks reaching Customers, Input specificity moderate the shocks summed with their predicted signs.
 - Controls are the Source's own reaction interacted with role, baseline-connection indicators, and Target size, beta and liquidity.
 - Industry-by-Day-0 fixed effects absorb industry-wide movement, so effects are identified against Control pairs.
 - Standard errors are clustered by Day 0 date and by Target (Petersen 2009).
@@ -457,8 +463,8 @@ Quantiles at 5, 10, 25, 50, 75, 90 and 95% of the outcome predicted at each Pred
 
 | Group | Features |
 |---|---|
-| Target | Size, beta, 60-day idiosyncratic volatility, liquidity, past own reaction magnitudes, sector, past Transfer from the same Source, Link count, Unnamed dependency share |
-| Source | Size, volatility, past reaction magnitudes, Event class and type, Filing lag, preliminary flag, disclosure time of day |
+| Target | Size, beta, 60-day volatility, total and idiosyncratic, Typical move, liquidity, sector, past own reaction magnitudes, past Transfer from the same Source, Link count, Unnamed dependency share |
+| Source | The Target's measures from size to past own reaction magnitudes, Event class and type, Filing lag, preliminary flag, disclosure time of day |
 | Content (Release onward) | Shock card features, surprise measures |
 | Prices (Post-reaction) | The Source's full reaction and the Target's Day 0 move |
 | Link | Type, role, Dependency on both sides, Input specificity, disclosed by, evidence count, Link age, direct mention in the Event, baseline-connection indicators |
@@ -467,41 +473,49 @@ Quantiles at 5, 10, 25, 50, 75, 90 and 95% of the outcome predicted at each Pred
 - Company and regime features are tables by session, each row with the Knowledge time of its last input: a company's when after-hours trading ends, four hours after the close, because a daily bar's volume counts those trades, and the regime's 15 minutes after the close, when VIX closes.
 - An Event's features describe it as its first disclosure showed it (4.2), with the Source's and the market's state from the latest rows known strictly before the earlier of that disclosure's acceptance and the open of its Day 0, so they serve every Prediction moment; the disclosure's class, kinds, Filing lag and time of day are known from the Release moment.
 - Size is the log market capitalization with the size tercile, and beta the Dimson beta of the abnormal returns (4.3); volatility, idiosyncratic volatility, Amihud (2002) illiquidity and dollar volume run over 60 sessions of one-session returns and need 40 of them.
-- Idiosyncratic volatility uses the market model's abnormal returns, not the Fama-French factors', because the factors are revised after the fact (3.1).
+- The Typical move is the mean absolute abnormal return over one-session returns, a return's weight halving with every 20 that follow it, and needs 40 of them; it is the unit the models forecast in (11.3).
+- Idiosyncratic volatility and the Typical move use the market model's abnormal returns, not the Fama-French factors', because the factors are revised after the fact (3.1).
 - Sector is the Fama-French 12 industry of the SIC code known then, unknown where the code is learnt only from a later filing.
 - Events per week counts the Universe's Events with Day 0 in the five sessions through the row's, as known by its Knowledge time; it reads 8-K items alone, so 6-K releases and officer changes, which need classification, are left out.
 - Calendar effects are Day 0's weekday, month and whether a market holiday follows it.
-- Past reaction magnitudes, past Transfer and the Post-reaction prices are outcomes, so they join only after the Pre-registration tag; Shock card, Link and pair features wait for the Research model's outputs.
+- Content is a table per Event and moment that knows it: at the Release moment from the disclosures accepted by the first acceptance, at Post-reaction from all of them; a surprise measure is the first known disclosure's that has one, and an item's guidance change the mean over its horizons.
+- A pair's Target state follows the Source's rule, the latest rows known strictly before the cutoff, and its Link features come from the evidence filed by the Event's first acceptance, at which the Targets are decided; evidence count and Link age run from the first report that stated the Link, the Link count is of open Links with other Listed firms, and the Unnamed dependency share is the largest share of revenue that the Target's latest report attributes to one unnamed customer.
+- Baseline-connection indicators are the same SIC three-digit code, the pair's trailing return correlation as of Day −21 with whether the Target is among the Source's top 20 by it, and whether the two were product-similarity peers in the latest month closed.
+- Past reaction magnitudes and past Transfer are means over the last eight earlier Events whose Announcement window closed before the cutoff.
+  They and the Post-reaction prices are outcomes, so they join only after the Pre-registration tag; the content and pair tables hold none and wait only for the Research model's outputs.
 
 ### 11.3 Models
 
-- Baselines are a volatility-scaled zero-mean distribution, the Source reaction times return correlation, and the average Transfer to industry peers.
-- The main model is gradient-boosted quantile regression (LightGBM, pinball loss).
+- Baselines are a zero-mean distribution scaled by the firm's Typical move (the volatility baseline), the Source reaction times return correlation for Drift, and the average Transfer to the Target's industry for Transfer.
+- The main model is gradient-boosted quantile regression (LightGBM, pinball loss), which forecasts in units of the firm's Typical move before the Event, so it starts from the volatility baseline.
 - The linear quantile twin uses the same features with only the theory's interactions and is preferred if it matches the main model.
-- Baseline networks and content representations (none, FinBERT sentiment, the taxonomy) are swappable inputs to the main model.
-- Hyperparameters are tuned on the last training year of each fold with a fixed search budget, and crossing quantiles are rearranged (Chernozhukov, Fernández-Val and Galichon 2010).
-- The product uses the model with the lowest walk-forward pinball loss, confirmed once on the Final holdout.
+- Baseline networks and content representations (none, FinBERT sentiment, the taxonomy) are swappable inputs to the main model, compared on the same rows ([ADR-0028](adr/0028-explanatory-specification-and-live-forecasts.md)).
+- Feature representations are swappable too ([ADR-0027](adr/0027-autoencoder-comparison.md)): the main model reads the features themselves, the Latent values into which an autoencoder compresses them, or as many principal components.
+  The autoencoder is pretrained in each fold on the rows its model is fitted on, without outcomes, then frozen, and used for nothing but the compression; whether the main model forecasts better with it or without it is H4d.
+- Hyperparameters are tuned on the last training year of each fold with a fixed search budget, equal for every representation, and crossing quantiles are rearranged (Chernozhukov, Fernández-Val and Galichon 2010).
+- The product uses the model with the lowest walk-forward pinball loss among those that read the features themselves, whose attributions name them, confirmed once on the Final holdout.
 - Every forecast carries TreeSHAP attributions for the tree models.
 
 ## 12. Calibration and portfolio impact
 
-- Quantiles are calibrated with conformalized quantile regression on the most recent 12 months of resolved forecasts within each fold's training period ([ADR-0014](adr/0014-calibrated-risk.md)).
-- Calibration is separate per Calibration group: VIX tercile, Event class, size tercile and Target role.
+- Quantiles are calibrated with conformalized quantile regression on the most recent 12 months of resolved forecasts within each fold's training period, in the units they are forecast in, the firm's Typical move, so a volatile firm's range widens by more than a calm one's ([ADR-0014](adr/0014-calibrated-risk.md)).
+- Calibration is separate per Calibration group: VIX tercile, by the breakpoints of the sessions the model was fitted on, Event class, size tercile and Target role.
 - Adaptive conformal inference updates the miscoverage level online through each walk-forward year in its dynamically tuned form (Gibbs and Candès 2024), which weights a grid of step sizes by their recent loss, so no step size is fixed in advance (section 21).
 - The product shows the Expected impact with 80% Impact ranges and 95% stress ranges.
 - Research reports coverage at 50, 80, 90 and 95% per group, interval width, the interval score and pinball loss.
 - Baseline ranges for each holding and the portfolio over the next 1 and 5 trading days come from an exponentially weighted volatility model, conformally calibrated on days without Events: the multiplier of the horizon's volatility is the conformal quantile of standardized absolute returns resolved in the 12 months before each month, per size tercile.
-- Portfolio Impact ranges add a joint bootstrap of whole-Event residual vectors across Targets, drawn from historical Events of the same class, Source size tercile and regime.
-- The Network event calendar sums Pre-event forecasts over the coming five trading days on top of the Baseline range and resamples whole Day 0 dates' residual matrices to keep same-day correlation.
+- Portfolio Impact ranges resample whole past Day 0 dates of the same regime: each holding takes the standardized error of a different firm of that date, a Source's or a Target's as the holding is, so same-day correlation is kept without a model of it.
+- The Network event calendar adds the forecasts made so far of the coming five trading days' releases to the Baseline range in the same way; a release still to come is forecast the evening before it.
 - Portfolio coverage is evaluated on random, sector-concentrated and index-like synthetic portfolios.
 - Every forecast shows the Track record of its Calibration group.
 
 ## 13. Evaluation protocol
 
 - Walk-forward evaluation predicts each year from 2020 with expanding training windows of at least three years and a 20-trading-day embargo.
-- The Final holdout covers Events from November 2024 onward and is opened exactly once with frozen models.
+- The Final holdout covers Events from November 2024 through October 2026 and is opened exactly once with frozen models, by the git tag `final-holdout`; until then the walk-forward leaves its Events out ([ADR-0015](adr/0015-preregistration.md)).
 - Forecast comparisons use Diebold-Mariano tests and the Model Confidence Set (Hansen, Lunde and Nason 2011).
-- Coverage uses Kupiec (1995) and Christoffersen (1998) tests per Calibration group.
+- Coverage and the independence of misses are tested per Calibration group, after Kupiec (1995) and Christoffersen (1998).
+- Forecasts made for one session share its news, so every test takes a session, not a forecast, as its unit: losses are averaged within each session first (Gu, Kelly and Xiu 2020), and misses are summed by it.
 - The hypotheses are in [docs/preregistration.md](preregistration.md), frozen by a tagged commit after the network and Shock cards are built and intrinsically validated, and before any outcome is joined to Events ([ADR-0015](adr/0015-preregistration.md)).
 - Every pre-registered hypothesis is reported, and anything added after the freeze is labeled post hoc.
 - Live forecasts in the Prospective forecast log are evaluated for coverage as a prospective test.
@@ -509,7 +523,7 @@ Quantiles at 5, 10, 25, 50, 75, 90 and 95% of the outcome predicted at each Pred
 ## 14. Data engineering
 
 - Raw files are immutable and content-addressed, documents kept compressed under the address of their content; derived tables are Parquet datasets computed with DuckDB and Polars; the API reads a DuckDB file published from the results ([ADR-0016](adr/0016-data-storage.md)).
-- Pipeline steps are plain Python functions in one registry, partitioned per filing for extraction, per corpus for Events and their features, and per year for company features and walk-forward; a small runner recomputes only stale partitions, and the live pipeline calls the same steps ([ADR-0017](adr/0017-pipeline-and-reproducibility.md)).
+- Pipeline steps are plain Python functions in one registry, partitioned per filing for extraction, per corpus for Events and their features, per year for company features, and per outcome, test year and forecaster for the walk-forward evaluation; a small runner recomputes only stale partitions, and the live pipeline calls the same steps ([ADR-0017](adr/0017-pipeline-and-reproducibility.md)).
 - A partition's fingerprint covers what it reads as known at its Knowledge time: its own filing's row, its Source's rows known by then, or a whole table as known then, with ends learnt later read as open, so a new snapshot leaves earlier partitions current unless something known before them changed.
 - While a step computes, it can read nothing that its partition's fingerprint does not cover, so an incremental build equals a fresh one; a whole table declared as known at a moment is the one exception, which a lookup built once, such as the Resolver, reads whole and filters to that moment itself.
 - Checks cover schema, value ranges, coverage (price sanity, ticker-map coverage, Link record fields) and leakage, and failures block downstream steps.
@@ -517,7 +531,7 @@ Quantiles at 5, 10, 25, 50, 75, 90 and 95% of the outcome predicted at each Pred
 - Every result carries a Run manifest.
 - Language-model calls go through one client to any OpenAI-compatible server and are cached by model hash, runtime, prompt version and input hash.
 - A model step computes its stale partitions at once and sends every partition's calls through one pool as large as the server's limit on concurrent sequences, so the server's batch stays full whether a partition makes one call or dozens.
-- HTTP clients respect each provider's rate limits, including SEC fair access with a declared User-Agent.
+- HTTP clients respect each provider's rate limits, including SEC fair access with a declared User-Agent; every process on the machine shares them, so that the live loops and a backfill stay within them together.
 - Development uses a sampled dataset with the same code and configuration: 48 firms in six supply chains with Events of 2021-2023, listed in `src/disprop/development_sample.py`.
 - Document steps are partitioned per filing, and the setting `DISPROP_CORPUS` (`development`, `gold` or `full`) decides which filings they cover, so the full corpus reuses the other two corpora's partitions; the gold corpus holds the Gold set's drawn filings (9.1).
 
@@ -531,7 +545,7 @@ The architecture keeps every deferred item addable without restructuring:
 - **Data providers**: interfaces for prices, headlines, option quotes and calendars, so paid or display-licensed feeds replace free ones without touching research code.
 - **Language-model tasks**: each is a versioned prompt, an output schema and a validator, so a verifier, an identification step or a new extraction is a new task.
 - **Pipeline**: new analyses are new steps over existing tables, and the steps can become Dagster assets.
-- **Predictive models**: one registry with a common quantile interface.
+- **Predictive models**: one registry of forecasters, each a Feature representation and a model behind common interfaces, with its tuning trials.
 - **API and clients**: a versioned API and a shared TypeScript package, ready for a web app.
 
 ## 15. Live system
@@ -543,10 +557,10 @@ The architecture keeps every deferred item addable without restructuring:
 - The same pipeline steps process them, with the Research models on the in-house GPU machine; filings accepted while it is unavailable wait until it returns.
 - Release-moment outputs target 15 minutes from acceptance at the 95th percentile.
 - End-of-day prices come from Alpaca nightly between 01:00 Eastern, when the last session's bars are final, and 06:00, when EDGAR opens, starting by 05:00 and fetching only the sessions after each security's latest bar, and the bars traded under each symbol itself since the last night, which date ticker changes; intraday prices shown in the app are delayed by 15 minutes.
-- Upcoming earnings dates come from the Alpha Vantage and Finnhub free tiers, with a history-based fallback labeled as estimated.
+- Upcoming earnings dates and consensus come nightly from the Alpha Vantage and Finnhub free tiers where a key is set, with a history-based fallback labeled as estimated, and Implied moves of the coming week's releases from Alpaca's indicative option quotes.
 - New annual reports update Links in a nightly batch, which also refreshes Baseline ranges; headlines are fetched every half hour, as fiscal.ai publishes them in batches at about :01 and :31 past the hour.
 - Deployed models stay frozen with online recalibration; retraining creates a logged model version shown in the app.
-- Every live forecast is written to the Prospective forecast log before its outcome exists, with a daily hash committed to git.
+- A second loop types new Events and forecasts them, and each morning the releases a calendar feed dates to the day (`disprop live forecast`), and every live forecast is written to the Prospective forecast log before its outcome exists, with a daily hash committed to git ([ADR-0028](adr/0028-explanatory-specification-and-live-forecasts.md)).
 - Monitoring covers pipeline failures, filings missing against the EDGAR daily index, coverage drift per Calibration group and latency; each live filing records when the system first read it and whether the feed listed it or only the daily index did, and the feed's listings when it first did, and the API's status reports the loop's latest poll, push and failure, and why the latest push reached no device if it did.
 
 ## 16. Product
@@ -555,22 +569,25 @@ The architecture keeps every deferred item addable without restructuring:
 
 This section and 16.3 are the Smart Mobile Applications course component.
 
+Every screen leads with a sentence that answers its question, and shows what supports it below.
+
 | Screen | Contents |
 |---|---|
-| Portfolio | Holdings and watchlist, each with its Baseline range and next relevant Event with its date (marked estimated when applicable) and that Event's Expected impact and 80% Impact range; the portfolio's 1-day and 5-day ranges |
+| Today | The portfolio's 1-day and 5-day ranges and its value over past closes; the holdings and the watchlist, each with its range and next relevant Event with its date (marked estimated when applicable); the latest Events at the user's companies |
 | This week | Network event calendar with the portfolio's weekly Impact range, top contributors and Implied moves |
-| Event detail | Shock card with quotes, Reported figures next to consensus, the Source's forecast against its actual reaction, a "spreads to" list with Impact ranges and Link evidence, the one-hop graph, the forecast timeline across Prediction moments, headlines |
-| Stock detail | Links by role with evidence and filing links, Unnamed dependencies, recent own and linked Events, Hidden exposure sources, Track record, headlines |
+| Event | What the disclosure may do to the user's holdings, the Shock card with quotes, Reported figures next to consensus, the Source's forecast against its actual reaction, a "spreads to" list with Impact ranges and Link evidence, the one-hop graph, the forecast timeline across Prediction moments, headlines |
+| Company | Its range, next release with consensus and Implied move, Links by role with evidence and filing links, Unnamed dependencies, recent own and linked Events, Hidden exposure sources, Track record, headlines |
 | Exposure | Hidden exposure by Source, Channel, and favorable or unfavorable |
-| Track record | Coverage per Calibration group over time and the Prospective forecast log |
-| Settings | Holdings, delivery preferences, model version, data notes |
+| Record | The Track record: coverage per Calibration group over time and the Prospective forecast log |
+| Updates | Each update with its Delivery mode, its Urgency and why it came the way it did |
+| Settings | Holdings, delivery preferences, the connection, Replay, model version, data notes |
 
 ### 16.2 Context-aware delivery
 
 This section is the Ambient Intelligence course component.
 
 - The app senses the user's context on the device: motion activity, semantic place learned from its own location samples, calendar availability, charging, app use in place of screen state, which iOS does not expose, and time of day with quiet hours ([ADR-0024](adr/0024-delivery-on-the-device.md)).
-- Each update gets an Urgency from the thesis outputs, computed by the API; until the Predictive track is frozen it is a Baseline Urgency: the share of the portfolio's 1-day Baseline range that the update's company can move, halved for every 12 hours until the next session opens.
+- Each update gets an Urgency from the thesis outputs, computed by the API; until the Predictive track is frozen it is a Baseline Urgency: the share of the portfolio's 1-day Baseline range that the update's company can move; once an update's Event is forecast, it is the change the Event makes to the portfolio's Expected impact, or a quarter of the width it adds if that is more, over the half-width of the portfolio's 1-day range; both are halved for every 12 hours until the next session opens.
 - Interruptibility comes from rules on the sensed context, and a delivery policy weighs Urgency against it and chooses a Delivery mode: notify now, add to the next Digest, or update only the home-screen widget, which shows the portfolio's state at a glance.
 - The policy starts from rules and adapts to the user's responses with a contextual bandit (linear Thompson sampling); an update of Urgency 0.5 or more always notifies, with a Time Sensitive notification that passes through Focus, and raw context and learning stay on the device.
 - The app decides when the live pipeline's silent push wakes it, when the user opens it, or when the system runs its background check, and each decision logs which, since decision moments that follow the user's own phone use would sample the very context the policy learns about ([ADR-0025](adr/0025-live-filings-and-silent-push.md)).
@@ -587,8 +604,8 @@ This section is the Ambient Intelligence course component.
 
 ## 17. Deployment
 
-- The pipeline, the serving database and the API run under a process manager on the in-house GPU machine, and the author's Mac serves only development ([ADR-0021](adr/0021-deployment.md)).
-- Raw data and the serving database are backed up to storage the author controls.
+- The pipeline, the serving database and the API run as systemd user services on the in-house GPU machine ([deploy](../deploy/README.md)), and the author's Mac serves only development ([ADR-0021](adr/0021-deployment.md)).
+- The forecast log, the app's state, the models' outputs, the raw data and the tables are backed up nightly to storage the author controls (`disprop backup`).
 - The API is reachable only over a Tailscale private network with a device token.
 - Pushes are silent and carry only when they were sent; the notifications the app shows carry only the Event and its Expected impact.
 - The app is installed as local builds on iOS and Android; iOS builds are signed by the paid Apple Developer Program, which remote push and Time Sensitive notifications need, and a development build without both can be signed by a free Personal Team ([ADR-0025](adr/0025-live-filings-and-silent-push.md)).
@@ -607,27 +624,31 @@ Work that depends on no earlier phase runs in parallel with it: the app on its o
 5. Gold set tooling and labels; Research model comparison.
 6. Full-corpus network and Shock cards; surprise measures; intrinsic RQ1 and RQ2 evaluation.
 7. Pre-registration completed and frozen.
-8. Outcomes joined to Events; H1 and the Explanatory track.
+8. Outcomes joined to Events; H1 and the Explanatory track, whose code is written and tested before the freeze (`disprop hypotheses`).
 9. Context-aware delivery and its field study (Ambient Intelligence), built alongside phase 6; the field study runs in the first earnings season once it and the app's live polling work.
 10. Predictive track walk-forward, calibration and portfolio aggregation (Applied Machine Learning); the app switches to Impact ranges and the Prospective forecast log starts.
     Its feature tables hold no outcomes, so they are built alongside phase 6; its models wait for phase 8, since outcomes join Events only after the Pre-registration.
+    Its code, from the feature tables to the comparisons, the portfolio ranges, the live forecasts and the app's Exposure and Track record, is written and tested before the freeze, on synthetic data.
 11. Final holdout opened once; thesis written.
 
 ## 19. Thesis outline
 
-1. Introduction: problem, claim, research questions, contributions.
-2. Background: economic links, information transfer, production networks, text-based networks, LLM lookahead, conformal prediction, context-aware notification.
-3. Data and point-in-time engineering: free sources, ticker history and survivorship, the bitemporal model, Universe, Events, Day 0 and outcomes.
-4. Measuring the company network (RQ1).
-5. Typing disclosure content (RQ2).
-6. Propagation: the Sign matrix and explanatory results (RQ3).
-7. Forecasting calibrated impact (RQ4).
-8. Lookahead and robustness: the Final holdout, Masking and re-identification, placebos.
-9. The system: architecture, live pipeline, the mobile app, context-aware delivery, the Prospective forecast log.
-10. Discussion, limitations and future work.
+The [skeleton](thesis/skeleton.md) holds the chapters with their sections, first sentences, figures and tables, and the [research on thesis writing](research/thesis-writing.md) the reasons for their order.
 
-Appendices hold the [annotation guide](annotation-guide.md), the Sign matrix, the pre-registration, the Research model comparison and the data dictionary.
-Notes for writing accumulate in [docs/thesis/notes.md](thesis/notes.md).
+1. Introduction: one report and the companies behind it, the question, the findings, what is new.
+2. Background and hypotheses: how news reaches prices and linked companies, networks from text, calibrated ranges, the Sign matrix, the plan fixed in advance.
+3. Data: free sources, point-in-time discipline, who held which share, the Universe, Events and Day 0, returns and outcomes.
+4. The company network (RQ1).
+5. What a report says (RQ2).
+6. How news spreads (RQ3): the Explanatory track and the Sign matrix.
+7. Forecasting the impact (RQ4): calibrated ranges, with and without an autoencoder.
+8. Can the results be trusted: the Final holdout, Masking and re-identification, placebos, other specifications.
+9. The system: architecture, the live pipeline, the mobile app, context-aware delivery, the Prospective forecast log.
+10. Discussion and limitations.
+11. Conclusion and future work.
+
+Appendices hold the [annotation guide](annotation-guide.md), the pre-registration, the language model's instructions, every estimate and how to repeat the study.
+Notes for writing accumulate in [docs/thesis/notes.md](thesis/notes.md), under the same chapter numbers.
 
 ## 20. Limitations
 
@@ -653,11 +674,12 @@ Notes for writing accumulate in [docs/thesis/notes.md](thesis/notes.md).
 | Research model decision rule | Highest mean of Link extraction F1 and Channel classification macro-F1 on the development split; ties go to the smaller model |
 | Gold set blind share | 20% of items labeled without the pre-fill |
 | Link evidence expiry | 15 months without renewal |
-| Ordinal Dependency mapping | Numeric scale per level, set on the development split |
+| Dependency scale | The Supplier's in percent of revenue: the stated share, else 23 for its largest customer, 13 for a significant one and 6 for one mentioned, the median shares in XBRL concentration facts; the Customer's from 0.25 (mentioned) through 0.5 and 0.75 to 1 (sole source) (`disprop.dependency`) |
 | Intensity weights for the Explanatory track | Magnitude 1, 2, 3 for minor, moderate, major; Novelty 1 for new and changed, 0.25 for reiterated |
 | Control pair size tolerance | Within 0.5 in log market capitalization |
 | Equivalence margin | One tenth of the mean absolute estimate across predicted-nonzero cells of the same role |
 | Conformal calibration window | The most recent 12 months of resolved forecasts in the training period |
+| Predictive track's tuning, autoencoder and tests | Listed in the [Pre-registration](preregistration.md#predictive-track) |
 | Adaptive conformal step sizes | The grid 0.001, 0.002, 0.004, ..., 0.128, with weights and mixing set for intervals of 500 forecasts per Calibration group, as in Gibbs and Candès (2024) |
 | Baseline range volatility half-life | 20 sessions: the lowest QLIKE loss of next-day variance forecasts among 10 to 120 sessions on the development sample's days without Events, 2021-2023 |
 | Notification defaults (product only) | Holding Expected impact of at least 1% or 80% range width of at least 4%; portfolio Expected impact of at least 0.25% |

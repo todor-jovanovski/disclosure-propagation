@@ -12,13 +12,15 @@ export type InboxItem = {
   opened: boolean;
 };
 
-/** The past week's delivery decisions, latest first, with whether each was delivered and opened. */
+/** The past week's delivery decisions, of live use or of replays, latest first, with whether each
+ * was delivered and opened. */
 export function inbox(
   store: Pick<AmbientStore, 'decisions' | 'responses'>,
-  now: Date
+  now: Date,
+  replay: boolean
 ): InboxItem[] {
   const since = new Date(now.getTime() - KEPT_DAYS * 86_400_000).toISOString();
-  const decisions = store.decisions(since);
+  const decisions = store.decisions(since).filter((decision) => decision.replay === replay);
   const engaged = new Set(
     store
       .responses(decisions.map((decision) => decision.updateId))

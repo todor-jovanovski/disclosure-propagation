@@ -1,0 +1,9 @@
+[Unit]
+Description=Disclosure Propagation: is the live system well
+
+[Timer]
+OnCalendar=*:0/15
+Persistent=true
+
+[Install]
+WantedBy=timers.target

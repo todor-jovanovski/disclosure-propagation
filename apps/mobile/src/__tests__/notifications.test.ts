@@ -45,15 +45,15 @@ test('a Digest at another time leaves the one pending at its own time in place',
   // As after the user changes the Digest's times: an update joins a Digest at the new time while
   // another waits for the Digest at the old one.
   const titled = (title: string) => ({ title }) as Decision;
-  await scheduleDigest([titled('MSFT: Earnings Event')], new Date('2026-12-18T17:00:00Z'));
-  await scheduleDigest([titled('AAPL: Earnings Event')], new Date('2026-12-18T11:34:00Z'));
+  await scheduleDigest([titled('MSFT: Results')], new Date('2026-12-18T17:00:00Z'));
+  await scheduleDigest([titled('AAPL: Results')], new Date('2026-12-18T11:34:00Z'));
   await scheduleDigest(
-    [titled('AAPL: Earnings Event'), titled('AMD: Earnings Event')],
+    [titled('AAPL: Results'), titled('AMD: Results')],
     new Date('2026-12-18T11:34:00Z')
   );
   expect([...mockScheduled.values()].map((request) => request.content.body).sort()).toEqual([
-    'AAPL: Earnings Event, AMD: Earnings Event.',
-    'MSFT: Earnings Event.',
+    'AAPL: Results, AMD: Results.',
+    'MSFT: Results.',
   ]);
 });
 
@@ -61,7 +61,7 @@ test('an urgent update notifies through a Focus, and the others wait as the Focu
   expect(notificationContent(update(0.5)).interruptionLevel).toBe('timeSensitive');
   expect(notificationContent(update(0.49)).interruptionLevel).toBe('active');
   expect(notificationContent(update(0.6))).toMatchObject({
-    title: 'NVDA: Earnings Event',
+    title: 'NVIDIA: Results',
     data: { eventId: 'a', updateId: 'a' },
   });
 });

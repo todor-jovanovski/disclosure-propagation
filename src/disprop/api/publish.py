@@ -8,11 +8,10 @@ Tables keep their Knowledge time columns, since the API answers as of any moment
 The tables that the Research model's steps feed are read as empty, with their steps' schemas, until
 their run lands, so the API and the app take their final shape first and the next publish after
 the run fills them in; so are the live pipeline's table of filings since the snapshot and the
-news headlines, until they run.
+Context feeds, until they run, and the Predictive track's forecasts.
 """
 
 import fcntl
-import subprocess
 import time
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
@@ -23,12 +22,15 @@ from pathlib import Path
 import duckdb
 import polars as pl
 
+from disprop.forecast.product import IMPACT_FORECASTS_SCHEMA, LIVE_FORECASTS_SCHEMA
 from disprop.headlines import COMPANY_HEADLINES_SCHEMA
+from disprop.implied_moves import IMPLIED_MOVES_SCHEMA
+from disprop.manifest import code_commit
 from disprop.network import LINK_EVIDENCE_SCHEMA
 from disprop.sources.alpaca import NEWS_SCHEMA
 from disprop.steps.cards import SHOCK_CARDS_SCHEMA
 from disprop.steps.classification import CLASSES_SCHEMA
-from disprop.steps.coverage import DELISTING_FORMS, DEREGISTRATION_FORMS
+from disprop.steps.context_feeds import UPCOMING_SCHEMA
 from disprop.steps.disclosures import SIX_K_FORMS
 from disprop.steps.events import event_disclosures
 from disprop.steps.figures import GUIDANCE_SCHEMA, RELEASE_KINDS_SCHEMA, REPORTED_FIGURES_SCHEMA
@@ -39,8 +41,7 @@ from disprop.steps.statements import SHOCK_STATEMENTS_SCHEMA, UNMASKED_QUOTES_SC
 from disprop.tables import Tables
 
 # Raised whenever the serving tables change shape, so the API refuses a file it cannot read.
-SERVING_VERSION = 3
-REPOSITORY = Path(__file__).resolve().parents[3]
+SERVING_VERSION = 5
 
 # The pipeline tables that the Research model's steps feed, with their steps' schemas.
 MODEL_TABLES: dict[str, dict[str, pl.DataType]] = {
@@ -55,13 +56,17 @@ MODEL_TABLES: dict[str, dict[str, pl.DataType]] = {
     "reported_figures": REPORTED_FIGURES_SCHEMA,
     "guidance": GUIDANCE_SCHEMA,
 }
-# The tables read as empty until their steps run: the model steps', the live pipeline's and the
-# headlines'.
+# The tables read as empty until their steps run: the model steps', the live pipeline's, the
+# Context feeds' and the forecasts'.
 EMPTY_UNTIL_RUN: dict[str, dict[str, pl.DataType]] = {
     **MODEL_TABLES,
     "live_filings": LIVE_FILINGS_SCHEMA,
     "headlines": NEWS_SCHEMA,
     "company_headlines": COMPANY_HEADLINES_SCHEMA,
+    "earnings_dates": UPCOMING_SCHEMA,
+    "option_moves": IMPLIED_MOVES_SCHEMA,
+    "impact_forecasts": IMPACT_FORECASTS_SCHEMA,
+    "live_forecasts": LIVE_FORECASTS_SCHEMA,
 }
 
 
@@ -192,30 +197,37 @@ SERVING_TABLES = (
         ORDER BY cik, as_of, rank
         """,
     ),
-    # Each annual report's evidence of a Link, known at the report's acceptance. The API computes
-    # the Validity periods open at its moment from the evidence, reports and delistings known
-    # then, since a delisting is only confirmed by a deregistration that may come months later.
+    # Each annual report's evidence of a Link, known at the report's acceptance, its percentages
+    # as fractions, as the API states every share. The API computes the Validity periods open at
+    # its moment from the evidence, reports and delistings known then, since a delisting shows
+    # only once its filings are in and the shares have stopped trading.
     ServingTable(
         "link_evidence",
         ("link_evidence",),
         """
         SELECT link_id, link_type, a_cik, a_external, b_cik, b_external, discloser, accession,
-            accepted_at, quotes, flow, revenue_share, supplier_dependency, customer_dependency,
-            specificity, prominence
+            accepted_at, quotes, flow, revenue_share / 100 AS revenue_share, supplier_dependency,
+            customer_dependency, specificity, prominence
         FROM {link_evidence} ORDER BY link_id, accepted_at
         """,
     ),
     ServingTable("link_reports", ("annual_reports", "resolved_link_records"), build=_link_reports),
     ServingTable(
-        "delisting_filings",
-        ("filings", "live_filings"),
-        f"""
-        SELECT cik, form, accepted_at FROM (
-            SELECT cik, accession, form, accepted_at FROM {{filings}}
-            UNION SELECT cik, accession, form, accepted_at FROM {{live_filings}}
-        )
-        WHERE form IN ({", ".join(f"'{form}'" for form in DELISTING_FORMS + DEREGISTRATION_FORMS)})
-        ORDER BY cik, accepted_at
+        "delistings",
+        ("delistings",),
+        """
+        SELECT cik, ended_at, delisted_from, delisted_to FROM {delistings}
+        ORDER BY cik, delisted_from
+        """,
+    ),
+    # The filings since the last bulk file, with when the system read each and what listed it: the
+    # live system's own record, for its alerts.
+    ServingTable(
+        "live_filings",
+        ("live_filings",),
+        """
+        SELECT cik, accession, form, accepted_at, detected_at, via FROM {live_filings}
+        ORDER BY accepted_at
         """,
     ),
     # The headlines about each company, a Context feed, known when they were published.
@@ -228,10 +240,43 @@ SERVING_TABLES = (
         ORDER BY about.cik, about.created_at
         """,
     ),
+    # Expected releases with consensus and Implied moves, Context feeds, known when fetched.
     ServingTable(
-        "sic_history",
-        ("sic_history",),
-        "SELECT cik, known_at, sic FROM {sic_history} ORDER BY cik, known_at",
+        "earnings_dates",
+        ("earnings_dates",),
+        """
+        SELECT cik, release_date, time_of_day, eps_estimate, revenue_estimate, feed, known_at
+        FROM {earnings_dates} ORDER BY cik, known_at
+        """,
+    ),
+    ServingTable(
+        "option_moves",
+        ("option_moves",),
+        """
+        SELECT cik, release_date, expiry, implied_move, known_at FROM {option_moves}
+        ORDER BY cik, known_at
+        """,
+    ),
+    # How many Baseline ranges held, known at the close of the session they resolved at.
+    ServingTable(
+        "baseline_coverage",
+        ("baseline_coverage",),
+        """
+        SELECT resolved, horizon, coverage, size_group, ranges, covered FROM {baseline_coverage}
+        ORDER BY resolved
+        """,
+    ),
+    # The Predictive track's forecasts: the evaluated years', and the live ones the Prospective
+    # forecast log holds, each known when made and its outcome when resolved.
+    ServingTable(
+        "forecasts",
+        ("impact_forecasts", "live_forecasts"),
+        f"""
+        SELECT {", ".join(IMPACT_FORECASTS_SCHEMA)}, false AS live FROM {{impact_forecasts}}
+        UNION ALL
+        SELECT {", ".join(IMPACT_FORECASTS_SCHEMA)}, true AS live FROM {{live_forecasts}}
+        ORDER BY event_id, known_at
+        """,
     ),
     # How the reports that name an External entity spell it, known at each report's acceptance.
     ServingTable(
@@ -247,7 +292,8 @@ SERVING_TABLES = (
         "unnamed_dependencies",
         ("unnamed_dependencies",),
         """
-        SELECT cik, accession, accepted_at, passage, role, label, share, share_of, quote
+        SELECT cik, accession, accepted_at, passage, role, label, share / 100 AS share, share_of,
+            quote
         FROM {unnamed_dependencies} WHERE quote_verified ORDER BY cik, accepted_at, passage
         """,
     ),
@@ -380,7 +426,7 @@ def _scan(con: duckdb.DuckDBPyConnection, tables: Tables, dataset: str) -> str:
 def _write_manifest(
     con: duckdb.DuckDBPyConnection, tables: Tables, digests: dict[str, str]
 ) -> None:
-    commit, dirty = _code_commit()
+    commit, dirty = code_commit()
     con.execute(
         """
         CREATE TABLE run (
@@ -398,17 +444,3 @@ def _write_manifest(
         "INSERT INTO inputs VALUES (?, ?, ?)",
         [[dataset, digest, len(tables.partitions(dataset))] for dataset, digest in digests.items()],
     )
-
-
-def _code_commit() -> tuple[str | None, bool]:
-    """The checked-out commit and whether tracked files differ from it, if this is a checkout."""
-
-    def git(*arguments: str) -> str:
-        return subprocess.run(
-            ["git", *arguments], cwd=REPOSITORY, capture_output=True, text=True, check=True
-        ).stdout.strip()
-
-    try:
-        return git("rev-parse", "HEAD"), bool(git("status", "--porcelain", "--untracked-files=no"))
-    except (OSError, subprocess.CalledProcessError):
-        return None, False

@@ -16,12 +16,12 @@ import {
 import { router } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { BalanceRow } from '@/components/balance';
 import { Chip, Chips } from '@/components/chip';
 import { Quote } from '@/components/quote';
 import { Row } from '@/components/row';
 import { ThemedText } from '@/components/themed-text';
-import { Radius, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { Spacing } from '@/constants/theme';
 
 const TONE_COLORS = { positive: 'upside', negative: 'downside' } as const;
 
@@ -34,61 +34,31 @@ export function ChannelBalance({
   statements: ShockStatement[];
   source: string;
 }) {
-  const theme = useTheme();
   const counts = new Map<ShockStatement['channel'], { positive: number; negative: number }>();
   for (const statement of statements) {
     const count = counts.get(statement.channel) ?? { positive: 0, negative: 0 };
     count[statement.tone] += 1;
     counts.set(statement.channel, count);
   }
-  const most = Math.max(
-    1,
-    ...[...counts.values()].flatMap((count) => [count.positive, count.negative])
+  const ordered = [...counts].sort(
+    ([, a], [, b]) => b.positive + b.negative - (a.positive + a.negative)
   );
+  const most = Math.max(1, ...ordered.flatMap(([, count]) => [count.positive, count.negative]));
   return (
     <View style={styles.balance}>
-      {[...counts].map(([channel, count]) => (
-        <View
+      <ThemedText type="caption" themeColor="textSecondary">
+        Claims that weigh against {source} to the left, for it to the right
+      </ThemedText>
+      {ordered.map(([channel, count]) => (
+        <BalanceRow
           key={channel}
-          style={styles.balanceRow}
-          accessible
-          accessibilityLabel={`${CHANNEL_NAMES[channel]}: ${count.negative} negative, ${count.positive} positive`}>
-          <ThemedText type="small" style={styles.channel} numberOfLines={1}>
-            {CHANNEL_NAMES[channel]}
-          </ThemedText>
-          <ThemedText type="caption" themeColor="textSecondary" numeric style={styles.count}>
-            {count.negative || ''}
-          </ThemedText>
-          <View style={[styles.half, styles.left, { backgroundColor: theme.track }]}>
-            <View
-              style={[
-                styles.bar,
-                { width: `${(count.negative / most) * 100}%`, backgroundColor: theme.downside },
-              ]}
-            />
-          </View>
-          <View style={[styles.axis, { backgroundColor: theme.textTertiary }]} />
-          <View style={[styles.half, { backgroundColor: theme.track }]}>
-            <View
-              style={[
-                styles.bar,
-                { width: `${(count.positive / most) * 100}%`, backgroundColor: theme.upside },
-              ]}
-            />
-          </View>
-          <ThemedText type="caption" themeColor="textSecondary" numeric style={styles.count}>
-            {count.positive || ''}
-          </ThemedText>
-        </View>
+          label={CHANNEL_NAMES[channel]}
+          negative={count.negative}
+          positive={count.positive}
+          most={most}
+          format={(value) => String(Math.abs(value))}
+        />
       ))}
-      <View style={styles.balanceLegend}>
-        <ThemedText type="caption" themeColor="downside">
-          ← Negative for {source}
-        </ThemedText>
-        <ThemedText type="caption" themeColor="upside">
-          Positive →
-        </ThemedText>
-      </View>
     </View>
   );
 }
@@ -101,7 +71,7 @@ export function StatementView({ statement }: { statement: ShockStatement }) {
     statement.timing === 'realized' ? 'Realized' : 'Forward-looking',
   ]
     .concat(statement.stated_change ? [statement.stated_change] : [])
-    .join(' · ');
+    .join(', ');
   return (
     <View style={styles.statement}>
       <Chips>
@@ -119,19 +89,19 @@ export function StatementView({ statement }: { statement: ShockStatement }) {
       <Quote text={statement.quote} color={tone} />
       <ThemedText type="caption" themeColor="textSecondary">
         {typing}
-        {statement.masked ? ' · Quoted as the model read it, with the company’s names masked' : ''}
+        {statement.masked ? '. Quoted as the model read it, with the company’s names masked' : ''}
       </ThemedText>
       {statement.counterparties.length ? (
         <Chips>
           {statement.counterparties.map((party) => {
             const company = party.company;
-            const label = `${company ? companySymbol(company) : party.name} · ${party.role}`;
+            const label = `Names ${company ? companySymbol(company) : party.name}, a ${party.role}`;
             return company ? (
               <Pressable
                 key={`${party.name}-${party.role}`}
                 accessibilityRole="button"
                 onPress={() => router.push(`/company/${company.cik}`)}>
-                <Chip label={`${label} ›`} color="accent" />
+                <Chip label={label} color="accent" />
               </Pressable>
             ) : (
               <Chip key={`${party.name}-${party.role}`} label={label} outlined />
@@ -176,14 +146,6 @@ function capitalized(text: string): string {
 }
 
 const styles = StyleSheet.create({
-  balance: { padding: Spacing.three, gap: Spacing.two },
-  balanceRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one },
-  channel: { width: 128 },
-  count: { width: 16, textAlign: 'center' },
-  half: { flex: 1, height: 10, borderRadius: Radius.small, overflow: 'hidden' },
-  left: { transform: [{ scaleX: -1 }] },
-  bar: { height: '100%', borderRadius: Radius.small },
-  axis: { width: 2, height: 16 },
-  balanceLegend: { flexDirection: 'row', justifyContent: 'space-between', paddingTop: Spacing.one },
-  statement: { padding: Spacing.three, gap: Spacing.two },
+  balance: { padding: Spacing.three, gap: Spacing.three },
+  statement: { padding: Spacing.three, gap: Spacing.two + Spacing.half },
 });

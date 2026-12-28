@@ -203,9 +203,12 @@ def _product_similarity(context: Context, partition: str) -> pl.DataFrame:
     sessions = universe.get_column("session").unique().sort()
     months = []
     for as_of in month_ends(year, sessions.max()):  # type: ignore[arg-type]
+        # The month's last session; a month before the first one lists no firm.
         session = sessions.filter(sessions <= as_of).max()
         listed = universe.filter(
-            pl.col("session") == session, pl.col("in_universe"), pl.col("sic").is_not_null()
+            pl.col("session").eq_missing(pl.lit(session, pl.Date)),
+            pl.col("in_universe"),
+            pl.col("sic").is_not_null(),
         )
         industries = dict(listed.select("cik", pl.col("sic").str.slice(0, 3)).iter_rows())
         current = current_reports(reports, as_of)

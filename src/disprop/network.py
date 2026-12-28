@@ -181,18 +181,23 @@ def link_evidence(records: pl.DataFrame) -> pl.DataFrame:
     )
 
 
-def link_attributes(evidence: pl.DataFrame) -> pl.DataFrame:
-    """Each Link's attributes from its evidence, as each side's latest report states them: the
+def stated_attributes() -> list[pl.Expr]:
+    """A Link's attributes from each side's latest report, over the rows of those reports: the
     strongest Dependency, Input specificity and Prominence of the two, the larger revenue share,
-    and the flow the latest report states."""
-    latest = evidence.sort("accepted_at").group_by("link_id", "discloser").last()
+    and the flow the later one states, else the other."""
     flows = pl.col("flow").sort_by("accepted_at", descending=True)
     stated = flows.filter(~flows.is_in(_UNSTATED_FLOWS))
-    return latest.group_by("link_id").agg(
+    return [
         pl.coalesce(stated.first(), flows.first()).alias("flow"),
         pl.col("revenue_share").max(),
         *[_strongest(column) for column in LEVELS],
-    )
+    ]
+
+
+def link_attributes(evidence: pl.DataFrame) -> pl.DataFrame:
+    """Each Link's attributes, as each side's latest report in its evidence states them."""
+    latest = evidence.sort("accepted_at").group_by("link_id", "discloser").last()
+    return latest.group_by("link_id").agg(stated_attributes())
 
 
 def add_months(moment: datetime, months: int) -> datetime:
